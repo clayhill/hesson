@@ -1,0 +1,145 @@
+module Greets
+  def greet
+    "Hi, I'm #{name}"
+  end
+end
+
+class Animal
+  include Greets
+  attr_reader :name
+  @@count = 0
+  KINDS = ["dog", "cat"]
+
+  def initialize(name)
+    @name = name
+    @@count += 1
+  end
+
+  def speak
+    "..."
+  end
+
+  def self.count
+    @@count
+  end
+
+  def intro = "#{greet}: #{speak}"
+
+  def <=>(o)
+    name <=> o.name
+  end
+  include Comparable
+end
+
+class Dog < Animal
+  def initialize(name, @tricks = [] of String)
+    super(name)
+  end
+
+  def speak
+    "Woof"
+  end
+
+  def learn(t)
+    @tricks << t
+    self
+  end
+
+  def tricks
+    @tricks.join(", ")
+  end
+end
+
+class Puppy < Dog
+  def speak
+    super + "!"
+  end
+end
+
+class Cat < Animal
+  def speak
+    "Meow"
+  end
+end
+
+zoo = [Dog.new("Rex"), Cat.new("Tom"), Puppy.new("Bit")]
+zoo.each { |a| puts a.intro }
+puts Animal.count, Animal::KINDS.size
+d = Dog.new("Max").learn("sit").learn("roll")
+puts d.tricks
+puts d.is_a?(Animal), zoo[1].is_a?(Dog)
+zoo.each do |a|
+  case a
+  when Dog then puts "#{a.name} knows [#{a.tricks}]"
+  when Cat then puts "#{a.name} is a cat"
+  end
+end
+p zoo.min.name, zoo.sort.map(&:name)
+p d
+
+class Node
+  attr_accessor :value, :next_node
+  def initialize(@value : Int, @next_node : Node? = nil)
+  end
+end
+list = Node.new(1, Node.new(2, Node.new(3)))
+n = list
+sum = 0
+while n
+  sum += n.value
+  n = n.next_node
+end
+puts sum
+puts list.next_node&.value.inspect
+puts list.next_node&.next_node&.next_node&.value.inspect
+
+class Vec
+  attr_reader :x, :y
+  def initialize(@x, @y); end
+  def +(o) = Vec.new(@x + o.x, @y + o.y)
+  def ==(o : Vec) = x == o.x && y == o.y
+  def [](i) = i == 0 ? @x : @y
+  def -@ = Vec.new(-@x, -@y)
+  def to_s = "(#{@x}, #{@y})"
+end
+v = Vec.new(1, 2) + Vec.new(3, 4)
+puts v, v == Vec.new(4, 6), v != Vec.new(4, 6), v[1], -v
+
+class Stack(T)
+  include Enumerable
+  def initialize
+    @items = [] of T
+  end
+  def push(x : T)
+    @items.push(x)
+    self
+  end
+  def pop = @items.pop
+  def each(&)
+    @items.each { |i| yield i }
+  end
+end
+s = Stack.new.push(1).push(2)
+puts s.pop, s.map { |x| x + 1 }.inspect
+ss = Stack(String).new
+ss.push("a")
+puts ss.to_a.inspect
+
+record Point, x : Int, y : Int = 0
+a = Point.new(1)
+puts a, a == Point.new(1, 0), a.x
+class Account
+  property balance : Int = 0
+  def deposit(n) = self.balance += n
+  private def secret = 42
+  def reveal = secret
+end
+acc = Account.new
+acc.deposit(5)
+acc.balance += 10
+puts acc.balance, acc.reveal
+puts acc.class
+class Animal
+  def shout = speak.upcase
+end
+puts zoo[2].shout

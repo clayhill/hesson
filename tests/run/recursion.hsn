@@ -1,0 +1,39 @@
+class T
+  def initialize(v)
+    @v = v
+    @kids = []
+  end
+  def add(k)
+    @kids << k
+    self
+  end
+  def sum = @v + @kids.sum { |k| k.sum }
+  def names = [@v.to_s] + @kids.flat_map { |k| k.names }
+  def depth : Int = 1 + (@kids.map { |k| k.depth }.max? || 0)
+end
+puts T.new(1.5).add(T.new(2.5).add(T.new(3.0))).sum
+t = T.new(1.0).add(T.new(2.0))
+p t.names, t.depth
+def flat(x, out)
+  x.each { |y| out << y }
+  out
+end
+p flat([1, 2], [])
+def count_down(n)
+  return [] if n == 0
+  [n] + count_down(n - 1)
+end
+p count_down(3)
+def power_set(a)
+  return [[]] if a.empty?
+  rest = power_set(a.drop(1))
+  rest + rest.map { |r| [a[0]] + r }
+end
+p power_set([1, 2, 3])
+def fact(n) = n <= 1 ? 1 : n * fact(n - 1)
+p fact(20)
+begin
+  fact(21)
+rescue e
+  p e
+end

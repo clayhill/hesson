@@ -1,0 +1,5 @@
+error: this `def` is never closed with `end`
+ --> tests/errors/unclosed.hsn:1:1
+  |
+1 | def f
+  | ^^^ 

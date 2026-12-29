@@ -1,0 +1,115 @@
+//! Compiles and runs every program in `tests/run`, `tests/errors` and `examples`
+//! and compares what it prints with the `.out` file next to it.
+//!
+//! `UPDATE=1 cargo test` rewrites the expected output; review the diff afterwards.
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+}
+
+fn hsn() -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_hsn"));
+    c.current_dir(root()).env("HESSON_CACHE", root().join("target/hsn-cache")).env("NO_COLOR", "1");
+    c
+}
+
+fn output(c: &mut Command) -> (String, bool) {
+    let o = c.output().unwrap();
+    (String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap(), o.status.success())
+}
+
+fn suite(dir: &str, succeeds: bool) {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(root().join(dir)).unwrap().map(|e| e.unwrap().path()).collect();
+    files.retain(|p| p.extension().is_some_and(|e| e == "hsn"));
+    files.sort();
+    assert!(!files.is_empty());
+    let next = AtomicUsize::new(0);
+    let failed = Mutex::new(vec![]);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| while let Some(f) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                let name = f.strip_prefix(root()).unwrap();
+                let (got, ok) = output(hsn().arg("run").arg(name));
+                let want = f.with_extension("out");
+                if std::env::var_os("UPDATE").is_some() {
+                    std::fs::write(&want, &got).unwrap();
+                }
+                let want = std::fs::read_to_string(&want).unwrap_or_default();
+                if got != want || ok != succeeds {
+                    failed.lock().unwrap().push(format!("{} (success: {ok})\n--- expected\n{want}--- got\n{got}", name.display()));
+                }
+            });
+        }
+    });
+    let failed = failed.into_inner().unwrap();
+    assert!(failed.is_empty(), "{} of {} failed:\n\n{}", failed.len(), files.len(), failed.join("\n"));
+}
+
+#[test]
+fn programs() {
+    suite("tests/run", true);
+}
+
+#[test]
+fn examples() {
+    suite("examples", true);
+}
+
+/// Programs that must be rejected, or that end with an exception.
+#[test]
+fn errors() {
+    suite("tests/errors", false);
+}
+
+#[test]
+fn project() {
+    let tmp = root().join("target/test-project");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    assert!(output(hsn().current_dir(&tmp).args(["new", "demo"])).1);
+    let demo = tmp.join("demo");
+    assert_eq!(output(hsn().current_dir(&demo).arg("run")), ("Hello, Hesson!\n".into(), true));
+    let (spec, ok) = output(hsn().current_dir(&demo).arg("test"));
+    assert!(ok && spec.contains("1 example, 0 failures"), "{spec}");
+
+    // A local crate as a dependency, with a path relative to the project
+    let dep = tmp.join("shout");
+    std::fs::create_dir_all(dep.join("src")).unwrap();
+    std::fs::write(dep.join("Cargo.toml"), "[package]\nname = \"shout\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n").unwrap();
+    std::fs::write(dep.join("src/lib.rs"), "pub fn shout(s: &str) -> Result<String, String> { if s.is_empty() { Err(\"empty\".into()) } else { Ok(s.to_uppercase()) } }\npub struct Horn(u8);\nimpl Horn { pub fn new(n: i64) -> Result<Horn, std::num::TryFromIntError> { u8::try_from(n).map(Horn) }\n pub fn blow(&self) -> String { \"to\".repeat(self.0 as usize) }\n pub fn mute(&self) -> Result<(), String> { Err(\"stuck\".into()) } }").unwrap();
+    let toml = std::fs::read_to_string(demo.join("Hesson.toml")).unwrap();
+    std::fs::write(demo.join("Hesson.toml"), toml + "shout = { path = \"../shout\" }\n").unwrap();
+    std::fs::write(
+        demo.join("src/main.hsn"),
+        "extern def shout(text : String) : String = \"shout::shout({&text})\"\nputs shout(\"hi\")\nbegin\n  shout(\"\")\nrescue e\n  puts e.inspect\nend\n\
+        extern class Horn = \"shout::Horn\"\n\
+        \x20 extern def self.new(n : Int) : Horn = \"shout::Horn::new({n})\"\n\
+        \x20 extern def blow : String = \"{&self}.blow()\"\n\
+        \x20 extern def mute : Nil = \"{&self}.mute()\"\nend\n\
+        puts Horn.new(2).blow\n\
+        puts((Horn.new(999).blow rescue \"too big\"))\n\
+        begin\n  Horn.new(1).mute\nrescue e\n  puts e.message\nend\n",
+    ).unwrap();
+    assert_eq!(output(hsn().current_dir(&demo).arg("run")), ("HI\n#<RuntimeError: empty>\ntoto\ntoo big\nstuck\n".into(), true));
+}
+
+#[test]
+fn formatting() {
+    let dir = root().join("target/test-fmt");
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("a.hsn");
+    std::fs::write(&f, "def f(x)\nif x\n      1\n  else\n2\nend\nend\n").unwrap();
+    assert!(!output(hsn().args(["fmt", "--check"]).arg(&f)).1);
+    assert!(output(hsn().arg("fmt").arg(&f)).1);
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), "def f(x)\n  if x\n    1\n  else\n    2\n  end\nend\n");
+    // Formatting is stable, also for the core library
+    assert!(output(hsn().args(["fmt", "--check"]).arg(&f)).1);
+    for f in ["prelude", "spec"] {
+        let (o, ok) = output(hsn().args(["fmt", "--check"]).arg(format!("crates/hesson-std/src/{f}.hsn")));
+        assert!(ok, "{o}");
+    }
+}

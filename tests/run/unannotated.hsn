@@ -1,0 +1,56 @@
+class Inventory
+  def initialize
+    @items = {}
+    @log = []
+    @listeners = []
+  end
+  def add(name, qty)
+    @items[name] = (@items[name]? || 0) + qty
+    @log << "added #{qty} #{name}"
+    @listeners.each { |l| l.call(name, qty) }
+    self
+  end
+  def on_add(&block)
+    @listeners << block
+  end
+  def total = @items.values.sum
+  def report
+    @items.sort_by { |n, q| n }.each { |n, q| puts "#{n}: #{q}" }
+  end
+  attr_reader :log
+end
+inv = Inventory.new
+inv.on_add { |n, q| puts "+#{q} #{n}" }
+inv.add("nut", 3).add("bolt", 2).add("nut", 1)
+inv.report
+puts inv.total, inv.log.last
+class Person
+  attr_accessor :name, :email, :age
+  def initialize(name)
+    @name = name
+  end
+  def label
+    if email = @email
+      "#{@name} <#{email}>"
+    else
+      @name
+    end
+  end
+end
+x = Person.new("Al")
+puts x.label
+x.email = "al@x.org"
+x.age = 3
+puts x.label, x.age.inspect
+p x
+class Q
+  def initialize; @a = []; end
+  def push(x); @a << x; end
+  def each; @a.each { |x| yield x }; end
+end
+q = Q.new
+q.push(1.5)
+q.each { |v| puts v + 1 }
+avg = 0
+avg = 2.5 if q
+puts avg

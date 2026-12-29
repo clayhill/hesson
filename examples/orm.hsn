@@ -1,0 +1,61 @@
+# An ActiveRecord-style DSL built only from macros. All of it is expanded and
+# type-checked at compile time.
+class Record
+  macro table(name)
+    def self.table_name = {{name}}
+  end
+
+  macro field(decl)
+    property {{decl.name}} : {{decl.type}}?
+
+    def self.find_by_{{decl.name}}(value : {{decl.type}})
+      "SELECT * FROM #{table_name} WHERE {{decl.name}} = #{quote(value)}"
+    end
+  end
+
+  macro validates(name, presence = false, min = 0)
+    def validate_{{name.id}} : String?
+      value = @{{name.id}}
+      {% if presence %}
+        return "{{name.id}} is missing" unless value
+      {% end %}
+      {% if min > 0 %}
+        return "{{name.id}} is too short" if value && value.size < {{min}}
+      {% end %}
+      nil
+    end
+  end
+
+  # `@type` is the class the method is compiled for, so one definition serves all
+  def insert_sql
+    names = [] of String
+    values = [] of String
+    {% for v in @type.instance_vars %}
+      names << "{{v.name}}"
+      values << quote(@{{v.name}})
+    {% end %}
+    "INSERT INTO #{self.class.downcase}s (#{names.join(", ")}) VALUES (#{values.join(", ")})"
+  end
+end
+
+def quote(v : Int) = v.to_s
+def quote(v : String) = "'" + v.gsub("'", "''") + "'"
+def quote(v)
+  v ? quote(v) : "NULL"
+end
+
+class User < Record
+  table "users"
+  field name : String
+  field age : Int
+  validates :name, presence: true, min: 3
+end
+
+user = User.new
+puts user.validate_name || "ok"
+user.name = "Al"
+puts user.validate_name || "ok"
+user.name = "Miles O'Brien"
+puts user.validate_name || "ok"
+puts user.insert_sql
+puts User.find_by_age(42), User.find_by_name("Ada")

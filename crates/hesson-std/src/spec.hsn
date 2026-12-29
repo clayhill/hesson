@@ -1,0 +1,127 @@
+# Test library, loaded by `hsn test` for `*_spec.hsn` files.
+
+class Spec
+  @@passed = 0
+  @@failed = [] of String
+  @@path = [] of String
+
+  def self.enter(name : String)
+    puts "#{"  " * @@path.size}#{name}"
+    @@path << name
+  end
+
+  def self.leave
+    @@path.pop
+  end
+
+  def self.pass(name : String)
+    @@passed += 1
+    puts "#{"  " * @@path.size}\e[32m✓\e[0m #{name}"
+  end
+
+  def self.fail(name : String, why : String)
+    @@failed << (@@path + [name]).join(" ") + "\n    " + why
+    puts "#{"  " * @@path.size}\e[31m✗ #{name}\e[0m"
+  end
+
+  def self.finish
+    puts
+    @@failed.each_with_index { |f, i| puts "#{i + 1}) #{f}\n\n" }
+    total = @@passed + @@failed.size
+    puts "#{total} example#{"s" if total != 1}, #{@@failed.size} failure#{"s" if @@failed.size != 1}"
+    exit 1 if @@failed.any?
+  end
+end
+
+def describe(what : String, &)
+  Spec.enter(what)
+  yield
+  Spec.leave
+end
+
+def context(what : String, &)
+  describe(what) { yield }
+end
+
+def it(what : String, &)
+  begin
+    yield
+    Spec.pass(what)
+  rescue => e
+    Spec.fail(what, e.class == "ExpectationError" || e.class == "AssertionError" ? e.message : e.inspect)
+  end
+end
+
+class ExpectationError < StandardError
+end
+
+class Expectation(T)
+  def initialize(@actual : T)
+  end
+
+  def to(matcher)
+    raise ExpectationError.new("expected #{@actual.inspect} #{matcher.describe}") unless matcher.matches?(@actual)
+  end
+
+  def not_to(matcher)
+    raise ExpectationError.new("expected #{@actual.inspect} not #{matcher.describe}") if matcher.matches?(@actual)
+  end
+end
+
+def expect(actual)
+  Expectation.new(actual)
+end
+
+# Returns the exception, so it can be examined further
+def expect_raises(&) : Exception
+  begin
+    yield
+  rescue => e
+    return e
+  end
+  raise ExpectationError.new("expected an exception, but nothing was raised")
+end
+
+class EqMatcher(T)
+  def initialize(@want : T)
+  end
+
+  def matches?(actual) : Bool = actual == @want
+  def describe : String = "to equal #{@want.inspect}"
+end
+
+class CompareMatcher(T)
+  def initialize(@op : Symbol, @want : T)
+  end
+
+  def matches?(actual) : Bool
+    case @op
+    when :> then actual > @want
+    when :< then actual < @want
+    else false
+    end
+  end
+
+  def describe : String = "to be #{@op} #{@want.inspect}"
+end
+
+class IncludeMatcher(T)
+  def initialize(@item : T)
+  end
+
+  def matches?(actual) : Bool = actual.include?(@item)
+  def describe : String = "to include #{@item.inspect}"
+end
+
+class NilMatcher
+  def matches?(actual) : Bool = actual.nil?
+  def describe : String = "to be nil"
+end
+
+def eq(want) = EqMatcher.new(want)
+def be_greater_than(want) = CompareMatcher.new(:>, want)
+def be_less_than(want) = CompareMatcher.new(:<, want)
+def include_item(item) = IncludeMatcher.new(item)
+def be_nil = NilMatcher.new
+def be_true = EqMatcher.new(true)
+def be_false = EqMatcher.new(false)

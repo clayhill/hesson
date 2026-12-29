@@ -1,0 +1,972 @@
+//! Collects declarations, expands macros and drives inference.
+use crate::hir::*;
+use crate::unify::Slot;
+use hesson_macro::{Env, TypeInfo, Val};
+use hesson_syntax::ast::*;
+use hesson_syntax::{parser, Diag, SourceMap, Span};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use ExprKind as K;
+
+/// Why inference of a body stopped.
+#[derive(Debug)]
+pub enum Stop {
+    Err(Diag),
+    /// Needs a type that is not known yet
+    Stuck(Diag),
+    /// A type in this body was widened: infer the body again
+    Again,
+    /// A type visible elsewhere was widened: infer the whole program again
+    Restart,
+}
+pub type R<T> = Result<T, Stop>;
+
+impl From<Diag> for Stop {
+    fn from(d: Diag) -> Self {
+        Stop::Err(d)
+    }
+}
+
+pub fn err<T>(span: Span, msg: impl Into<String>) -> R<T> {
+    Err(Stop::Err(Diag::new(span, msg)))
+}
+
+pub struct Input {
+    pub sm: SourceMap,
+    pub prelude: Vec<Vec<Expr>>,
+    pub user: Vec<Vec<Expr>>,
+}
+
+pub struct GlobalDef {
+    pub name: String,
+    pub owner: Option<ClassId>,
+    pub ty: Option<TypeExpr>,
+    pub value: Expr,
+    pub mutable: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum State {
+    Running,
+    Pending,
+    Done,
+    /// Made by an attempt that was given up; nothing refers to it
+    Dropped,
+}
+/// A call with a block: where it is, what it calls, and the how-manieth time it is checked.
+pub type Site = (Span, *const Def, u32);
+
+
+pub struct InstState {
+    pub state: State,
+    /// More than one call uses this
+    pub shared: bool,
+    /// Methods instantiated for the blocks in this body. A retry uses them again.
+    pub sites: HashMap<Site, InstId>,
+    pub over: HashMap<Slot, Ty>,
+    pub tenv: HashMap<String, Ty>,
+    /// Called while still being inferred, so its return type has been used already
+    pub ret_used: bool,
+    pub why: Option<Diag>,
+    pub scope: String,
+    pub call: Span,
+}
+
+pub struct Obj {
+    pub class: ClassId,
+    pub args: Vec<Ty>,
+    pub ivars: Vec<(String, Ty)>,
+}
+
+pub struct Checker {
+    pub sm: SourceMap,
+    pub classes: Vec<Class>,
+    pub by_name: HashMap<String, ClassId>,
+    pub funcs: HashMap<String, Vec<Rc<Def>>>,
+    pub macros: HashMap<String, Rc<MacroDef>>,
+    pub global_defs: Vec<GlobalDef>,
+    pub global_names: HashMap<String, usize>,
+    pub main_body: Vec<Expr>,
+    pub expansions: HashMap<(Span, String), Rc<Vec<Expr>>>,
+    pub synthetic: HashMap<String, Rc<Def>>,
+    /// Widened types that survive a restart
+    pub global_over: HashMap<Slot, Ty>,
+    pub ret_over: HashMap<String, Ty>,
+    /// Classes a `new` was seen for in this run
+    pub created: HashSet<ClassId>,
+    /// Classes taken to be never created, and those for which that proved wrong
+    pub dead: HashSet<ClassId>,
+    pub live: HashSet<ClassId>,
+
+    // Reset on every restart
+    pub subst: Vec<Option<Ty>>,
+    pub progress: usize,
+    /// How many type variables there were when this round of `settle` began
+    pub round_vars: usize,
+    pub round_insts: usize,
+    pub insts: Vec<Inst>,
+    pub states: Vec<InstState>,
+    pub by_def: HashMap<*const Def, Vec<InstId>>,
+    pub objs: Vec<Obj>,
+    pub globals: Vec<Global>,
+    pub global_state: Vec<Option<State>>,
+    pub in_pending: bool,
+    /// Pick a default when a type stays ambiguous
+    pub force: bool,
+    pub depth: usize,
+    pub wrap_error: Option<InstId>,
+    pub report: Option<InstId>,
+}
+
+/// Type-check a program.
+pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
+    let mut c = Checker {
+        sm: input.sm,
+        classes: vec![],
+        by_name: HashMap::new(),
+        funcs: HashMap::new(),
+        macros: HashMap::new(),
+        global_defs: vec![],
+        global_names: HashMap::new(),
+        main_body: vec![],
+        expansions: HashMap::new(),
+        synthetic: HashMap::new(),
+        global_over: HashMap::new(),
+        ret_over: HashMap::new(),
+        created: HashSet::new(),
+        dead: HashSet::new(),
+        live: HashSet::new(),
+        subst: vec![],
+        progress: 0,
+        round_vars: 0,
+        round_insts: 0,
+        insts: vec![],
+        states: vec![],
+        by_def: HashMap::new(),
+        objs: vec![],
+        globals: vec![],
+        global_state: vec![],
+        in_pending: false,
+        force: false,
+        depth: 0,
+        wrap_error: None,
+        report: None,
+    };
+    match c.run(input.prelude, input.user) {
+        Ok(main) => Ok(c.finish(main)),
+        Err(d) => Err((d, c.sm)),
+    }
+}
+
+impl Checker {
+    fn run(&mut self, prelude: Vec<Vec<Expr>>, user: Vec<Vec<Expr>>) -> Result<InstId, Diag> {
+        for b in BUILTINS {
+            self.new_class(b, Span::default());
+        }
+        for f in &prelude {
+            self.collect(f, None)?;
+        }
+        self.main_body.clear();
+        for f in &user {
+            self.collect(f, None)?;
+        }
+        self.link()?;
+        for _ in 0..500 {
+            self.reset();
+            match self.infer_program() {
+                Ok(main) => return Ok(main),
+                Err(Stop::Err(d)) | Err(Stop::Stuck(d)) => return Err(d),
+                Err(Stop::Restart | Stop::Again) => {}
+            }
+        }
+        Err(Diag::new(Span::default(), "type inference did not settle").help("add type annotations to recursive methods"))
+    }
+
+    fn reset(&mut self) {
+        self.subst.clear();
+        self.insts.clear();
+        self.states.clear();
+        self.by_def.clear();
+        self.objs.clear();
+        self.created.clear();
+        self.globals.clear();
+        self.global_state.clear();
+        self.in_pending = false;
+        self.force = false;
+        self.depth = 0;
+        self.wrap_error = None;
+        self.report = None;
+        for i in 0..self.global_defs.len() {
+            let ty = match self.global_over.get(&Slot::Global(i)).cloned() {
+                Some(t) => self.freshen(&t),
+                None => self.fresh(),
+            };
+            let g = &self.global_defs[i];
+            self.globals.push(Global { name: g.name.clone(), ty, mutable: g.mutable, body: None });
+            self.global_state.push(None);
+        }
+    }
+
+    fn finish(mut self, main: InstId) -> Program {
+        let mut insts = std::mem::take(&mut self.insts);
+        for i in &mut insts {
+            i.self_ty = i.self_ty.as_ref().map(|t| self.resolve(t));
+            i.args.iter_mut().flatten().for_each(|t| *t = self.resolve(t));
+            i.ret = self.resolve(&i.ret);
+            if let Some((p, r)) = &mut i.block {
+                p.iter_mut().flatten().for_each(|t| *t = self.resolve(t));
+                *r = self.resolve(r);
+            }
+            if let Some(b) = &mut i.body {
+                self.resolve_body(b);
+            }
+        }
+        let mut globals = std::mem::take(&mut self.globals);
+        for g in &mut globals {
+            g.ty = self.resolve(&g.ty);
+            if let Some(b) = &mut g.body {
+                self.resolve_body(b);
+            }
+        }
+        // Flatten instance variables: one list per object, own class last
+        let mut objects = vec![];
+        // Looking up variables below can merge records, so list them first
+        let all: Vec<_> = self.objs.iter().map(|o| (o.class, o.args.clone())).collect();
+        for (class, args) in all {
+            if self.classes[class].module || self.classes[class].abstract_ || self.classes[class].extern_.is_some() {
+                continue;
+            }
+            let args: Vec<Ty> = args.iter().map(|t| self.resolve(t)).collect();
+            if objects.iter().any(|(c, a, _): &(ClassId, Vec<Ty>, Vec<(String, Ty)>)| *c == class && *a == args) {
+                continue;
+            }
+            let mut ivars: Vec<(String, Ty)> = vec![];
+            for n in self.ivar_names(class) {
+                if let Ok(t) = self.ivar_ty(class, &args, &n, Span::default()) {
+                    ivars.push((n, self.resolve(&t)));
+                }
+            }
+            objects.push((class, args, ivars));
+        }
+        Program {
+            sm: self.sm,
+            classes: self.classes,
+            insts,
+            globals,
+            main,
+            objects,
+            wrap_error: self.wrap_error,
+            report: self.report,
+        }
+    }
+
+    fn resolve_body(&self, b: &mut Body) {
+        for l in &mut b.locals {
+            l.ty = self.resolve(&l.ty);
+        }
+        self.resolve_expr(&mut b.expr);
+    }
+
+    fn resolve_expr(&self, e: &mut HExpr) {
+        e.ty = self.resolve(&e.ty);
+        let blk = |b: &mut HBlock| {
+            b.ptys.iter_mut().for_each(|t| *t = self.resolve(t));
+            b.ret = self.resolve(&b.ret);
+            self.resolve_expr(&mut b.body);
+            if let Option::Some((_, a, e)) = &mut b.brk {
+                self.resolve_expr(a);
+                self.resolve_expr(e);
+            }
+        };
+        let r = |e: &mut HExpr| self.resolve_expr(e);
+        use HKind::*;
+        match &mut e.kind {
+            Nil | Bool(_) | Int(_) | Float(_) | Str(_) | Sym(_) | Local(_) | SelfRef | IVar(_) | Global(_) => {}
+            Concat(v) | Array(v) | Tuple(v) | Block(v) | Yield(v) => v.iter_mut().for_each(r),
+            Hash(v) => v.iter_mut().for_each(|(k, v)| { r(k); r(v) }),
+            Range(a, b, _) | And(a, b) | Or(a, b) | Same(a, b) => { r(a); r(b) }
+            TupleGet(a, _) | SetLocal(_, a) | SetIVar(_, a) | SetGlobal(_, a) | Not(a) | IsSome(a) | IsA(a, _) | Some(a)
+            | Upcast(a) | Narrow(a, _) | IntToFloat(a) | Return(a) | Break(a) | Next(a) | Raise(a) => r(a),
+            Call(_, s, a, b) => {
+                if let Option::Some(s) = s { r(s) }
+                a.iter_mut().flatten().for_each(r);
+                if let Option::Some(b) = b { blk(b) }
+            }
+            New(_, a, b) => {
+                a.iter_mut().flatten().for_each(r);
+                if let Option::Some(b) = b { blk(b) }
+            }
+            Extern { args, block, .. } => {
+                args.iter_mut().for_each(|(_, a)| r(a));
+                if let Option::Some(b) = block { blk(b) }
+            }
+            Match(s, arms) => { r(s); arms.iter_mut().for_each(|(_, _, e)| r(e)) }
+            If(c, a, b) => { r(c); r(a); r(b) }
+            While { cond, body, .. } => { r(cond); r(body) }
+            Each { args, block, .. } => { args.iter_mut().for_each(r); blk(block) }
+            Lambda { block, .. } => blk(block),
+            CallProc(f, a) => { r(f); a.iter_mut().for_each(r) }
+            Try { body, else_, handler, ensure, .. } => {
+                r(body);
+                [else_, handler, ensure].into_iter().flatten().for_each(|e| r(e));
+            }
+        }
+    }
+
+    // ---- collection ----
+
+    fn new_class(&mut self, name: &str, span: Span) -> ClassId {
+        let id = self.classes.len();
+        self.by_name.insert(name.into(), id);
+        self.classes.push(Class {
+            name: name.into(),
+            span,
+            params: vec![],
+            superclass: None,
+            parent: if id == OBJECT { None } else { Some(OBJECT) },
+            includes: vec![],
+            module: false,
+            abstract_: false,
+            extern_: None,
+            defs: vec![],
+            sdefs: vec![],
+            macros: HashMap::new(),
+            ivar_decls: vec![],
+            ivar_inits: vec![],
+            children: vec![],
+            mentions: vec![],
+            assigns: HashSet::new(),
+        });
+        id
+    }
+
+    /// Find a class or constant name as seen from inside `scope` (`A::B`).
+    pub fn lookup_name<T: Copy>(&self, scope: &str, name: &str, map: impl Fn(&str) -> Option<T>) -> Option<T> {
+        let mut s = scope;
+        loop {
+            let full = if s.is_empty() { name.to_string() } else { format!("{s}::{name}") };
+            if let Some(x) = map(&full) {
+                return Some(x);
+            }
+            if s.is_empty() {
+                return None;
+            }
+            s = s.rfind("::").map_or("", |i| &s[..i]);
+        }
+    }
+
+    pub fn find_class(&self, scope: &str, name: &str) -> Option<ClassId> {
+        self.lookup_name(scope, name, |n| self.by_name.get(n).copied())
+    }
+
+    fn collect(&mut self, items: &[Expr], class: Option<ClassId>) -> Result<(), Diag> {
+        let mut private = false;
+        for e in items {
+            self.collect_item(e, class, &mut private)?;
+        }
+        Ok(())
+    }
+
+    fn collect_item(&mut self, e: &Expr, class: Option<ClassId>, private: &mut bool) -> Result<(), Diag> {
+        let scope = class.map_or(String::new(), |c| self.classes[c].name.clone());
+        match &e.kind {
+            K::Class(d) => {
+                let full = if scope.is_empty() { d.name.clone() } else { format!("{scope}::{}", d.name) };
+                let known = self.by_name.get(&full).copied();
+                let id = known.unwrap_or_else(|| self.new_class(&full, d.span));
+                if let (Some(_), Some(s), Some(old)) = (known, &d.superclass, &self.classes[id].superclass) {
+                    if self.sm.text(s.span) != self.sm.text(old.span) {
+                        return Err(Diag::new(s.span, format!("superclass of `{full}` does not match its earlier definition")));
+                    }
+                }
+                let c = &mut self.classes[id];
+                c.module |= d.module;
+                c.abstract_ |= d.abstract_;
+                if !d.params.is_empty() {
+                    c.params = d.params.clone();
+                }
+                if d.extern_.is_some() {
+                    c.extern_ = d.extern_.clone();
+                }
+                let first_super = c.superclass.is_none() && d.superclass.is_some();
+                if first_super {
+                    c.superclass = d.superclass.clone();
+                }
+                if let (true, Some(s)) = (first_super, &d.superclass) {
+                    let TypeExprKind::Named(n, _) = &s.kind else {
+                        return Err(Diag::new(s.span, "expected a class name"));
+                    };
+                    let Some(p) = self.find_class(&full, n) else {
+                        return Err(Diag::new(s.span, format!("undefined class `{n}`")));
+                    };
+                    if (p < EXCEPTION && p != OBJECT) || self.classes[p].module || self.classes[p].extern_.is_some() {
+                        return Err(Diag::new(s.span, format!("`{n}` cannot be inherited from")));
+                    }
+                    if self.ancestors(p).contains(&id) {
+                        return Err(Diag::new(s.span, "a class cannot inherit from itself"));
+                    }
+                    self.classes[id].parent = Some(p);
+                    if p != OBJECT {
+                        self.classes[p].children.push(id);
+                    }
+                }
+                self.collect(&d.body, Some(id))?;
+                if first_super {
+                    let p = self.classes[id].parent.unwrap();
+                    self.hook(p, "inherited", id, d.span)?;
+                }
+            }
+            K::Def(d) => {
+                let mut d = d.clone();
+                if *private && !d.on_self {
+                    Rc::make_mut(&mut d).private = true;
+                }
+                self.add_def(d, class);
+            }
+            K::Private(None) => *private = true,
+            K::Private(Some(d)) => {
+                let mut p = true;
+                self.collect_item(d, class, &mut p)?;
+            }
+            K::Macro(m) => {
+                match class {
+                    Some(c) => self.classes[c].macros.insert(m.name.clone(), m.clone()),
+                    None => self.macros.insert(m.name.clone(), m.clone()),
+                };
+            }
+            K::Block(b) if !b.is_empty() && b.iter().all(|e| matches!(e.kind, K::Include(_))) => {
+                for e in b {
+                    self.collect_item(e, class, private)?;
+                }
+            }
+            K::Include(t) => {
+                let Some(c) = class else {
+                    return Err(Diag::new(e.span, "`include` only works inside a class or module"));
+                };
+                let TypeExprKind::Named(n, _) = &t.kind else {
+                    return Err(Diag::new(t.span, "expected a module name"));
+                };
+                match self.find_class(&scope, n) {
+                    Some(m) if self.classes[m].module => {
+                        if !self.classes[c].includes.iter().any(|(x, _)| *x == m) {
+                            self.classes[c].includes.push((m, t.clone()));
+                            self.classes[m].children.push(c);
+                            self.hook(m, "included", c, e.span)?;
+                        }
+                    }
+                    Some(_) => return Err(Diag::new(t.span, format!("`{n}` is a class, not a module"))),
+                    None => return Err(Diag::new(t.span, format!("undefined module `{n}`"))),
+                }
+            }
+            K::Require(_) => {}
+            K::Assign(t, v) if matches!(t.kind, K::Const(_)) => {
+                let K::Const(n) = &t.kind else { unreachable!() };
+                self.add_global(n, &scope, class, None, v, false, t.span)?;
+            }
+            K::Assign(t, v) if class.is_some() && matches!(t.kind, K::CVar(_)) => {
+                let K::CVar(n) = &t.kind else { unreachable!() };
+                self.add_global(&format!("@@{n}"), &scope, class, None, v, true, t.span)?;
+            }
+            K::Declare(t, ty, Some(v)) if class.is_some() && matches!(t.kind, K::CVar(_)) => {
+                let K::CVar(n) = &t.kind else { unreachable!() };
+                self.add_global(&format!("@@{n}"), &scope, class, Some(ty.clone()), v, true, t.span)?;
+            }
+            K::Assign(t, v) if class.is_some() && matches!(t.kind, K::IVar(_)) => {
+                let K::IVar(n) = &t.kind else { unreachable!() };
+                self.add_ivar_init(class.unwrap(), n, v);
+            }
+            K::Declare(t, ty, v) if class.is_some() && matches!(t.kind, K::IVar(_)) => {
+                let K::IVar(n) = &t.kind else { unreachable!() };
+                let c = class.unwrap();
+                self.classes[c].ivar_decls.push((n.clone(), ty.clone()));
+                self.mention(c, n);
+                if let Some(v) = v {
+                    self.add_ivar_init(c, n, v);
+                }
+            }
+            K::MacroCode(s) => {
+                let info = class.map(|c| self.type_info(c, &[]));
+                let code = self.expand_code(*s, info, HashMap::new(), &[])?;
+                self.collect(&code, class)?;
+            }
+            // A macro call that defines things
+            K::Call(_) | K::Ident(_) => {
+                let (name, args, block): (&str, &[Arg], _) = match &e.kind {
+                    K::Call(c) if c.recv.is_none() => (&c.name, &c.args, c.block.as_ref()),
+                    K::Ident(n) => (n, &[], None),
+                    _ => ("", &[], None),
+                };
+                match self.find_macro(name, class) {
+                    Some(m) => {
+                        let mut locals = vec![];
+                        assigned_names(&self.main_body, &mut locals);
+                        let info = class.map(|c| self.type_info(c, &[]));
+                        let code = self.expand_macro(&m, args, block, e.span, info, &locals)?;
+                        self.collect(&code, class)?;
+                    }
+                    None if class.is_some() => {
+                        return Err(Diag::new(e.span, if name.is_empty() { "code in a class body must be a definition or a macro call".into() } else { format!("undefined macro `{name}`") })
+                            .help("only definitions and macro calls can appear directly in a class body"));
+                    }
+                    None => self.main_body.push(e.clone()),
+                }
+            }
+            _ if class.is_some() => {
+                return Err(Diag::new(e.span, "code in a class body must be a definition or a macro call"));
+            }
+            _ => self.main_body.push(e.clone()),
+        }
+        Ok(())
+    }
+
+    fn hook(&mut self, from: ClassId, name: &str, on: ClassId, at: Span) -> Result<(), Diag> {
+        let m = self.ancestors(from).into_iter().find_map(|a| self.classes[a].macros.get(name).cloned());
+        if let Some(m) = m {
+            let info = self.type_info(on, &[]);
+            let code = self.expand_macro(&m, &[], None, at, Some(info), &[])?;
+            self.collect(&code, Some(on))?;
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_global(&mut self, n: &str, scope: &str, owner: Option<ClassId>, ty: Option<TypeExpr>, v: &Expr, mutable: bool, span: Span) -> Result<(), Diag> {
+        let full = if scope.is_empty() { n.to_string() } else { format!("{scope}::{n}") };
+        if !mutable && self.global_names.contains_key(&full) {
+            return Err(Diag::new(span, format!("constant `{full}` is already defined")));
+        }
+        self.global_names.insert(full.clone(), self.global_defs.len());
+        self.global_defs.push(GlobalDef { name: full, owner, ty, value: v.clone(), mutable });
+        Ok(())
+    }
+
+    fn add_ivar_init(&mut self, c: ClassId, n: &str, v: &Expr) {
+        self.mention(c, n);
+        self.classes[c].assigns.insert(n.into());
+        self.classes[c].ivar_inits.push((n.into(), v.clone()));
+    }
+
+    fn mention(&mut self, c: ClassId, n: &str) {
+        if !self.classes[c].mentions.iter().any(|m| m == n) {
+            self.classes[c].mentions.push(n.into());
+        }
+    }
+
+    fn add_def(&mut self, d: Rc<Def>, class: Option<ClassId>) {
+        if let Some(c) = class {
+            for p in d.params.iter().filter(|p| p.ivar) {
+                self.mention(c, &p.name);
+                self.classes[c].assigns.insert(p.name.clone());
+            }
+            let (mut used, mut set) = (vec![], vec![]);
+            for e in &d.body {
+                e.walk(&mut |e| match &e.kind {
+                    K::IVar(n) => used.push(n.clone()),
+                    K::Assign(t, _) | K::OpAssign(t, _, _) | K::Declare(t, _, _) => if let K::IVar(n) = &t.kind { set.push(n.clone()) },
+                    K::MultiAssign(ts, _) => ts.iter().for_each(|t| if let K::IVar(n) = &t.kind { set.push(n.clone()) }),
+                    _ => {}
+                });
+            }
+            for n in used {
+                self.mention(c, &n);
+            }
+            self.classes[c].assigns.extend(set);
+        }
+        let sm = &self.sm;
+        let sig = |d: &Def| {
+            let p: Vec<String> = d.params.iter().map(|p| p.ty.as_ref().map_or("_".into(), |t| sm.text(t.span).to_string())).collect();
+            (p, d.yields || d.block.is_some())
+        };
+        let same = |o: &Rc<Def>| o.name == d.name && sig(o) == sig(&d);
+        let list = match class {
+            Some(c) if d.on_self => &mut self.classes[c].sdefs,
+            Some(c) => &mut self.classes[c].defs,
+            None => self.funcs.entry(d.name.clone()).or_default(),
+        };
+        // A later definition with the same signature replaces the earlier one
+        match list.iter().position(same) {
+            Some(i) => list[i] = d,
+            None => list.push(d),
+        }
+    }
+
+    fn link(&mut self) -> Result<(), Diag> {
+        // A subclass of a class with type parameters must fix or repeat them
+        for c in 0..self.classes.len() {
+            if let Some(s) = self.classes[c].superclass.clone() {
+                let p = self.classes[c].parent.unwrap();
+                let n = if let TypeExprKind::Named(_, a) = &s.kind { a.len() } else { 0 };
+                if n != self.classes[p].params.len() {
+                    return Err(Diag::new(s.span, format!("`{}` takes {} type argument(s)", self.classes[p].name, self.classes[p].params.len())));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // ---- macros ----
+
+    pub fn find_macro(&self, name: &str, class: Option<ClassId>) -> Option<Rc<MacroDef>> {
+        let own = class.and_then(|c| self.ancestors(c).into_iter().find_map(|a| self.classes[a].macros.get(name).cloned()));
+        own.or_else(|| self.macros.get(name).cloned())
+    }
+
+    pub fn type_info(&mut self, c: ClassId, args: &[Ty]) -> TypeInfo {
+        let mut ivars = vec![];
+        for n in self.ivar_names(c) {
+            // Prefer the written type; otherwise whatever is known so far
+            let decl = self.ancestors(c).into_iter().find_map(|a| self.classes[a].ivar_decls.iter().find(|d| d.0 == n).map(|d| self.sm.text(d.1.span).to_string()));
+            let ty = decl.or_else(|| {
+                let o = self.objs.iter().find(|o| o.class == self.ivar_owner(c, &n) && (args.is_empty() || o.args.len() != args.len() || o.args == args))?;
+                let t = &o.ivars.iter().find(|i| i.0 == n)?.1;
+                (!self.has_vars(t)).then(|| self.show(t))
+            });
+            ivars.push((n, ty));
+        }
+        let mut methods = vec![];
+        for a in self.ancestors(c).into_iter().filter(|a| *a != OBJECT) {
+            for d in &self.classes[a].defs {
+                if !methods.contains(&d.name) {
+                    methods.push(d.name.clone());
+                }
+            }
+        }
+        TypeInfo {
+            name: self.classes[c].name.clone(),
+            superclass: self.classes[c].parent.filter(|p| *p != OBJECT).map(|p| self.classes[p].name.clone()),
+            ivars,
+            methods,
+            subclasses: self.classes[c].children.iter().map(|c| self.classes[*c].name.clone()).collect(),
+            abstract_: self.classes[c].abstract_,
+        }
+    }
+
+    pub fn expand_macro(&mut self, m: &MacroDef, args: &[Arg], block: Option<&Block>, at: Span, info: Option<TypeInfo>, locals: &[String]) -> Result<Rc<Vec<Expr>>, Diag> {
+        let vars = hesson_macro::bind(&self.sm, m, args, block, at)?;
+        self.expand_at(m.body, at, info, vars, locals, &m.name)
+    }
+
+    pub fn expand_code(&mut self, code: Span, info: Option<TypeInfo>, vars: HashMap<String, Val>, locals: &[String]) -> Result<Rc<Vec<Expr>>, Diag> {
+        self.expand_at(code, code, info, vars, locals, "macro code")
+    }
+
+    fn expand_at(&mut self, body: Span, at: Span, info: Option<TypeInfo>, vars: HashMap<String, Val>, locals: &[String], what: &str) -> Result<Rc<Vec<Expr>>, Diag> {
+        let key = (at, format!("{what} {}", info.as_ref().map_or("", |i| &i.name)));
+        // While collecting, a class can still grow, so only reuse code during inference
+        if !self.insts.is_empty() {
+            if let Some(e) = self.expansions.get(&key) {
+                return Ok(e.clone());
+            }
+        }
+        let mut depth = 0;
+        let mut s = at;
+        while let Some(p) = self.sm.file(s.file).expanded_from {
+            depth += 1;
+            s = p;
+        }
+        if depth > 60 {
+            return Err(Diag::new(at, "this macro expands forever"));
+        }
+        let mut env = Env { vars, type_: info.map(Rc::new) };
+        let text = hesson_macro::expand(&self.sm, body, &mut env).map_err(|d| if d.span == at { d } else { with_trace(d, at, "this macro") })?;
+        let internal = self.sm.file(at.file).internal;
+        let f = self.sm.add(&format!("<{what}>"), &text, internal, Some(at));
+        let e = Rc::new(parser::parse_with_locals(&self.sm, f, locals)?);
+        self.expansions.insert(key, e.clone());
+        Ok(e)
+    }
+
+    // ---- instance variables ----
+
+    pub fn ivar_names(&self, c: ClassId) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for a in self.ancestors(c).into_iter().rev() {
+            for n in &self.classes[a].mentions {
+                if !out.contains(n) {
+                    out.push(n.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// The topmost class that uses `@name`; subclasses share its type.
+    pub fn ivar_owner(&self, c: ClassId, name: &str) -> ClassId {
+        let mut owner = c;
+        let mut p = Some(c);
+        while let Some(x) = p {
+            if self.classes[x].mentions.iter().any(|m| m == name) {
+                owner = x;
+            }
+            p = self.classes[x].parent;
+        }
+        owner
+    }
+
+    /// Instance variables that every `initialize` of `c` sets.
+    pub fn init_assigns(&self, c: ClassId) -> HashSet<String> {
+        let anc = self.ancestors(c);
+        let mut out: HashSet<String> = anc.iter().flat_map(|a| self.classes[*a].ivar_inits.iter().map(|i| i.0.clone())).collect();
+        if let Some(i) = anc.iter().position(|a| self.classes[*a].defs.iter().any(|d| d.name == "initialize")) {
+            out.extend(self.init_from(&anc[i..]));
+        }
+        out
+    }
+
+    fn init_from(&self, anc: &[ClassId]) -> HashSet<String> {
+        let mut result: Option<HashSet<String>> = None;
+        let Some(i) = anc.iter().position(|a| self.classes[*a].defs.iter().any(|d| d.name == "initialize")) else {
+            return HashSet::new();
+        };
+        for d in self.classes[anc[i]].defs.iter().filter(|d| d.name == "initialize") {
+            let mut s: HashSet<String> = d.params.iter().filter(|p| p.ivar).map(|p| p.name.clone()).collect();
+            self.definite(&d.body, &anc[i + 1..], &mut s);
+            result = Some(match result {
+                None => s,
+                Some(r) => r.intersection(&s).cloned().collect(),
+            });
+        }
+        result.unwrap_or_default()
+    }
+
+    /// Adds the variables that `body` assigns on every path.
+    fn definite(&self, body: &[Expr], up: &[ClassId], out: &mut HashSet<String>) {
+        for e in body {
+            match &e.kind {
+                K::Assign(t, v) => {
+                    self.definite(std::slice::from_ref(v), up, out);
+                    if let K::IVar(n) = &t.kind {
+                        out.insert(n.clone());
+                    }
+                }
+                K::Declare(t, _, Some(_)) => {
+                    if let K::IVar(n) = &t.kind {
+                        out.insert(n.clone());
+                    }
+                }
+                K::MultiAssign(ts, _) => ts.iter().for_each(|t| if let K::IVar(n) = &t.kind { out.insert(n.clone()); }),
+                K::Super(_) => out.extend(self.init_from(up)),
+                K::Block(b) => self.definite(b, up, out),
+                K::Begin(b) if b.rescues.is_empty() => self.definite(&b.body, up, out),
+                K::If(_, a, b) => {
+                    let (mut x, mut y) = (out.clone(), out.clone());
+                    self.definite(a, up, &mut x);
+                    self.definite(b, up, &mut y);
+                    let leaves = |b: &[Expr]| b.last().is_some_and(|e| match &e.kind {
+                        K::Return(_) => true,
+                        K::Call(c) => c.recv.is_none() && c.name == "raise",
+                        _ => false,
+                    });
+                    *out = if leaves(a) { y } else if leaves(b) { x } else { x.intersection(&y).cloned().collect() };
+                }
+                K::Case(_, whens, Some(els)) => {
+                    let mut acc = out.clone();
+                    self.definite(els, up, &mut acc);
+                    for w in whens {
+                        let mut x = out.clone();
+                        self.definite(&w.body, up, &mut x);
+                        acc = acc.intersection(&x).cloned().collect();
+                    }
+                    *out = acc;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The object record for `class(args)`, merging records whose arguments became equal.
+    pub fn obj(&mut self, class: ClassId, args: &[Ty]) -> usize {
+        let args: Vec<Ty> = args.iter().map(|t| self.resolve(t)).collect();
+        let mut hits = vec![];
+        for i in 0..self.objs.len() {
+            if self.objs[i].class == class && self.objs[i].args.iter().map(|t| self.resolve(t)).eq(args.iter().cloned()) {
+                hits.push(i);
+            }
+        }
+        let Some(&first) = hits.first() else {
+            self.objs.push(Obj { class, args, ivars: vec![] });
+            return self.objs.len() - 1;
+        };
+        for i in hits.into_iter().skip(1).rev() {
+            let o = self.objs.remove(i);
+            for (n, t) in o.ivars {
+                match self.objs[first].ivars.iter().find(|x| x.0 == n).map(|x| x.1.clone()) {
+                    Some(u) => {
+                        self.unify(&t, &u);
+                    }
+                    None => self.objs[first].ivars.push((n, t)),
+                }
+            }
+        }
+        first
+    }
+
+    pub fn ivar_ty(&mut self, class: ClassId, args: &[Ty], name: &str, span: Span) -> R<Ty> {
+        let owner = self.ivar_owner(class, name);
+        let oargs = self.ancestor_args(class, args, owner).unwrap_or_default();
+        let o = self.obj(owner, &oargs);
+        if let Some((_, t)) = self.objs[o].ivars.iter().find(|i| i.0 == name) {
+            return Ok(t.clone());
+        }
+        // Written type, possibly in an included module
+        for (a, aargs) in self.mro(class, args) {
+            if let Some((_, te)) = self.classes[a].ivar_decls.iter().find(|d| d.0 == name).cloned() {
+                let mut tenv = self.class_tenv(a, &aargs);
+                let scope = self.classes[a].name.clone();
+                let t = self.resolve_type(&te, &scope, &mut tenv, false)?;
+                if !matches!(self.shallow(&t), Ty::Opt(_)) && self.is_new_able(class) && !self.init_assigns(class).contains(name) {
+                    return Err(Stop::Err(Diag::new(te.span, format!("`@{name}` is not set when a `{}` is created", self.classes[class].name))
+                        .help("assign it on every path through `initialize`, give it a default here, or make its type optional with `?`")));
+                }
+                let o = self.obj(owner, &oargs);
+                self.objs[o].ivars.push((name.into(), t.clone()));
+                return Ok(t);
+            }
+        }
+        let family = concrete(&self.classes, owner);
+        let up = self.ancestors(class);
+        if !family.iter().chain(&up).any(|c| self.classes[*c].assigns.contains(name)
+            || self.ancestors(*c).iter().any(|a| self.classes[*a].assigns.contains(name)))
+        {
+            return Err(Stop::Err(Diag::new(span, format!("`@{name}` is never assigned")).help("check the spelling, or assign it in `initialize`")));
+        }
+        let key = Slot::IVar(self.show(&Ty::Con(owner, oargs.clone())), name.into());
+        let t = if let Some(t) = self.global_over.get(&key).cloned() {
+            self.freshen(&t)
+        } else if family.iter().all(|c| self.init_assigns(*c).contains(name)) {
+            self.fresh()
+        } else {
+            let v = self.fresh();
+            Ty::opt(v)
+        };
+        self.objs[o].ivars.push((name.into(), t.clone()));
+        Ok(t)
+    }
+
+    fn is_new_able(&self, c: ClassId) -> bool {
+        !self.classes[c].module && !self.classes[c].abstract_
+    }
+
+    // ---- types ----
+
+    /// Method resolution order with type arguments filled in.
+    pub fn mro(&mut self, c: ClassId, args: &[Ty]) -> Vec<(ClassId, Vec<Ty>)> {
+        let mut out = vec![(c, args.to_vec())];
+        let mut tenv = self.class_tenv(c, args);
+        let scope = self.classes[c].name.clone();
+        for (m, te) in self.classes[c].includes.clone().into_iter().rev() {
+            let margs = match &te.kind {
+                TypeExprKind::Named(_, a) if a.len() == self.classes[m].params.len() => {
+                    a.iter().map(|t| self.resolve_type(t, &scope, &mut tenv, false).unwrap_or(Ty::Nil)).collect()
+                }
+                _ => vec![],
+            };
+            out.extend(self.mro(m, &margs));
+        }
+        if let Some(p) = self.classes[c].parent {
+            let pargs: Vec<Ty> = match self.classes[c].superclass.clone().map(|s| s.kind) {
+                Some(TypeExprKind::Named(_, a)) => a.iter().map(|t| self.resolve_type(t, &scope, &mut tenv, false).unwrap_or(Ty::Nil)).collect(),
+                _ => vec![],
+            };
+            out.extend(self.mro(p, &pargs));
+        }
+        let mut seen = HashSet::new();
+        out.retain(|(c, _)| seen.insert(*c));
+        out
+    }
+
+    pub fn class_tenv(&self, c: ClassId, args: &[Ty]) -> HashMap<String, Ty> {
+        self.classes[c].params.iter().cloned().zip(args.iter().cloned()).collect()
+    }
+
+    /// Turn a written type into a type. With `free`, unknown one-letter names
+    /// become type parameters of the method.
+    pub fn resolve_type(&mut self, t: &TypeExpr, scope: &str, tenv: &mut HashMap<String, Ty>, free: bool) -> R<Ty> {
+        Ok(match &t.kind {
+            TypeExprKind::Option(a) => Ty::opt(self.resolve_type(a, scope, tenv, free)?),
+            TypeExprKind::Tuple(a) => Ty::Tuple(a.iter().map(|t| self.resolve_type(t, scope, tenv, free)).collect::<R<_>>()?),
+            TypeExprKind::Proc(a, r) => {
+                let a = a.iter().map(|t| self.resolve_type(t, scope, tenv, free)).collect::<R<_>>()?;
+                Ty::Proc(a, Box::new(self.resolve_type(r, scope, tenv, free)?))
+            }
+            TypeExprKind::SelfType => match tenv.get("self") {
+                Some(Ty::Exact(c, a)) => Ty::Con(*c, a.clone()),
+                Some(t) => t.clone(),
+                None => return err(t.span, "`self` is not a type here"),
+            },
+            TypeExprKind::Named(n, args) => {
+                if let Some(t) = tenv.get(n) {
+                    return Ok(t.clone());
+                }
+                if n == "Nil" || n == "Never" {
+                    return Ok(if n == "Nil" { Ty::Nil } else { Ty::Never });
+                }
+                let args = args.iter().map(|t| self.resolve_type(t, scope, tenv, free)).collect::<R<Vec<_>>>()?;
+                // A program's class `T` must not capture the `T` of the core library
+                let own = !(n.len() == 1 && self.sm.file(t.span.file).internal);
+                let Some(c) = Some(()).filter(|_| own).and_then(|_| self.find_class(scope, n)) else {
+                    if free && n.len() == 1 {
+                        let v = self.fresh();
+                        tenv.insert(n.clone(), v.clone());
+                        return Ok(v);
+                    }
+                    let mut d = Diag::new(t.span, format!("undefined type `{n}`"));
+                    if let Some(s) = closest(n, self.by_name.keys().map(|s| s.as_str())) {
+                        d = d.help(format!("did you mean `{s}`?"));
+                    }
+                    return Err(Stop::Err(d));
+                };
+                let want = self.classes[c].params.len();
+                if args.len() != want {
+                    if args.is_empty() && free {
+                        return Ok(Ty::Con(c, (0..want).map(|_| self.fresh()).collect()));
+                    }
+                    return err(t.span, format!("`{n}` takes {want} type argument(s), such as `{n}({})`", vec!["Int"; want.max(1)].join(", ")));
+                }
+                if c == OBJECT {
+                    return err(t.span, "`Object` cannot be used as a type");
+                }
+                Ty::Con(c, args)
+            }
+        })
+    }
+}
+
+pub fn with_trace(mut d: Diag, at: Span, what: &str) -> Diag {
+    if d.trace.len() < 12 {
+        d.trace.push((at, what.into()));
+    }
+    d
+}
+
+/// The candidate with the smallest edit distance, if it is close enough.
+pub fn closest<'a>(name: &str, all: impl Iterator<Item = &'a str>) -> Option<String> {
+    let dist = |a: &str, b: &str| {
+        let b: Vec<char> = b.chars().collect();
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for (i, c) in a.chars().enumerate() {
+            let mut prev = row[0];
+            row[0] = i + 1;
+            for j in 0..b.len() {
+                let cur = row[j + 1];
+                row[j + 1] = (prev + (c != b[j]) as usize).min(cur + 1).min(row[j] + 1);
+                prev = cur;
+            }
+        }
+        row[b.len()]
+    };
+    all.filter(|s| !s.starts_with("__") && *s != name)
+        .map(|s| {
+            // Swapped letters count as one mistake
+            let letters = |s: &str| {
+                let mut v: Vec<char> = s.chars().collect();
+                v.sort();
+                v
+            };
+            let d = dist(name, s);
+            (if d == 2 && letters(name) == letters(s) { 1 } else { d }, s)
+        })
+        .filter(|(d, s)| *d <= (name.len().min(s.len()) / 3).max(1))
+        .min()
+        .map(|(_, s)| s.to_string())
+}

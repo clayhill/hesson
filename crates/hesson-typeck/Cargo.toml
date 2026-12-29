@@ -1,0 +1,10 @@
+[package]
+name = "hesson-typeck"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Whole-program type inference and typed HIR for Hesson"
+
+[dependencies]
+hesson-syntax.workspace = true
+hesson-macro.workspace = true

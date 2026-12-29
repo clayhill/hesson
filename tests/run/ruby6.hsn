@@ -1,0 +1,86 @@
+module Describe
+  def describe
+    "<#{self.class}:#{label}>"
+  end
+end
+class Item
+  include Describe
+  include Comparable
+  attr_accessor :label, :price
+  def initialize(label, price)
+    @label, @price = label, price
+  end
+  def <=>(o)
+    price <=> o.price
+  end
+  def ==(o)
+    label == o.label
+  end
+end
+class Cart
+  include Enumerable
+  def initialize(*items)
+    @items = items
+  end
+  def each(&block)
+    @items.each(&block)
+    self
+  end
+  def <<(i)
+    @items << i
+    self
+  end
+end
+cart = Cart.new(Item.new("pen", 3), Item.new("ink", 9))
+cart << Item.new("pad", 5)
+puts cart.map(&:label).inspect, cart.max.label, cart.min.describe, cart.sort.map { |i| i.price }.inspect
+puts cart.select { |i| i.price > 4 }.size, cart.reduce(0) { |a, i| a + i.price }, cart.first.label, cart.to_a.size
+puts cart.include?(Item.new("ink", 0)), cart.each_with_index.map { |i, n| "#{n}#{i.label}" }.join(" ")
+puts cart.each_slice(2).to_a.size, cart.sort_by { |i| i.label }.first.label, cart.inject { |a, b| a > b ? a : b }.label
+puts cart.group_by { |i| i.price > 4 }.keys.inspect, cart.partition { |i| i.price < 4 }.first.size
+puts cart.each_with_object([]) { |i, m| m << i.price }.inspect, cart.min_by { |i| i.price }.label, cart.count
+i = cart.first
+i.price += 10
+i.label = i.label.upcase
+puts cart.first.price, cart.map(&:label).join
+class Stack2
+  def initialize; @s = []; end
+  def push(*xs); xs.each { |x| @s.push(x) }; self; end
+  def peek; @s.last; end
+  def size; @s.size; end
+end
+s = Stack2.new.push(1, 2, 3)
+puts s.peek, s.size
+def yielder
+  r = yield 1, 2
+  r2 = yield(3, 4)
+  r + r2
+end
+puts yielder { |a, b| a * b }
+def opt(a, b: 2, c: 3)
+  a + b * c
+end
+puts opt(1), opt(1, c: 5), opt(1, b: 0, c: 9)
+def blk_ret
+  [1, 2, 3].each { |x| return "got #{x}" if x == 2 }
+  "none"
+end
+puts blk_ret
+z = [1, 2, 3].map do |x|
+  next 0 if x == 2
+  x * 10
+end
+puts z.inspect
+puts (1..3).flat_map { |x| [x] * x }.inspect
+puts 5.downto(1).select(&:even?).inspect
+x = 10
+puts x
+str = "hello"
+puts str.sub("l", "L"), str.start_with?("he"), str * 2, str.slice(1, 2)
+case str
+when "a", "hello" then puts "matched"
+end
+puts str.empty? ? 1 : 2
+puts [1, 2, 3, 4].each_slice(2).map { |a, b| a * b }.inspect, 1.step(10, 4).to_a.inspect
+1.step(10, 5) { |q| print q, "," }
+puts

@@ -1,0 +1,104 @@
+class LRU
+  def initialize(cap)
+    @cap = cap
+    @data = {}
+  end
+  def get(k)
+    return nil unless @data.key?(k)
+    v = @data[k]
+    @data.delete(k)
+    @data[k] = v
+    v
+  end
+  def put(k, v)
+    @data.delete(k)
+    @data[k] = v
+    @data.delete(@data.keys.first) if @data.size > @cap
+  end
+  def keys; @data.keys; end
+end
+c = LRU.new(2)
+c.put("a", 1); c.put("b", 2); c.get("a"); c.put("c", 3)
+puts c.keys.inspect, c.get("b").inspect, c.get("a").inspect
+class Heap
+  def initialize
+    @a = []
+  end
+  def push(x)
+    @a << x
+    i = @a.size - 1
+    while i > 0 && @a[(i - 1) / 2] > @a[i]
+      p = (i - 1) / 2
+      @a[p], @a[i] = @a[i], @a[p]
+      i = p
+    end
+    self
+  end
+  def pop
+    return nil if @a.empty?
+    top = @a[0]
+    last = @a.pop
+    unless @a.empty?
+      @a[0] = last
+      i = 0
+      loop do
+        l = 2 * i + 1
+        r = l + 1
+        m = i
+        m = l if l < @a.size && @a[l] < @a[m]
+        m = r if r < @a.size && @a[r] < @a[m]
+        break if m == i
+        @a[m], @a[i] = @a[i], @a[m]
+        i = m
+      end
+    end
+    top
+  end
+  def empty?; @a.empty?; end
+end
+h = Heap.new
+[5, 2, 9, 1, 7, 3].each { |x| h.push(x) }
+out = []
+out << h.pop until h.empty?
+puts out.inspect, h.pop.inspect
+def levenshtein(a, b)
+  d = Array.new(a.size + 1) { |i| Array.new(b.size + 1) { |j| i == 0 ? j : (j == 0 ? i : 0) } }
+  (1..a.size).each do |i|
+    (1..b.size).each do |j|
+      cost = a[i - 1] == b[j - 1] ? 0 : 1
+      d[i][j] = [d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost].min
+    end
+  end
+  d[a.size][b.size]
+end
+puts levenshtein("kitten", "sitting")
+def queens(n, row = 0, cols = [], &block)
+  if row == n
+    block.call(cols)
+    return
+  end
+  n.times do |c|
+    next if cols.each_with_index.any? { |q, r| q == c || (q - c).abs == row - r }
+    queens(n, row + 1, cols + [c], &block)
+  end
+end
+count = 0
+first = nil
+queens(6) { |s| count += 1; first ||= s }
+puts count, first.inspect
+def flatten_deep(x, depth = 0)
+  "#{"  " * depth}#{x}"
+end
+puts flatten_deep("a", 2)
+memo = Hash.new { |hh, n| hh[n] = n < 2 ? n : hh[n - 1] + hh[n - 2] }
+puts memo[60]
+words = %w[banana Apple cherry]
+puts words.sort.inspect, words.sort_by { |w| w.downcase }.inspect, words.max_by { |w| w.length }, words.map(&:upcase).inspect
+a, b, c2, d = 1, 2, 3, 4
+puts a + b + c2 + d
+s = ""
+s += "x" while s.size < 3
+puts s
+puts [1, 2, 3].sum { |x| x * 0.5 }, 10.digits.inspect, 17.0.to_i
+puts "ok" unless [1].empty? || false
+puts "caf\u00e9".length

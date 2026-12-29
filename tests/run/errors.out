@@ -1,0 +1,20 @@
+0
+fine
+done 0
+other: plain RuntimeError
+done 1
+mine: bad 2 7
+done 2
+2
+-1
+99
+key not found: "b"
+overflow
+ensured
+1
+e3
+e4
+4
+deep
+outer from inner
+nil!

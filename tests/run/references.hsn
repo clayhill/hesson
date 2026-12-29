@@ -1,0 +1,47 @@
+# mutual references, observer, enum-like symbols, state
+class Employee
+  attr_reader :name, :reports
+  attr_accessor :boss
+  @boss : Employee?
+  def initialize(@name : String)
+    @reports = [] of Employee
+  end
+  def manage(e)
+    e.boss = self
+    @reports << e
+    self
+  end
+  def chain : Array(String) = boss ? [name] + boss.not_nil!.chain : [name]
+  def total : Int = 1 + reports.sum { |r| r.total }
+end
+a, b, c = Employee.new("A"), Employee.new("B"), Employee.new("C")
+a.manage(b.manage(c))
+p c.chain, a.total
+p c
+p a == a, a == b, [a, b].include?(b), [a, b, c].index(c)
+set = {a => 1, b => 2}
+p set[b], set.key?(c)
+class Light
+  NEXT = {red: :green, green: :yellow, yellow: :red}
+  getter state = :red
+  def tick = @state = NEXT[@state]
+end
+l = Light.new
+4.times { l.tick }
+p l.state
+if (b2 = c.boss) && b2.name == "B"
+  puts "boss is #{b2.name}"
+end
+x = c.boss&.boss&.boss&.name || "nobody"
+puts x
+e = a.boss
+puts e.name if e
+unless e
+  puts "top"
+end
+def tri(n : Int) : Int
+  return 0 if n <= 0
+  n + tri(n - 1)
+end
+puts tri(100)
+puts [1, 2, 3].each_with_index.select { |v, i| i > 0 }.map { |v, i| v }.inspect

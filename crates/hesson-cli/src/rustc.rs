@@ -1,0 +1,123 @@
+//! Runs cargo on generated code and translates its errors.
+use crate::project::Project;
+use crate::{color, fail};
+use hesson_syntax::{Diag, Span};
+use hesson_typeck::hir::Program;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{exit, Command, Stdio};
+
+macro_rules! runtime {
+    ($($f:literal)*) => { &[$(($f, include_str!(concat!("../../hesson-std/", $f)))),*] };
+}
+const RUNTIME: &[(&str, &str)] = runtime!("Cargo.toml" "src/lib.rs" "src/array.rs" "src/convert.rs" "src/error.rs" "src/hash.rs" "src/io.rs" "src/num.rs" "src/string.rs");
+
+/// Leave unchanged files alone, so cargo does not rebuild them.
+fn write(p: &Path, text: &str) {
+    if std::fs::read_to_string(p).is_ok_and(|t| t == text) {
+        return;
+    }
+    if let Err(e) = std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| {
+        // Rename into place, so that an hsn running at the same time never reads half a file
+        let tmp = p.with_extension(format!("tmp{}", std::process::id()));
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, p)
+    }) {
+        fail(format!("cannot write {}: {e}", p.display()));
+    }
+}
+
+fn manifest(pr: &Project) -> String {
+    let mut deps = pr.deps.clone();
+    let mut std = toml::Table::new();
+    std.insert("path".into(), pr.std.display().to_string().into());
+    deps.insert("hesson-std".into(), std.into());
+    let mut t = toml::Table::new();
+    t.insert("dependencies".into(), deps.into());
+    format!(
+        "[package]\nname = {:?}\nversion = \"0.1.0\"\nedition = \"2021\"\n\n{t}\n[workspace]\n\n\
+         [profile.dev]\nopt-level = 0\ndebug = false\noverflow-checks = true\n\n\
+         [profile.dev.package.\"*\"]\nopt-level = 2\n\n\
+         [profile.release]\noverflow-checks = true\ncodegen-units = 1\nlto = true\n",
+        pr.name
+    )
+}
+
+/// Compile the program and return the path of the binary.
+pub fn build(pr: &Project, p: &Program, release: bool) -> PathBuf {
+    let out = hesson_codegen::generate(p);
+    for (f, text) in RUNTIME {
+        write(&pr.std.join(f), text);
+    }
+    write(&pr.dir.join("Cargo.toml"), &manifest(pr));
+    write(&pr.dir.join("src/main.rs"), &out.rust);
+    let mut c = Command::new("cargo");
+    c.arg("build").arg("--quiet").arg("--message-format=json").arg("--manifest-path").arg(pr.dir.join("Cargo.toml"));
+    c.env("CARGO_TARGET_DIR", &pr.target).stderr(Stdio::piped());
+    if release {
+        c.arg("--release");
+    }
+    let r = match c.output() {
+        Ok(r) => r,
+        Err(_) => fail("cannot run `cargo`; install Rust from https://rustup.rs"),
+    };
+    let bin = pr.target.join(if release { "release" } else { "debug" }).join(format!("{}{}", pr.name, std::env::consts::EXE_SUFFIX));
+    if r.status.success() {
+        return bin;
+    }
+    report(pr, p, &out, &String::from_utf8_lossy(&r.stdout), &String::from_utf8_lossy(&r.stderr));
+    exit(1)
+}
+
+fn report(pr: &Project, p: &Program, out: &hesson_codegen::Output, json: &str, stderr: &str) {
+    let mut shown = 0;
+    let mut own = false;
+    for line in json.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        let m = &v["message"];
+        if v["reason"] != "compiler-message" || m["level"] != "error" {
+            continue;
+        }
+        let Some(sp) = m["spans"].as_array().and_then(|s| s.iter().find(|s| s["is_primary"] == true)) else { continue };
+        let at = sp["line_start"].as_u64().unwrap_or(0) as u32;
+        let i = out.lines.partition_point(|l| l.0 <= at);
+        let code = sp["text"][0]["text"].as_str().unwrap_or("").trim().to_string();
+        if i == 0 || shown >= 5 {
+            continue;
+        }
+        let (_, f, l) = out.lines[i - 1];
+        let file = p.sm.file(f);
+        let lo: usize = file.text.split_inclusive('\n').take(l as usize - 1).map(|s| s.len()).sum();
+        let text = p.sm.line_text(f, l as usize);
+        let lo = lo + text.len() - text.trim_start().len();
+        let msg = m["message"].as_str().unwrap_or("").to_string();
+        // Rust in the program itself comes from its templates
+        let ext = p.classes.iter().any(|c| c.extern_.is_some()) || !pr.deps.is_empty() || file.text.contains("extern def");
+        own |= ext;
+        let d = Diag::new(Span::new(f, lo, lo + text.trim().len()), format!("Rust rejected the generated code: {msg}")).help(format!("the Rust line is: {code}"));
+        eprint!("{}", d.render(&p.sm, color()));
+        shown += 1;
+    }
+    if shown == 0 {
+        // Dependency resolution and linking problems have no source position
+        eprint!("{stderr}");
+        return;
+    }
+    if own {
+        eprintln!("\nCheck the templates of your `extern def`s.");
+    } else {
+        eprintln!("\nThis is a bug in the Hesson compiler, not in your program.");
+    }
+    eprintln!("Generated code: {}", pr.dir.join("src/main.rs").display());
+}
+
+/// Format Rust with rustfmt when it is installed.
+pub fn pretty(code: &str) -> String {
+    let run = || -> Option<String> {
+        let mut c = Command::new("rustfmt").args(["--edition", "2021"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+        c.stdin.take()?.write_all(code.as_bytes()).ok()?;
+        let o = c.wait_with_output().ok()?;
+        o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    run().unwrap_or_else(|| code.to_string())
+}

@@ -1,0 +1,36 @@
+ok 70
+-
+insufficient: need 130 more
+-
+arg: bad amount
+-
+ok 0
+-
+[30, 70]
+end 1
+100
+div: divided by 0
+end 0
+-1
+done 3
+[0, 1]
+nil
+5
+5
+[3, 4]
+0
+1 2 3 
+3
+7
+zero
+true
+false
+b
+a
+2
+a
+3
+["b", "aa"]
+1
+true
+2

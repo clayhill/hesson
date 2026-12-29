@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+hesson-syntax = { path = "crates/hesson-syntax" }
+hesson-macro = { path = "crates/hesson-macro" }
+hesson-typeck = { path = "crates/hesson-typeck" }
+hesson-codegen = { path = "crates/hesson-codegen" }
+
+[profile.dev]
+opt-level = 1

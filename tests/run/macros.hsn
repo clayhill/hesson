@@ -1,0 +1,83 @@
+module Json
+  def to_json : String
+    parts = [] of String
+    {% for v in @type.instance_vars %}
+      parts << "\"{{v.name}}\":" + @{{v.name}}.to_json
+    {% end %}
+    "{" + parts.join(",") + "}"
+  end
+end
+class Int
+  def to_json : String = to_s
+end
+class String
+  def to_json : String = inspect
+end
+class Array
+  def to_json : String = "[" + map { |x| x.to_json }.join(",") + "]"
+end
+class User
+  include Json
+  attr_accessor :name, :age, :tags
+  def initialize(@name : String, @age : Int, @tags = ["a"])
+  end
+end
+puts User.new("Ann", 30).to_json
+
+class Model
+  macro has_many(name)
+    def {{name.id}}
+      "SELECT * FROM {{name.id}} WHERE {{@type.name.id.downcase}}_id = #{id}"
+    end
+  end
+  macro column(name, type)
+    @{{name.id}} : {{type}}?
+    attr_accessor :{{name.id}}
+  end
+  attr_accessor :id
+  def initialize(@id : Int)
+  end
+  def self.table = {{@type.name.stringify.downcase}} + "s"
+end
+class Author < Model
+  column :title, String
+  has_many :books
+end
+a = Author.new(3)
+a.title = "Dr"
+puts a.books, a.title.inspect, Author.table
+
+class Dyn
+  macro method_missing(call)
+    {% if call.name.starts_with?("get_") %}
+      "got " + {{call.name.gsub("get_", "").stringify}} + {{call.args.size}}.to_s
+    {% else %}
+      {% raise "no method #{call.name}" %}
+    {% end %}
+  end
+end
+puts Dyn.new.get_name, Dyn.new.get_other(1, 2)
+macro unroll(n)
+  {% for i in 0...n %}
+    puts {{i}} * 10
+  {% end %}
+end
+unroll(3)
+macro define_all(*names)
+  {% for n, i in names %}
+    def {{n.id}}_index = {{i}}
+  {% end %}
+end
+define_all :foo, :bar
+puts foo_index, bar_index
+{% if flag?(:never) %}
+  puts "never"
+{% else %}
+  puts "compiled"
+{% end %}
+assert 1 + 1 == 2
+begin
+  assert 1 == 2
+rescue e
+  puts e.message
+end

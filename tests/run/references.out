@@ -1,0 +1,15 @@
+["C", "B", "A"]
+3
+#<Employee @name="C" @reports=[] @boss=#<Employee @name="B" @reports=[#<Employee ...>] @boss=#<Employee @name="A" @reports=[#<Employee ...>] @boss=nil>>>
+true
+false
+true
+2
+2
+false
+:green
+boss is B
+nobody
+top
+5050
+[2, 3]

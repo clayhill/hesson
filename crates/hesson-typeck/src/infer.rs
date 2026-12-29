@@ -1,0 +1,2428 @@
+//! Inference of bodies: expressions, local variables and flow typing.
+use crate::hir::*;
+use crate::program::{closest, err, with_trace, Checker, InstState, State, Stop, R};
+use crate::unify::Slot;
+use hesson_syntax::ast::*;
+use hesson_syntax::{Diag, Span};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use ExprKind as K;
+
+/// What the surrounding code does with a value.
+#[derive(Clone, Copy)]
+pub enum Want<'a> {
+    /// Nothing
+    Void,
+    Any,
+    /// Probably stores it in a place of this type
+    Ty(&'a Ty),
+    /// Returns it from the method
+    Tail,
+}
+
+#[derive(Clone, Default)]
+pub struct Flow {
+    pub assigned: HashSet<LocalId>,
+    /// Locals known to have a more specific type here
+    pub narrow: HashMap<LocalId, Ty>,
+    pub dead: bool,
+}
+
+pub struct Scope {
+    pub vars: HashMap<String, LocalId>,
+    pub id: usize,
+    pub cdepth: usize,
+}
+
+pub enum FrameKind {
+    Loop,
+    /// Return type of the block
+    Block(Ty),
+    Lambda(Ty),
+}
+
+pub struct Frame {
+    pub kind: FrameKind,
+    pub span: Span,
+    pub scope: usize,
+    /// Local that carries the value of `break value`
+    pub brk: Option<LocalId>,
+    pub breaks: bool,
+    /// Some `break` has no value
+    pub plain: bool,
+    /// `loop`: a plain `break` yields nil
+    pub endless: bool,
+}
+
+pub struct LocalInfo {
+    span: Span,
+    path: Vec<u32>,
+    nest: Vec<u32>,
+    cdepth: usize,
+    lambda: usize,
+    annotated: bool,
+}
+
+/// State while inferring one body.
+pub struct Fx {
+    pub inst: Option<InstId>,
+    pub locals: Vec<Local>,
+    pub info: Vec<LocalInfo>,
+    pub scopes: Vec<Scope>,
+    pub flow: Flow,
+    path: Vec<u32>,
+    nest: Vec<u32>,
+    next: u32,
+    counts: HashMap<String, usize>,
+    pub cdepth: usize,
+    pub frames: Vec<Frame>,
+    pub lambdas: Vec<(Vec<LocalId>, bool)>,
+    pub self_ty: Option<Ty>,
+    pub on_self: bool,
+    pub class: Option<ClassId>,
+    pub scope: String,
+    pub tenv: HashMap<String, Ty>,
+    pub def: Option<Rc<Def>>,
+    pub over: HashMap<Slot, Ty>,
+    pub ret: Ty,
+    pub exc: Vec<LocalId>,
+    /// The next expression is a statement, so it may declare variables in place
+    stmt: bool,
+    /// Block calls of the previous attempt, and of this one
+    pub old_sites: HashMap<crate::program::Site, InstId>,
+    pub sites: HashMap<crate::program::Site, InstId>,
+}
+
+pub struct Cond {
+    pub h: HExpr,
+    pub yes: Vec<(LocalId, Ty)>,
+    pub no: Vec<(LocalId, Ty)>,
+    pub known: Option<bool>,
+}
+
+pub fn hx(kind: HKind, ty: Ty, span: Span) -> HExpr {
+    HExpr { kind, ty, span }
+}
+pub fn hnil(span: Span) -> HExpr {
+    hx(HKind::Nil, Ty::Nil, span)
+}
+fn bx(h: HExpr) -> Box<HExpr> {
+    Box::new(h)
+}
+
+/// Can this be evaluated twice without anyone noticing?
+pub fn simple(h: &HExpr) -> bool {
+    match &h.kind {
+        HKind::Nil | HKind::Bool(_) | HKind::Int(_) | HKind::Float(_) | HKind::Str(_) | HKind::Sym(_) | HKind::Local(_) | HKind::SelfRef => true,
+        HKind::Narrow(a, true) | HKind::Upcast(a) | HKind::Some(a) => simple(a),
+        _ => false,
+    }
+}
+
+impl Checker {
+    pub fn new_fx(&mut self, inst: Option<InstId>, over: HashMap<Slot, Ty>, ret: Ty) -> Fx {
+        Fx {
+            inst,
+            locals: vec![],
+            info: vec![],
+            scopes: vec![Scope { vars: HashMap::new(), id: 0, cdepth: 0 }],
+            flow: Flow::default(),
+            path: vec![],
+            nest: vec![],
+            next: 1,
+            counts: HashMap::new(),
+            cdepth: 0,
+            frames: vec![],
+            lambdas: vec![],
+            self_ty: None,
+            on_self: false,
+            class: None,
+            scope: String::new(),
+            tenv: HashMap::new(),
+            def: None,
+            over,
+            ret,
+            exc: vec![],
+            stmt: false,
+            old_sites: HashMap::new(),
+            sites: HashMap::new(),
+        }
+    }
+
+    /// Forget instances that only an abandoned attempt used.
+    pub fn drop_sites(&mut self, sites: HashMap<crate::program::Site, InstId>) {
+        for i in sites.into_values() {
+            if !self.states[i].shared && matches!(self.states[i].state, State::Pending | State::Done) {
+                self.states[i].state = State::Dropped;
+                let inner = std::mem::take(&mut self.states[i].sites);
+                self.drop_sites(inner);
+            }
+        }
+    }
+
+    // ---- driving ----
+
+    pub fn infer_program(&mut self) -> R<InstId> {
+        let main = self.insts.len();
+        self.add_inst(Inst {
+            name: "main".into(),
+            def: None,
+            self_ty: None,
+            on_self: false,
+            owner: None,
+            args: vec![],
+            params: vec![],
+            block: None,
+            ret: Ty::Nil,
+            body: None,
+        }, HashMap::new(), String::new(), Span::default());
+        self.infer_inst(main)?;
+        self.settle()?;
+        // Methods that are still waiting may make sense once ambiguities get a default.
+        // Take the newest first: what it settles can make the others clear by themselves.
+        while self.pending() > 0 {
+            self.force = true;
+            let waiting: Vec<InstId> = (0..self.insts.len()).rev().filter(|i| self.states[*i].state == State::Pending).collect();
+            let mut settled = false;
+            for i in waiting {
+                if self.states[i].state == State::Pending {
+                    self.infer_inst(i)?;
+                    settled |= self.states[i].state == State::Done;
+                }
+                if settled {
+                    break;
+                }
+            }
+            self.force = false;
+            if !settled {
+                // The types of a class that is never created may be unknowable. Its methods
+                // cannot run either, so start over without them.
+                let idle = (0..self.insts.len()).filter(|i| self.states[*i].state == State::Pending).find_map(|i| match self.insts[i].self_ty {
+                    Some(Ty::Con(c, _) | Ty::Exact(c, _)) if !self.insts[i].on_self && c > EXCEPTION && !self.created.contains(&c) && !self.live.contains(&c) => Some(c),
+                    _ => None,
+                });
+                if idle.is_some_and(|c| self.dead.insert(c)) {
+                    return Err(Stop::Restart);
+                }
+                break;
+            }
+            self.settle()?;
+        }
+        if let Some(mut d) = self.states.iter().find(|s| s.state == State::Pending).and_then(|s| s.why.clone()) {
+            // Usually a recursive method whose result depends on its own result
+            let rec = (0..self.insts.len()).find(|&i| {
+                self.states[i].state == State::Pending && self.states[i].ret_used && self.insts[i].def.as_ref().is_some_and(|d| d.ret.is_none())
+            });
+            if let Some(f) = rec.and_then(|i| self.insts[i].def.clone()) {
+                d = Diag::new(f.span, format!("cannot tell what `{}` returns, because that depends on its own result", f.name))
+                    .help(format!("write the type down, for example `def {} : Int`", self.signature(&f)));
+            }
+            return Err(Stop::Err(d));
+        }
+        self.check_hash_keys()?;
+        Ok(main)
+    }
+
+    fn check_hash_keys(&mut self) -> R<()> {
+        for i in 0..self.insts.len() {
+            if let (Some(Ty::Con(HASH, a)), s) = (self.insts[i].self_ty.clone(), self.states[i].call) {
+                let k = self.resolve(&a[0]);
+                if k.is(FLOAT) || matches!(k, Ty::Proc(..)) {
+                    return err(s, format!("{} cannot be used as a hash key", self.show(&k)));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn settle(&mut self) -> R<()> {
+        loop {
+            self.round_vars = self.subst.len();
+            self.round_insts = self.insts.len();
+            let before = (self.progress, self.pending());
+            self.run_pending()?;
+            if (self.progress, self.pending()) == before {
+                return Ok(());
+            }
+        }
+    }
+
+    fn pending(&self) -> usize {
+        self.states.iter().filter(|s| s.state == State::Pending).count()
+    }
+
+    pub fn add_inst(&mut self, i: Inst, tenv: HashMap<String, Ty>, scope: String, call: Span) -> InstId {
+        self.insts.push(i);
+        self.states.push(InstState { state: State::Pending, sites: HashMap::new(), shared: false, over: HashMap::new(), tenv, ret_used: false, why: None, scope, call });
+        self.insts.len() - 1
+    }
+
+    pub fn run_pending(&mut self) -> R<()> {
+        if self.in_pending {
+            return Ok(());
+        }
+        self.in_pending = true;
+        for i in 0..self.insts.len() {
+            if self.states[i].state == State::Pending {
+                if let Err(e) = self.infer_inst(i) {
+                    self.in_pending = false;
+                    return Err(e);
+                }
+            }
+        }
+        self.in_pending = false;
+        Ok(())
+    }
+
+    pub fn infer_inst(&mut self, id: InstId) -> R<()> {
+        let call = self.states[id].call;
+        if self.depth > 120 {
+            return Err(Stop::Err(Diag::new(call, format!("calls to `{}` keep producing new types", self.insts[id].name))
+                .help("a recursive method is probably called with an ever-growing type; annotate its parameters")));
+        }
+        self.states[id].state = State::Running;
+        self.depth += 1;
+        let mut tries = 0;
+        let r = loop {
+            tries += 1;
+            match self.infer_body(id) {
+                Err(Stop::Again) if tries < 200 => {}
+                r => break r,
+            }
+        };
+        self.depth -= 1;
+        match r {
+            Ok(b) => {
+                self.insts[id].body = Some(b);
+                self.states[id].state = State::Done;
+                if id < self.round_insts {
+                    self.progress += 1;
+                }
+                Ok(())
+            }
+            Err(Stop::Stuck(d)) => {
+                self.states[id].state = State::Pending;
+                self.states[id].why = Some(d);
+                Ok(())
+            }
+            Err(Stop::Err(d)) if id != 0 => Err(Stop::Err(with_trace(d, call, &format!("`{}`", self.insts[id].name)))),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn infer_body(&mut self, id: InstId) -> R<Body> {
+        let def = self.insts[id].def.clone();
+        if let Some(t) = self.states[id].over.get(&Slot::Ret).cloned() {
+            self.insts[id].ret = t;
+        }
+        let ret = self.insts[id].ret.clone();
+        let over = std::mem::take(&mut self.states[id].over);
+        let mut fx = self.new_fx(Some(id), over, ret);
+        fx.self_ty = self.insts[id].self_ty.clone();
+        fx.on_self = self.insts[id].on_self;
+        fx.class = self.insts[id].owner;
+        fx.scope = self.states[id].scope.clone();
+        fx.tenv = self.states[id].tenv.clone();
+        fx.def = def.clone();
+        fx.old_sites = std::mem::take(&mut self.states[id].sites);
+        let r = match &def {
+            None => {
+                let body = std::mem::take(&mut self.main_body);
+                fx.count(&body, &[]);
+                let r = self.stmts(&mut fx, &body, Want::Void);
+                self.main_body = body;
+                r
+            }
+            Some(d) => self.def_body(&mut fx, id, d),
+        };
+        self.states[id].over = std::mem::take(&mut fx.over);
+        let old = std::mem::take(&mut fx.old_sites);
+        self.drop_sites(old);
+        let sites = std::mem::take(&mut fx.sites);
+        if matches!(r, Err(Stop::Again)) {
+            // Types are about to widen, so these may be wrong now
+            self.drop_sites(sites);
+        } else {
+            self.states[id].sites = sites;
+        }
+        let expr = r?;
+        Ok(Body { locals: fx.locals, expr })
+    }
+
+    fn def_body(&mut self, fx: &mut Fx, id: InstId, d: &Rc<Def>) -> R<HExpr> {
+        fx.count(&d.body, &d.params);
+        let mut out = vec![];
+        let mut params = vec![];
+        let args = self.insts[id].args.clone();
+        // Class-level defaults run before the outermost `initialize`
+        if let (true, Some(Ty::Con(c, a) | Ty::Exact(c, a))) = (d.name == "initialize" && !d.on_self, fx.self_ty.clone()) {
+            if self.find_defs(c, &a, "initialize", false).first().is_none_or(|f| Rc::ptr_eq(&f.0, d)) {
+                for anc in self.ancestors(c).into_iter().rev() {
+                    for (n, v) in self.classes[anc].ivar_inits.clone() {
+                        let t = self.ivar_ty(c, &a, &n, v.span)?;
+                        let h = self.ex(fx, &v, Want::Ty(&t))?;
+                        out.push(self.set_ivar(fx, &n, h, v.span)?);
+                    }
+                }
+            }
+        }
+        for (p, a) in d.params.iter().zip(&args) {
+            let annot = match &p.ty {
+                Some(t) if a.is_none() => {
+                    let mut tenv = std::mem::take(&mut fx.tenv);
+                    let r = self.resolve_type(t, &fx.scope, &mut tenv, true);
+                    fx.tenv = tenv;
+                    Some(r?)
+                }
+                _ => None,
+            };
+            let over = fx.over.get(&Slot::Here(p.span, 0)).cloned();
+            let mut value = None;
+            let local = match a {
+                Some(t) => {
+                    let l = fx.add_local(&p.name, t.clone(), p.span);
+                    fx.locals[l].param = true;
+                    fx.locals[l].mutated = fx.counts.get(&p.name).copied().unwrap_or(0) > 0;
+                    fx.flow.assigned.insert(l);
+                    params.push(l);
+                    if over.is_some() {
+                        fx.locals[l].mutated = false;
+                        value = Some(fx.read(l, p.span));
+                    }
+                    l
+                }
+                None => {
+                    let e = p.default.as_ref().expect("callers check that a default exists");
+                    let want = annot.clone();
+                    let mut h = self.ex(fx, e, want.as_ref().map_or(Want::Any, Want::Ty))?;
+                    if let Some(t) = &annot {
+                        h = self.coerce(h, t)?;
+                    }
+                    value = Some(h);
+                    usize::MAX
+                }
+            };
+            let mut local = local;
+            if let Some(h) = value {
+                let ty = match over {
+                    Some(t) => self.freshen(&t),
+                    None => h.ty.clone(),
+                };
+                let h = self.coerce(h, &ty)?;
+                local = fx.add_local(&p.name, ty, p.span);
+                fx.locals[local].mutated = fx.counts.get(&p.name).copied().unwrap_or(0) > 0;
+                fx.flow.assigned.insert(local);
+                out.push(hx(HKind::SetLocal(local, bx(h)), Ty::Nil, p.span));
+            }
+            if p.ty.is_some() {
+                fx.info[local].annotated = true;
+            }
+            if p.ivar {
+                let h = fx.read(local, p.span);
+                out.push(self.set_ivar(fx, &p.name, h, p.span)?);
+            }
+        }
+        if let (Some(b), Some(Some(t))) = (d.block.as_ref().filter(|b| b.captured), args.get(d.params.len())) {
+            let l = fx.add_local(&b.name, t.clone(), d.span);
+            fx.locals[l].param = true;
+            fx.flow.assigned.insert(l);
+            params.push(l);
+        }
+        self.insts[id].params = params;
+        let void = matches!(self.shallow(&fx.ret), Ty::Nil);
+        let h = if self.shallow(&fx.ret) == Ty::Never {
+            self.stmts(fx, &d.body, Want::Void)?
+        } else {
+            self.stmts(fx, &d.body, if void { Want::Void } else { Want::Tail })?
+        };
+        // A body that never returns normally still needs a return type
+        if h.ty == Ty::Never {
+            if let Ty::Var(_) = self.shallow(&fx.ret) {
+                if d.ret.is_none() {
+                    self.unify(&fx.ret.clone(), &Ty::Never);
+                }
+            }
+        }
+        if out.is_empty() {
+            return Ok(h);
+        }
+        let ty = h.ty.clone();
+        out.push(h);
+        Ok(hx(HKind::Block(out), ty, d.span))
+    }
+
+    /// The type of something whose methods or shape matter right now.
+    pub fn known(&mut self, t: &Ty, span: Span) -> R<Ty> {
+        let r = self.shallow(t);
+        if !matches!(r, Ty::Var(_)) {
+            return Ok(r);
+        }
+        self.run_pending()?;
+        match self.shallow(t) {
+            Ty::Var(_) => Err(Stop::Stuck(Diag::new(span, "cannot tell what type this is yet")
+                .help("add a type annotation, for example `x : Int`, `[] of Int` or `{} of String => Int`"))),
+            r => Ok(r),
+        }
+    }
+
+    /// Store `h` in a place of type `target`, widening the place if needed.
+    pub fn flow_into(&mut self, fx: &mut Fx, h: HExpr, target: &Ty, slot: Slot) -> R<HExpr> {
+        let (ty, span) = (h.ty.clone(), h.span);
+        // An unknown type must not become nil just because the place starts out as nil
+        if matches!(self.shallow(&ty), Ty::Var(_)) && matches!(self.shallow(target), Ty::Nil | Ty::Opt(_)) {
+            self.known(&ty, span)?;
+        }
+        if let Ok(h) = self.try_coerce(h, target) {
+            return Ok(h);
+        }
+        let t = self.resolve(target);
+        let j = if t.is(INT) && self.shallow(&ty).is(FLOAT) { Some(Ty::float()) } else { self.join(&t, &ty) };
+        let j = j.map(|j| self.resolve(&j)).filter(|j| *j != t);
+        let Some(j) = j else {
+            return Err(self.mismatch(&ty, target, span));
+        };
+        match slot {
+            Slot::Ret => {
+                let id = fx.inst.unwrap();
+                if self.states[id].ret_used {
+                    let key = self.inst_key(id);
+                    self.ret_over.insert(key, j);
+                    return Err(Stop::Restart);
+                }
+                fx.over.insert(slot, j);
+                Err(Stop::Again)
+            }
+            Slot::Here(..) => {
+                fx.over.insert(slot, j);
+                Err(Stop::Again)
+            }
+            _ => {
+                self.global_over.insert(slot, j);
+                Err(Stop::Restart)
+            }
+        }
+    }
+
+    pub fn inst_key(&self, id: InstId) -> String {
+        let i = &self.insts[id];
+        let d = i.def.as_ref().map_or(Span::default(), |d| d.span);
+        let args: Vec<String> = i.args.iter().map(|a| a.as_ref().map_or("-".into(), |t| self.show(t))).collect();
+        format!("{d:?} {} {}", i.self_ty.as_ref().map_or(String::new(), |t| self.show(t)), args.join(","))
+    }
+
+    // ---- statements ----
+
+    pub fn stmts(&mut self, fx: &mut Fx, body: &[Expr], w: Want) -> R<HExpr> {
+        let span = body.first().map_or(Span::default(), |e| e.span.to(body.last().unwrap().span));
+        let Some((last, init)) = body.split_last() else {
+            return self.leaf(fx, hnil(span), w);
+        };
+        let id = fx.uid();
+        fx.path.push(id);
+        let mut out = vec![];
+        let mut run = |s: &mut Self, fx: &mut Fx| -> R<()> {
+            for (i, e) in init.iter().enumerate() {
+                fx.stmt = true;
+                match s.ex(fx, e, Want::Void) {
+                    Err(Stop::Stuck(d)) => {
+                        s.look_ahead(fx, &body[i..])?;
+                        return Err(Stop::Stuck(d));
+                    }
+                    r => out.push(r?),
+                }
+                if fx.flow.dead {
+                    return Ok(());
+                }
+            }
+            fx.stmt = true;
+            out.push(s.ex(fx, last, w)?);
+            Ok(())
+        };
+        let r = run(self, fx);
+        fx.path.pop();
+        r?;
+        if out.len() == 1 {
+            return Ok(out.pop().unwrap());
+        }
+        let ty = out.last().unwrap().ty.clone();
+        Ok(hx(HKind::Block(out), ty, span))
+    }
+
+    /// The first statement of `body` needs a type that is not known yet. The ones after it may
+    /// tell, as in `list.on_add { |x| x.go }; list.add(1)`, so check them for what they reveal.
+    fn look_ahead(&mut self, fx: &mut Fx, body: &[Expr]) -> R<()> {
+        // Variables set by a statement that did not work out cannot be relied on
+        let mut unsure = vec![];
+        assigned_names(&body[..1], &mut unsure);
+        // In `memo = Hash.new { ... }` only the block is unclear; that `memo` is a Hash is not
+        if let K::Assign(t, v) = &body[0].kind {
+            if let (K::Ident(n), K::Call(c)) = (&t.kind, &v.kind) {
+                let made = fx.sites.iter().find(|(k, _)| k.0 == c.name_span).map(|(_, i)| self.insts[*i].ret.clone());
+                if let (Some(ty @ Ty::Con(..)), None) = (made.map(|t| self.shallow(&t)), fx.find(n)) {
+                    let l = fx.add_local(n, ty, t.span);
+                    fx.flow.assigned.insert(l);
+                    unsure.retain(|u| u != n);
+                }
+            }
+        }
+        for e in &body[1..] {
+            let mut uses = false;
+            e.walk(&mut |e| if let K::Ident(n) = &e.kind { uses |= unsure.contains(n) });
+            if uses {
+                assigned_names(std::slice::from_ref(e), &mut unsure);
+                continue;
+            }
+            let (insts, was) = (self.insts.len(), self.states.iter().map(|s| s.state).collect::<Vec<_>>());
+            let globals = self.global_state.clone();
+            let depths = (fx.scopes.len(), fx.frames.len(), fx.path.len(), fx.nest.len(), fx.lambdas.len(), fx.exc.len(), fx.cdepth);
+            fx.stmt = true;
+            match self.ex(fx, e, Want::Void) {
+                Ok(_) => continue,
+                Err(s @ (Stop::Restart | Stop::Again)) => return Err(s),
+                Err(_) => {}
+            }
+            assigned_names(std::slice::from_ref(e), &mut unsure);
+            fx.scopes.truncate(depths.0);
+            fx.frames.truncate(depths.1);
+            fx.path.truncate(depths.2);
+            fx.nest.truncate(depths.3);
+            fx.lambdas.truncate(depths.4);
+            fx.exc.truncate(depths.5);
+            fx.cdepth = depths.6;
+            fx.flow.dead = false;
+            for (i, s) in self.states.iter_mut().enumerate() {
+                if i >= insts && s.state != State::Done {
+                    s.state = State::Dropped;
+                } else if i < insts && s.state == State::Running && was[i] != State::Running {
+                    s.state = State::Pending;
+                }
+            }
+            self.global_state = globals;
+        }
+        Ok(())
+    }
+
+    /// Finish an expression that has no sub-branches in tail position.
+    fn leaf(&mut self, fx: &mut Fx, h: HExpr, w: Want) -> R<HExpr> {
+        if self.shallow(&h.ty) == Ty::Never {
+            fx.flow.dead = true;
+            return Ok(h);
+        }
+        match w {
+            Want::Tail => {
+                let ret = fx.ret.clone();
+                self.into_ret(fx, h, &ret)
+            }
+            _ => Ok(h),
+        }
+    }
+
+    fn into_ret(&mut self, fx: &mut Fx, h: HExpr, ret: &Ty) -> R<HExpr> {
+        let annotated = fx.def.as_ref().is_some_and(|d| d.ret.is_some());
+        if annotated { self.coerce(h, ret) } else { self.flow_into(fx, h, ret, Slot::Ret) }
+    }
+
+    pub fn ex(&mut self, fx: &mut Fx, e: &Expr, w: Want) -> R<HExpr> {
+        let stmt = std::mem::take(&mut fx.stmt);
+        match &e.kind {
+            K::If(c, a, b) => {
+                let c = self.cond(fx, c)?;
+                self.if_(fx, c, a, b, w, e.span)
+            }
+            K::Block(b) => self.stmts(fx, b, w),
+            K::Begin(b) if b.rescues.is_empty() && b.ensure.is_none() => self.stmts(fx, &b.body, w),
+            K::Case(s, whens, els) => self.case(fx, s.as_deref(), whens, els.as_deref(), w, e.span),
+            K::And(a, b) if matches!(w, Want::Void) => {
+                let c = self.cond(fx, a)?;
+                self.if_(fx, c, std::slice::from_ref(b), &[], w, e.span)
+            }
+            K::Or(a, b) if matches!(w, Want::Void) => {
+                let c = self.cond(fx, a)?;
+                self.if_(fx, c, &[], std::slice::from_ref(b), w, e.span)
+            }
+            _ => {
+                let ret = fx.ret.clone();
+                let hint = match w {
+                    Want::Tail => Want::Ty(&ret),
+                    w => w,
+                };
+                let h = self.ex1(fx, e, hint, stmt)?;
+                self.leaf(fx, h, w)
+            }
+        }
+    }
+
+    pub fn val(&mut self, fx: &mut Fx, e: &Expr) -> R<HExpr> {
+        self.ex(fx, e, Want::Any)
+    }
+
+    fn ex1(&mut self, fx: &mut Fx, e: &Expr, w: Want, stmt: bool) -> R<HExpr> {
+        let sp = e.span;
+        let want = if let Want::Ty(t) = w { Some(self.shallow(t)) } else { None };
+        // `x : Array(Int)? = []`
+        let want = match want {
+            Some(Ty::Opt(t)) => Some(self.shallow(&t)),
+            w => w,
+        };
+        Ok(match &e.kind {
+            K::Nil => hnil(sp),
+            K::Bool(b) => hx(HKind::Bool(*b), Ty::bool(), sp),
+            K::Int(i) => hx(HKind::Int(*i), Ty::int(), sp),
+            K::Float(f) => hx(HKind::Float(*f), Ty::float(), sp),
+            K::Str(s) => hx(HKind::Str(s.clone()), Ty::str(), sp),
+            K::Sym(s) => hx(HKind::Sym(s.clone()), Ty::sym(), sp),
+            K::Interp(parts) => {
+                let mut v = vec![];
+                for p in parts {
+                    v.push(match p {
+                        StrPart::Lit(s) => hx(HKind::Str(s.clone()), Ty::str(), sp),
+                        StrPart::Code(c) => {
+                            let h = self.val(fx, c)?;
+                            self.make_str(fx, h, false)?
+                        }
+                    });
+                }
+                hx(HKind::Concat(v), Ty::str(), sp)
+            }
+            K::Array(items, of) => {
+                let elem = match (of, &want) {
+                    (Some(t), _) => self.type_in(fx, t)?,
+                    (None, Some(Ty::Con(ARRAY, a))) => a[0].clone(),
+                    _ => self.fresh(),
+                };
+                let mut hs = vec![];
+                for i in items {
+                    hs.push(self.ex(fx, i, Want::Ty(&elem))?);
+                }
+                let fixed = of.is_some() || !matches!(self.shallow(&elem), Ty::Var(_));
+                let hs = self.same_type(hs, &elem, fixed, "array items")?;
+                hx(HKind::Array(hs), Ty::array(elem), sp)
+            }
+            K::Hash(items, of) => {
+                let (k, v) = match (of, &want) {
+                    (Some((k, v)), _) => (self.type_in(fx, k)?, self.type_in(fx, v)?),
+                    (None, Some(Ty::Con(HASH, a))) => (a[0].clone(), a[1].clone()),
+                    _ => (self.fresh(), self.fresh()),
+                };
+                let (mut ks, mut vs) = (vec![], vec![]);
+                for (a, b) in items {
+                    ks.push(self.ex(fx, a, Want::Ty(&k))?);
+                    vs.push(self.ex(fx, b, Want::Ty(&v))?);
+                }
+                let known = |s: &Self, t: &Ty| !matches!(s.shallow(t), Ty::Var(_));
+                let (kk, kv) = (known(self, &k), known(self, &v));
+                let ks = self.same_type(ks, &k, kk, "hash keys")?;
+                let vs = self.same_type(vs, &v, kv, "hash values")?;
+                hx(HKind::Hash(ks.into_iter().zip(vs).collect()), Ty::Con(HASH, vec![k, v]), sp)
+            }
+            K::Tuple(items) => {
+                let ws = match &want {
+                    Some(Ty::Tuple(t)) if t.len() == items.len() => t.iter().cloned().map(Some).collect(),
+                    _ => vec![None; items.len()],
+                };
+                let mut hs = vec![];
+                for (i, w) in items.iter().zip(&ws) {
+                    hs.push(self.ex(fx, i, w.as_ref().map_or(Want::Any, Want::Ty))?);
+                }
+                let t = hs.iter().map(|h| self.value_ty(&h.ty)).collect();
+                hx(HKind::Tuple(hs), Ty::Tuple(t), sp)
+            }
+            K::Range(a, b, excl) => {
+                let mut end = |s: &mut Self, e: &Option<Box<Expr>>, d: i64| -> R<HExpr> {
+                    match e {
+                        None => Ok(hx(HKind::Int(d), Ty::int(), sp)),
+                        Some(e) => {
+                            let h = s.val(fx, e)?;
+                            s.coerce(h, &Ty::int())
+                        }
+                    }
+                };
+                let a = end(self, a, 0)?;
+                let excl = *excl && b.is_some();
+                let b = end(self, b, i64::MAX)?;
+                hx(HKind::Range(bx(a), bx(b), excl), Ty::Con(RANGE, vec![]), sp)
+            }
+            K::Ident(n) => match fx.find(n) {
+                Some(l) => self.read_local(fx, l, sp)?,
+                None => return self.call_name(fx, n, sp, &[], None, w, sp),
+            },
+            K::IVar(n) => {
+                let (c, a) = self.self_class(fx, sp, n)?;
+                let t = self.ivar_ty(c, &a, n, sp)?;
+                fx.use_self();
+                hx(HKind::IVar(n.clone()), t, sp)
+            }
+            K::CVar(n) => {
+                let g = self.cvar(fx, n, sp)?;
+                self.global(g, sp)?
+            }
+            K::Const(n) => self.const_(fx, n, sp)?,
+            K::Generic(t) => {
+                let t = self.type_in(fx, t)?;
+                hnil_meta(t, sp)
+            }
+            K::SelfRef => self.self_val(fx, sp)?,
+            K::Assign(t, v) => return self.assign(fx, t, v, w, stmt, sp),
+            K::OpAssign(t, op, v) => return self.op_assign(fx, t, op, v, w, stmt, sp),
+            K::MultiAssign(ts, vs) => return self.multi_assign(fx, ts, vs, stmt, sp),
+            K::Declare(t, ty, v) => {
+                let ty = self.type_in(fx, ty)?;
+                let K::Ident(n) = &t.kind else {
+                    return err(sp, "declare instance variables in the class body");
+                };
+                if fx.scopes.last().unwrap().vars.contains_key(n) && fx.find(n).is_some_and(|l| fx.info[l].span != t.span) {
+                    return err(t.span, format!("`{n}` is already defined"));
+                }
+                let h = match v {
+                    Some(v) => {
+                        let h = self.ex(fx, v, Want::Ty(&ty))?;
+                        Some(self.coerce(h, &ty)?)
+                    }
+                    None => None,
+                };
+                let opt = matches!(self.shallow(&ty), Ty::Opt(_));
+                let l = fx.add_local(n, ty, t.span);
+                fx.info[l].annotated = true;
+                match h {
+                    Some(h) => {
+                        fx.locals[l].hoisted = !stmt;
+                        fx.flow.assigned.insert(l);
+                        hx(HKind::SetLocal(l, bx(h)), Ty::Nil, sp)
+                    }
+                    None => {
+                        fx.locals[l].hoisted = true;
+                        fx.locals[l].init_nil = opt;
+                        if opt {
+                            fx.flow.assigned.insert(l);
+                        }
+                        hnil(sp)
+                    }
+                }
+            }
+            K::Call(c) => return self.call(fx, c, w, sp),
+            K::Super(args) => return self.super_(fx, args.as_deref(), sp),
+            K::And(a, b) => self.and(fx, a, b, w, sp)?,
+            K::Or(a, b) => self.or(fx, a, b, w, sp)?,
+            K::Not(_) | K::IsA(..) => {
+                let c = self.cond(fx, e)?;
+                match c.known {
+                    Some(k) if simple(&c.h) => hx(HKind::Bool(k), Ty::bool(), sp),
+                    _ => c.h,
+                }
+            }
+            K::As(a, t) => {
+                let h = self.val(fx, a)?;
+                let t = self.type_in(fx, t)?;
+                let src = self.known(&h.ty, sp)?;
+                let mut inner = src.clone();
+                if let Ty::Opt(x) = &src {
+                    inner = self.known(x, sp)?;
+                }
+                match (&inner, &t) {
+                    _ if self.fits(&src, &t, false, false) => self.coerce(h, &t)?,
+                    (Ty::Con(c, _), Ty::Con(d, _)) if self.ancestors(*d).contains(c) => hx(HKind::Narrow(bx(h), false), t, sp),
+                    _ if self.fits(&inner, &t, true, false) => hx(HKind::Narrow(bx(h), false), t, sp),
+                    _ => return err(sp, format!("{} can never be {}", self.show(&src), self.show(&t))),
+                }
+            }
+            K::While { cond, body, do_while } => self.while_(fx, cond, body, *do_while, sp)?,
+            K::Begin(b) => self.try_(fx, b, w, sp)?,
+            K::Return(v) => {
+                let lam = fx.frames.iter().rev().find_map(|f| if let FrameKind::Lambda(t) = &f.kind { Some((t.clone(), f.span)) } else { None });
+                let ret = lam.as_ref().map_or(fx.ret.clone(), |l| l.0.clone());
+                let h = match v {
+                    Some(v) => self.ex(fx, v, Want::Ty(&ret))?,
+                    None => hnil(sp),
+                };
+                if h.ty == Ty::Never {
+                    return Ok(h);
+                }
+                if fx.inst.is_none() {
+                    return err(sp, "`return` cannot be used here");
+                }
+                let h = match lam {
+                    Some((_, s)) => self.flow_into(fx, h, &ret, Slot::Here(s, 3))?,
+                    None if fx.def.is_none() => {
+                        if v.is_some() {
+                            return err(sp, "top-level code cannot return a value").map_err(|e| help(e, "use `exit(code)` to set the exit status"));
+                        }
+                        h
+                    }
+                    None => self.into_ret(fx, h, &ret)?,
+                };
+                hx(HKind::Return(bx(h)), Ty::Never, sp)
+            }
+            K::Break(v) => {
+                let Some(i) = fx.frames.len().checked_sub(1).filter(|i| !matches!(fx.frames[*i].kind, FrameKind::Lambda(_))) else {
+                    return err(sp, "`break` only works inside a loop or a block");
+                };
+                fx.frames[i].breaks = true;
+                let brk = hx(HKind::Break(bx(hnil(sp))), Ty::Never, sp);
+                let v = v.as_deref().filter(|v| !matches!(v.kind, K::Nil));
+                let (span, endless) = (fx.frames[i].span, fx.frames[i].endless);
+                let slot = Slot::Here(span, 1);
+                if v.is_none() {
+                    fx.frames[i].plain = true;
+                }
+                // A plain `break` only matters if another one carries a value
+                if v.is_none() && !(endless && fx.over.contains_key(&slot)) {
+                    if let (Some(l), true) = (fx.frames[i].brk, endless) {
+                        let t = Ty::opt(self.resolve(&fx.locals[l].ty));
+                        fx.over.insert(slot, t);
+                        return Err(Stop::Again);
+                    }
+                    return Ok(brk);
+                }
+                let l = match fx.frames[i].brk {
+                    Some(l) => l,
+                    None => {
+                        let t = match fx.over.get(&slot).cloned() {
+                            Some(t) => self.freshen(&t),
+                            None => self.fresh(),
+                        };
+                        // `loop` only ends with a break; other loops can also finish, giving nil
+                        let l = fx.new_local("broke", if endless { t } else { Ty::opt(t) }, sp);
+                        fx.locals[l].hoisted = true;
+                        fx.locals[l].slot = endless;
+                        fx.locals[l].init_nil = !endless;
+                        fx.locals[l].read_nested = true;
+                        fx.locals[l].scope = fx.frames[i].scope;
+                        fx.frames[i].brk = Some(l);
+                        l
+                    }
+                };
+                let mut t = fx.locals[l].ty.clone();
+                if let (Ty::Opt(x), false) = (&t, endless) {
+                    t = (**x).clone();
+                }
+                let h = match v {
+                    Some(v) => self.ex(fx, v, Want::Ty(&t))?,
+                    None => hnil(sp),
+                };
+                if endless && fx.frames[i].plain && v.is_some() && !matches!(self.shallow(&t), Ty::Opt(_)) {
+                    let j = Ty::opt(self.resolve(&h.ty));
+                    fx.over.insert(slot, j);
+                    return Err(Stop::Again);
+                }
+                let mut h = self.flow_into(fx, h, &t, slot)?;
+                if !endless && !matches!(self.shallow(&t), Ty::Opt(_)) {
+                    h = hx(HKind::Some(bx(h)), Ty::opt(t), sp);
+                }
+                hx(HKind::Block(vec![hx(HKind::SetLocal(l, bx(h)), Ty::Nil, sp), brk]), Ty::Never, sp)
+            }
+            K::Next(v) => {
+                let Some(f) = fx.frames.last() else {
+                    return err(sp, "`next` only works inside a loop or a block");
+                };
+                let s = f.span;
+                let t = match &f.kind {
+                    FrameKind::Loop => None,
+                    FrameKind::Block(t) | FrameKind::Lambda(t) => Some(t.clone()),
+                };
+                let h = match v {
+                    Some(v) => self.ex(fx, v, t.as_ref().map_or(Want::Any, Want::Ty))?,
+                    None => hnil(sp),
+                };
+                let h = match t {
+                    Some(t) => self.flow_into(fx, h, &t, Slot::Here(s, 3))?,
+                    None => hnil(sp),
+                };
+                hx(HKind::Next(bx(h)), Ty::Never, sp)
+            }
+            K::Yield(args) => {
+                let mut hs = vec![];
+                for a in args {
+                    hs.push(self.val(fx, a)?);
+                }
+                self.yield_(fx, hs, sp)?
+            }
+            K::Lambda(b) => {
+                let n = b.params.len();
+                let (ptys, ret) = match &want {
+                    Some(Ty::Proc(p, r)) if p.len() == n => (p.clone(), (**r).clone()),
+                    _ => ((0..n).map(|_| self.fresh()).collect(), self.fresh()),
+                };
+                self.lambda(fx, b, ptys, ret)?
+            }
+            K::MacroCode(s) => {
+                let info = self.fx_type_info(fx);
+                let locals: Vec<String> = fx.scopes.iter().flat_map(|s| s.vars.keys().cloned()).collect();
+                let code = self.expand_code(*s, info, HashMap::new(), &locals)?;
+                return self.stmts(fx, &code, w);
+            }
+            K::Def(_) | K::Class(_) | K::Macro(_) | K::Include(_) | K::Private(_) => return err(sp, "definitions are not allowed here"),
+            K::Require(_) => hnil(sp),
+            K::If(..) | K::Block(_) | K::Case(..) => unreachable!("handled by `ex`"),
+        })
+    }
+
+    pub fn fx_type_info(&mut self, fx: &Fx) -> Option<hesson_macro::TypeInfo> {
+        match fx.self_ty.clone() {
+            Some(Ty::Con(c, a) | Ty::Exact(c, a)) => Some(self.type_info(c, &a)),
+            _ => fx.class.map(|c| self.type_info(c, &[])),
+        }
+    }
+
+    pub fn type_in(&mut self, fx: &mut Fx, t: &TypeExpr) -> R<Ty> {
+        let mut tenv = std::mem::take(&mut fx.tenv);
+        if let Some(t) = &fx.self_ty {
+            tenv.insert("self".into(), t.clone());
+        }
+        let r = self.resolve_type(t, &fx.scope, &mut tenv, false);
+        fx.tenv = tenv;
+        r
+    }
+
+    /// `self` as an ordinary type, without the "exactly" marker.
+    pub fn value_ty(&self, t: &Ty) -> Ty {
+        match self.shallow(t) {
+            Ty::Exact(c, a) => Ty::Con(c, a),
+            t => t,
+        }
+    }
+
+    fn same_type(&mut self, hs: Vec<HExpr>, t: &Ty, fixed: bool, what: &str) -> R<Vec<HExpr>> {
+        if !fixed {
+            let mut acc: Option<Ty> = None;
+            for h in &hs {
+                let ht = self.value_ty(&h.ty);
+                acc = Some(match acc {
+                    None => ht,
+                    Some(a) if (a.is(INT) && ht.is(FLOAT)) || (a.is(FLOAT) && ht.is(INT)) => Ty::float(),
+                    Some(a) => match self.join(&a, &ht) {
+                        Some(j) => j,
+                        None => {
+                            return Err(Stop::Err(Diag::new(h.span, format!("{what} must have one type, but this mixes {} and {}", self.show(&a), self.show(&ht)))
+                                .label(format!("this is {}", self.show(&ht)))
+                                .help("use a tuple `{a, b}` for a fixed group of different types")));
+                        }
+                    },
+                });
+            }
+            if let Some(a) = acc {
+                self.unify(t, &a);
+            }
+        }
+        hs.into_iter().map(|h| self.coerce(h, t)).collect()
+    }
+
+    // ---- local variables ----
+
+    fn read_local(&mut self, fx: &mut Fx, l: LocalId, sp: Span) -> R<HExpr> {
+        if !fx.flow.assigned.contains(&l) {
+            if fx.info[l].annotated {
+                return err(sp, format!("`{}` might not have a value here", fx.locals[l].name));
+            }
+            fx.over.insert(Slot::Here(fx.info[l].span, 9), Ty::Nil);
+            return Err(Stop::Again);
+        }
+        Ok(fx.read(l, sp))
+    }
+
+    fn local_for(&mut self, fx: &mut Fx, n: &str, span: Span, stmt: bool) -> LocalId {
+        if let Some(l) = fx.find(n) {
+            fx.touch(l);
+            return l;
+        }
+        let ty = match fx.over.get(&Slot::Here(span, 0)).cloned() {
+            Some(t) => self.freshen(&t),
+            None => self.fresh(),
+        };
+        let nil = fx.over.contains_key(&Slot::Here(span, 9));
+        let l = fx.add_local(n, if nil { Ty::opt(ty) } else { ty }, span);
+        fx.locals[l].hoisted = !stmt || nil;
+        fx.locals[l].init_nil = nil;
+        l
+    }
+
+    /// Type to expect when assigning to `t`, if it is already known.
+    fn target_ty(&mut self, fx: &mut Fx, t: &Expr) -> R<Option<Ty>> {
+        Ok(match &t.kind {
+            K::Ident(n) => match fx.find(n) {
+                Some(l) => Some(fx.locals[l].ty.clone()),
+                None => fx.over.get(&Slot::Here(t.span, 0)).cloned().map(|t| self.freshen(&t)),
+            },
+            K::IVar(n) => {
+                let (c, a) = self.self_class(fx, t.span, n)?;
+                Some(self.ivar_ty(c, &a, n, t.span)?)
+            }
+            _ => None,
+        })
+    }
+
+    fn assign(&mut self, fx: &mut Fx, t: &Expr, v: &Expr, w: Want, stmt: bool, sp: Span) -> R<HExpr> {
+        if let K::Call(_) = &t.kind {
+            return self.assign_call(fx, t, v, w, sp);
+        }
+        let want = self.target_ty(fx, t)?;
+        let h = self.ex(fx, v, want.as_ref().map_or(Want::Any, Want::Ty))?;
+        if self.shallow(&h.ty) == Ty::Never {
+            return Ok(h);
+        }
+        self.assign_value(fx, t, h, w, stmt, sp)
+    }
+
+    /// Assign to a variable; the value of the expression is the right-hand side.
+    fn assign_value(&mut self, fx: &mut Fx, t: &Expr, h: HExpr, w: Want, stmt: bool, sp: Span) -> R<HExpr> {
+        let void = matches!(w, Want::Void);
+        match &t.kind {
+            K::Ident(n) => {
+                let set = self.set_local(fx, n, t.span, h, stmt, sp)?;
+                if void {
+                    return Ok(set);
+                }
+                let l = fx.find(n).unwrap();
+                let v = fx.read(l, sp);
+                let ty = v.ty.clone();
+                Ok(hx(HKind::Block(vec![set, v]), ty, sp))
+            }
+            K::IVar(n) => {
+                if void {
+                    return self.set_ivar(fx, n, h, sp);
+                }
+                self.keep(fx, h, |s, fx, h| s.set_ivar(fx, n, h, sp))
+            }
+            K::CVar(n) => {
+                let g = self.cvar(fx, n, sp)?;
+                self.global(g, sp)?;
+                let ty = self.globals[g].ty.clone();
+                let set = |s: &mut Self, fx: &mut Fx, h| {
+                    let h = s.flow_into(fx, h, &ty, Slot::Global(g))?;
+                    Ok(hx(HKind::SetGlobal(g, bx(h)), Ty::Nil, sp))
+                };
+                if void { set(self, fx, h) } else { self.keep(fx, h, set) }
+            }
+            K::Const(_) => err(t.span, "constants can only be assigned at the top level or in a class body"),
+            K::Call(c) => {
+                let recv = self.val(fx, c.recv.as_ref().unwrap())?;
+                let mut args = vec![];
+                for a in &c.args {
+                    args.push(self.val(fx, &a.value)?);
+                }
+                args.push(h);
+                let name = if c.name == "[]" { "[]=".to_string() } else { format!("{}=", c.name) };
+                let own = matches!(c.recv.as_ref().unwrap().kind, K::SelfRef);
+                let mut r = self.call_done(fx, recv, &name, args, own, sp, c.name_span)?;
+                if r.ty != Ty::Never {
+                    r = hx(HKind::Block(vec![r, hnil(sp)]), Ty::Nil, sp);
+                }
+                Ok(r)
+            }
+            _ => err(t.span, "cannot assign to this"),
+        }
+    }
+
+    /// Evaluate `h` once, run `f` on it, and return it.
+    fn keep(&mut self, fx: &mut Fx, h: HExpr, f: impl FnOnce(&mut Self, &mut Fx, HExpr) -> R<HExpr>) -> R<HExpr> {
+        let sp = h.span;
+        let (set, v) = self.temp(fx, h);
+        let run = f(self, fx, v.clone())?;
+        let ty = v.ty.clone();
+        Ok(hx(HKind::Block(set.into_iter().chain([run, v]).collect()), ty, sp))
+    }
+
+    /// Bind a value to a temporary unless it is cheap and safe to repeat.
+    pub fn temp(&mut self, fx: &mut Fx, h: HExpr) -> (Option<HExpr>, HExpr) {
+        if simple(&h) {
+            return (None, h);
+        }
+        let sp = h.span;
+        let l = fx.new_local("t", self.value_ty(&h.ty), sp);
+        fx.flow.assigned.insert(l);
+        fx.locals[l].read_nested = true;
+        let v = hx(HKind::Local(l), fx.locals[l].ty.clone(), sp);
+        fx.locals[l].reads = 2;
+        (Some(hx(HKind::SetLocal(l, bx(h)), Ty::Nil, sp)), v)
+    }
+
+    fn set_local(&mut self, fx: &mut Fx, n: &str, nspan: Span, h: HExpr, stmt: bool, sp: Span) -> R<HExpr> {
+        let l = self.local_for(fx, n, nspan, stmt);
+        let ty = fx.locals[l].ty.clone();
+        let src = self.shallow(&h.ty);
+        let h = if fx.info[l].annotated && fx.over.get(&Slot::Here(fx.info[l].span, 0)).is_none() {
+            self.coerce(h, &ty)?
+        } else {
+            let sp0 = fx.info[l].span;
+            // `x` was read before being set: only the value type is widened
+            let target = match (&ty, fx.locals[l].init_nil, &src) {
+                (Ty::Opt(t), true, s) if !matches!(s, Ty::Opt(_) | Ty::Nil) => {
+                    let h = self.flow_into(fx, h, t, Slot::Here(sp0, 0))?;
+                    return Ok(self.finish_set(fx, l, hx(HKind::Some(bx(h)), ty.clone(), sp), &src, sp));
+                }
+                _ => ty.clone(),
+            };
+            self.flow_into(fx, h, &target, Slot::Here(sp0, 0))?
+        };
+        Ok(self.finish_set(fx, l, h, &src, sp))
+    }
+
+    fn finish_set(&mut self, fx: &mut Fx, l: LocalId, h: HExpr, src: &Ty, sp: Span) -> HExpr {
+        if !fx.flow.assigned.contains(&l) && fx.cdepth > fx.info[l].cdepth {
+            fx.locals[l].slot = true;
+        }
+        fx.flow.assigned.insert(l);
+        fx.flow.narrow.remove(&l);
+        if let (Ty::Opt(t), false) = (self.shallow(&fx.locals[l].ty), matches!(src, Ty::Opt(_) | Ty::Nil | Ty::Var(_))) {
+            fx.flow.narrow.insert(l, *t);
+        }
+        hx(HKind::SetLocal(l, bx(h)), Ty::Nil, sp)
+    }
+
+    pub fn set_ivar(&mut self, fx: &mut Fx, n: &str, h: HExpr, sp: Span) -> R<HExpr> {
+        let (c, a) = self.self_class(fx, sp, n)?;
+        let t = self.ivar_ty(c, &a, n, sp)?;
+        fx.use_self();
+        let declared = self.ancestors(c).into_iter().any(|x| self.classes[x].ivar_decls.iter().any(|d| d.0 == n));
+        let h = if declared {
+            self.coerce(h, &t)?
+        } else {
+            let owner = self.ivar_owner(c, n);
+            let oargs = self.ancestor_args(c, &a, owner).unwrap_or_default();
+            let key = Slot::IVar(self.show(&Ty::Con(owner, oargs)), n.into());
+            self.flow_into(fx, h, &t, key)?
+        };
+        Ok(hx(HKind::SetIVar(n.into(), bx(h)), Ty::Nil, sp))
+    }
+
+    fn assign_call(&mut self, fx: &mut Fx, t: &Expr, v: &Expr, w: Want, sp: Span) -> R<HExpr> {
+        let K::Call(c) = &t.kind else { unreachable!() };
+        let recv = self.val(fx, c.recv.as_ref().unwrap())?;
+        let mut args = vec![];
+        for a in &c.args {
+            args.push(self.val(fx, &a.value)?);
+        }
+        // `hash[k] = []` and `array[i] = nil` should see the element type
+        let hint = match (self.shallow(&recv.ty), c.name.as_str()) {
+            (Ty::Con(ARRAY | HASH, a), "[]") => a.last().cloned(),
+            _ => None,
+        };
+        let h = self.ex(fx, v, hint.as_ref().map_or(Want::Any, Want::Ty))?;
+        let name = if c.name == "[]" { "[]=".to_string() } else { format!("{}=", c.name) };
+        let own = matches!(c.recv.as_ref().unwrap().kind, K::SelfRef);
+        let (set, h) = if let Want::Void = w { (None, h) } else { self.temp(fx, h) };
+        args.push(h.clone());
+        let r = if c.safe {
+            self.safe_nav(fx, recv, sp, &mut |s, fx, r| s.call_done(fx, r, &name, args.clone(), false, sp, c.name_span))?
+        } else {
+            self.call_done(fx, recv, &name, args, own, sp, c.name_span)?
+        };
+        let last = if let Want::Void = w { hnil(sp) } else { h };
+        let ty = last.ty.clone();
+        Ok(hx(HKind::Block(set.into_iter().chain([r, last]).collect()), ty, sp))
+    }
+
+    fn op_assign(&mut self, fx: &mut Fx, t: &Expr, op: &str, v: &Expr, w: Want, stmt: bool, sp: Span) -> R<HExpr> {
+        // Evaluate the receiver and index of `a.b[i] += 1` once
+        let mut pre = vec![];
+        let t = &match &t.kind {
+            K::Call(c) => {
+                let mut c = (**c).clone();
+                let mut hold = |s: &mut Self, fx: &mut Fx, e: &mut Expr| -> R<()> {
+                    if matches!(e.kind, K::Ident(_) | K::SelfRef | K::Int(_) | K::Str(_) | K::Sym(_) | K::IVar(_) | K::Const(_)) {
+                        return Ok(());
+                    }
+                    let h = s.val(fx, e)?;
+                    let n = format!("__{}_{}", e.span.lo, e.span.hi);
+                    let l = fx.new_local("t", s.value_ty(&h.ty), e.span);
+                    fx.flow.assigned.insert(l);
+                    fx.scopes.last_mut().unwrap().vars.insert(n.clone(), l);
+                    pre.push(hx(HKind::SetLocal(l, bx(h)), Ty::Nil, e.span));
+                    e.kind = K::Ident(n);
+                    Ok(())
+                };
+                hold(self, fx, c.recv.as_mut().unwrap())?;
+                for a in &mut c.args {
+                    hold(self, fx, &mut a.value)?;
+                }
+                Expr::new(K::Call(Box::new(c)), t.span)
+            }
+            K::Ident(n) if fx.find(n).is_none() => {
+                if op == "||" {
+                    return self.assign(fx, t, v, w, stmt, sp);
+                }
+                return err(t.span, format!("`{n}` has no value yet"));
+            }
+            _ => t.clone(),
+        };
+        // `hash[key] ||= value` must not raise when the key is missing
+        let read = match &t.kind {
+            K::Call(c) if c.name == "[]" && op == "||" => {
+                let mut c = (**c).clone();
+                c.name = "[]?".into();
+                Expr::new(K::Call(Box::new(c)), t.span)
+            }
+            _ => t.clone(),
+        };
+        let set = |v: Expr| Expr::new(K::Assign(Box::new(t.clone()), Box::new(v)), sp);
+        let h = match op {
+            // `a ||= b` is `a || (a = b)`
+            "||" => {
+                let e = Expr::new(K::Or(Box::new(read), Box::new(set(v.clone()))), sp);
+                self.ex(fx, &e, w)?
+            }
+            "&&" => {
+                let e = Expr::new(K::And(Box::new(read), Box::new(set(v.clone()))), sp);
+                self.ex(fx, &e, w)?
+            }
+            _ => {
+                let arg = Arg { name: None, splat: false, value: v.clone() };
+                let call = Call { recv: Some(read), name: op.into(), name_span: sp, args: vec![arg], block: None, safe: false };
+                let e = set(Expr::new(K::Call(Box::new(call)), sp));
+                fx.stmt = stmt && pre.is_empty();
+                self.ex(fx, &e, w)?
+            }
+        };
+        if pre.is_empty() {
+            return Ok(h);
+        }
+        let ty = h.ty.clone();
+        pre.push(h);
+        Ok(hx(HKind::Block(pre), ty, sp))
+    }
+
+    fn multi_assign(&mut self, fx: &mut Fx, ts: &[Expr], vs: &[Expr], stmt: bool, sp: Span) -> R<HExpr> {
+        let mut out = vec![];
+        let mut vals = vec![];
+        if let [v] = vs {
+            let h = self.val(fx, v)?;
+            let ty = self.known(&h.ty, v.span)?;
+            let (set, h) = self.temp(fx, h);
+            out.extend(set);
+            for i in 0..ts.len() {
+                vals.push(self.item(fx, &h, &ty, i, ts.len(), v.span)?);
+            }
+        } else {
+            if ts.len() != vs.len() {
+                return err(sp, format!("{} variables but {} values", ts.len(), vs.len()));
+            }
+            for (t, v) in ts.iter().zip(vs) {
+                let want = self.target_ty(fx, t)?;
+                let h = self.ex(fx, v, want.as_ref().map_or(Want::Any, Want::Ty))?;
+                // Always copy: `a, b = b, a` reads and writes the same variables
+                let (set, h) = if let HKind::Local(_) = h.kind {
+                    let l = fx.new_local("t", h.ty.clone(), v.span);
+                    fx.flow.assigned.insert(l);
+                    let r = fx.read(l, v.span);
+                    (Some(hx(HKind::SetLocal(l, bx(h)), Ty::Nil, v.span)), r)
+                } else {
+                    self.temp(fx, h)
+                };
+                out.extend(set);
+                vals.push(h);
+            }
+        }
+        for (t, h) in ts.iter().zip(vals) {
+            out.push(self.assign_value(fx, t, h, Want::Void, stmt, t.span)?);
+        }
+        Ok(hx(HKind::Block(out), Ty::Nil, sp))
+    }
+
+    /// The `i`th of `n` parts when `h` is taken apart.
+    pub fn item(&mut self, fx: &mut Fx, h: &HExpr, ty: &Ty, i: usize, n: usize, sp: Span) -> R<HExpr> {
+        match ty {
+            Ty::Tuple(ts) => {
+                if n > ts.len() {
+                    return err(sp, format!("{} has {} items, not {n}", self.show(ty), ts.len()));
+                }
+                Ok(hx(HKind::TupleGet(bx(h.clone()), i), ts[i].clone(), sp))
+            }
+            Ty::Con(ARRAY, _) => {
+                let idx = hx(HKind::Int(i as i64), Ty::int(), sp);
+                self.call_done(fx, h.clone(), "[]", vec![idx], false, sp, sp)
+            }
+            _ => err(sp, format!("cannot take {} apart into {n} variables", self.show(ty))),
+        }
+    }
+
+    // ---- conditions and flow ----
+
+    fn truthy(&mut self, h: HExpr) -> R<(HExpr, Option<bool>)> {
+        let sp = h.span;
+        let constant = |h: HExpr, b: bool| {
+            let v = hx(HKind::Bool(b), Ty::bool(), sp);
+            if simple(&h) { v } else { hx(HKind::Block(vec![h, v]), Ty::bool(), sp) }
+        };
+        Ok(match self.known(&h.ty, sp)? {
+            Ty::Con(BOOL, _) => {
+                let k = if let HKind::Bool(b) = h.kind { Some(b) } else { None };
+                (h, k)
+            }
+            Ty::Opt(t) if self.shallow(&t).is(BOOL) => {
+                let eq = hx(HKind::Some(bx(hx(HKind::Bool(true), Ty::bool(), sp))), Ty::opt(Ty::bool()), sp);
+                (hx(HKind::Same(bx(h), bx(eq)), Ty::bool(), sp), None)
+            }
+            Ty::Opt(_) => (hx(HKind::IsSome(bx(h)), Ty::bool(), sp), None),
+            Ty::Nil => (constant(h, false), Some(false)),
+            Ty::Never => (h, None),
+            _ => (constant(h, true), Some(true)),
+        })
+    }
+
+    /// The local a condition is about, if any, with its current type.
+    fn subject(&self, fx: &Fx, e: &Expr) -> Option<(LocalId, Ty)> {
+        match &e.kind {
+            K::Ident(n) => fx.find(n).map(|l| (l, self.shallow(fx.flow.narrow.get(&l).unwrap_or(&fx.locals[l].ty)))),
+            K::Assign(t, _) => self.subject(fx, t),
+            K::Block(b) if b.len() == 1 => self.subject(fx, &b[0]),
+            _ => None,
+        }
+    }
+
+    pub fn cond(&mut self, fx: &mut Fx, e: &Expr) -> R<Cond> {
+        let sp = e.span;
+        match &e.kind {
+            K::Not(a) => {
+                let c = self.cond(fx, a)?;
+                let h = if let HKind::Not(x) = c.h.kind { *x } else { hx(HKind::Not(bx(c.h)), Ty::bool(), sp) };
+                Ok(Cond { h, yes: c.no, no: c.yes, known: c.known.map(|k| !k) })
+            }
+            K::And(a, b) | K::Or(a, b) => {
+                let and = matches!(e.kind, K::And(..));
+                let mut a = self.cond(fx, a)?;
+                if a.known == Some(!and) {
+                    return Ok(a);
+                }
+                let base = fx.flow.clone();
+                fx.facts(if and { &a.yes } else { &a.no });
+                let b = self.cond(fx, b)?;
+                // `b` might not run, so only what held before still holds
+                let assigned = fx.flow.assigned.intersection(&base.assigned).cloned().collect();
+                fx.flow = Flow { assigned, narrow: fx.flow.narrow.iter().filter(|(k, v)| base.narrow.get(k) == Some(v)).map(|(k, v)| (*k, v.clone())).collect(), dead: false };
+                if a.known == Some(and) && simple(&a.h) {
+                    return Ok(b);
+                }
+                let k = if a.known == Some(and) { b.known } else { b.known.filter(|k| *k != and) };
+                let (yes, no) = if and {
+                    a.yes.extend(b.yes);
+                    (a.yes, vec![])
+                } else {
+                    a.no.extend(b.no);
+                    (vec![], a.no)
+                };
+                let h = if and { HKind::And(bx(a.h), bx(b.h)) } else { HKind::Or(bx(a.h), bx(b.h)) };
+                Ok(Cond { h: hx(h, Ty::bool(), sp), yes, no, known: k })
+            }
+            K::Block(b) if b.len() == 1 => self.cond(fx, &b[0]),
+            K::Call(c) if c.name == "nil?" && c.recv.is_some() && c.args.is_empty() => self.nil_test(fx, c.recv.as_ref().unwrap(), sp),
+            K::Call(c) if c.name == "==" && matches!(c.args[0].value.kind, K::Nil) => self.nil_test(fx, c.recv.as_ref().unwrap(), sp),
+            K::Call(c) if c.name == "block_given?" && c.recv.is_none() => self.block_given(fx, sp),
+            K::Ident(n) if n == "block_given?" => self.block_given(fx, sp),
+            K::IsA(a, t) => {
+                let h = self.val(fx, a)?;
+                let subj = self.subject(fx, a);
+                let t = self.type_in(fx, t)?;
+                let ty = self.known(&h.ty, sp)?;
+                let mut yes = vec![];
+                let mut no = vec![];
+                let (h, known) = self.is_a(fx, h, &ty, &t, sp)?;
+                if let Some((l, _)) = subj {
+                    // Narrow to whichever of the two is more specific
+                    let inner = if let Ty::Opt(x) = &ty { self.shallow(x) } else { ty.clone() };
+                    let target = match (&inner, &t) {
+                        (Ty::Con(c, _) | Ty::Exact(c, _), Ty::Con(d, _)) if self.ancestors(*c).contains(d) => inner.clone(),
+                        _ => t.clone(),
+                    };
+                    if t != Ty::Nil {
+                        yes.push((l, target));
+                    }
+                    if let (Ty::Opt(x), Ty::Nil) = (&ty, &t) {
+                        no.push((l, (**x).clone()));
+                    }
+                }
+                Ok(Cond { h, yes, no, known })
+            }
+            _ => {
+                let h = self.val(fx, e)?;
+                let ty = self.shallow(&h.ty);
+                let (h, known) = self.truthy(h)?;
+                let mut yes = vec![];
+                if let (Some((l, _)), Ty::Opt(t)) = (self.subject(fx, e), ty) {
+                    yes.push((l, *t));
+                }
+                Ok(Cond { h, yes, no: vec![], known })
+            }
+        }
+    }
+
+    fn nil_test(&mut self, fx: &mut Fx, e: &Expr, sp: Span) -> R<Cond> {
+        let h = self.val(fx, e)?;
+        let subj = self.subject(fx, e);
+        let ty = self.known(&h.ty, sp)?;
+        let nil = hnil(sp);
+        let known = match ty {
+            Ty::Opt(_) => None,
+            Ty::Nil => Some(true),
+            _ => Some(false),
+        };
+        let h = self.make_eq(fx, h, nil, sp)?;
+        let no = match (subj, ty) {
+            (Some((l, _)), Ty::Opt(t)) => vec![(l, *t)],
+            _ => vec![],
+        };
+        Ok(Cond { h, yes: vec![], no, known })
+    }
+
+    fn block_given(&mut self, fx: &mut Fx, sp: Span) -> R<Cond> {
+        let given = match (&fx.def, fx.inst) {
+            (Some(d), Some(i)) => match &d.block {
+                Some(b) if b.captured => fx.find(&b.name).is_some_and(|l| self.shallow(&fx.locals[l].ty) != Ty::Nil),
+                _ => self.insts[i].block.is_some(),
+            },
+            _ => false,
+        };
+        Ok(Cond { h: hx(HKind::Bool(given), Ty::bool(), sp), yes: vec![], no: vec![], known: Some(given) })
+    }
+
+    /// Is a value of type `ty` a `t`? Decided at compile time where possible.
+    fn is_a(&mut self, fx: &mut Fx, h: HExpr, ty: &Ty, t: &Ty, sp: Span) -> R<(HExpr, Option<bool>)> {
+        let lit = |h: HExpr, b: bool| {
+            let v = hx(HKind::Bool(b), Ty::bool(), sp);
+            (if simple(&h) { v } else { hx(HKind::Block(vec![h, v]), Ty::bool(), sp) }, Some(b))
+        };
+        Ok(match (ty, t) {
+            (Ty::Opt(_), Ty::Nil) => (hx(HKind::Not(bx(hx(HKind::IsSome(bx(h)), Ty::bool(), sp))), Ty::bool(), sp), None),
+            (Ty::Opt(x), _) => {
+                let x = self.known(x, sp)?;
+                let (set, h) = self.temp(fx, h);
+                let inner = hx(HKind::Narrow(bx(h.clone()), true), x.clone(), sp);
+                let (test, k) = self.is_a(fx, inner, &x, t, sp)?;
+                if k == Some(false) {
+                    return Ok(lit(h, false));
+                }
+                let some = hx(HKind::IsSome(bx(h)), Ty::bool(), sp);
+                let r = if k == Some(true) { some } else { hx(HKind::And(bx(some), bx(test)), Ty::bool(), sp) };
+                (match set {
+                    Some(s) => hx(HKind::Block(vec![s, r]), Ty::bool(), sp),
+                    None => r,
+                }, None)
+            }
+            (Ty::Con(c, a) | Ty::Exact(c, a), Ty::Con(d, b)) => {
+                let from = if let Ty::Exact(..) = ty { vec![*c] } else { concrete(&self.classes, *c) };
+                let to = concrete(&self.classes, *d);
+                let hit: Vec<ClassId> = from.iter().copied().filter(|x| to.contains(x)).collect();
+                if from.len() == hit.len() {
+                    if c == d && !self.fits(&Ty::Con(*c, a.clone()), &Ty::Con(*d, b.clone()), true, false) {
+                        return Ok(lit(h, false));
+                    }
+                    lit(h, true)
+                } else if hit.is_empty() {
+                    lit(h, false)
+                } else {
+                    (hx(HKind::IsA(bx(h), hit), Ty::bool(), sp), None)
+                }
+            }
+            _ => {
+                let b = self.fits(ty, t, true, false);
+                lit(h, b)
+            }
+        })
+    }
+
+    fn if_(&mut self, fx: &mut Fx, c: Cond, a: &[Expr], b: &[Expr], w: Want, sp: Span) -> R<HExpr> {
+        if let Some(k) = c.known {
+            fx.facts(if k { &c.yes } else { &c.no });
+            let h = self.stmts(fx, if k { a } else { b }, w)?;
+            if simple(&c.h) {
+                return Ok(h);
+            }
+            let ty = h.ty.clone();
+            return Ok(hx(HKind::Block(vec![c.h, h]), ty, sp));
+        }
+        let base = fx.flow.clone();
+        let branch = |s: &mut Self, fx: &mut Fx, yes: bool| -> R<(HExpr, Flow)> {
+            fx.flow = base.clone();
+            fx.facts(if yes { &c.yes } else { &c.no });
+            let mut h = s.stmts(fx, if yes { a } else { b }, w)?;
+            if (if yes { a } else { b }).is_empty() {
+                h.span = sp;
+            }
+            Ok((h, std::mem::take(&mut fx.flow)))
+        };
+        let (a, b) = match branch(self, fx, true) {
+            // A recursive call may need the type of the other branch first
+            Err(Stop::Stuck(_)) => {
+                let y = branch(self, fx, false)?;
+                (branch(self, fx, true)?, y)
+            }
+            r => {
+                let x = r?;
+                let y = match (branch(self, fx, false), w) {
+                    // `h[n] = n < 2 ? n : h[n - 1] + h[n - 2]`: go by the branch that is clear
+                    (Err(Stop::Stuck(_)), Want::Ty(t)) if self.force && matches!(self.shallow(t), Ty::Var(_)) && matches!(self.shallow(&x.0.ty), Ty::Con(..)) => {
+                        self.unify(t, &x.0.ty);
+                        branch(self, fx, false)?
+                    }
+                    (r, _) => r?,
+                };
+                (x, y)
+            }
+        };
+        fx.flow = merge(a.1, b.1);
+        let (a, b) = (a.0, b.0);
+        let (a, b, ty) = self.unite(a, b, w, sp)?;
+        Ok(hx(HKind::If(bx(c.h), bx(a), bx(b)), ty, sp))
+    }
+
+    /// Give two alternative values one type.
+    fn unite(&mut self, a: HExpr, b: HExpr, w: Want, sp: Span) -> R<(HExpr, HExpr, Ty)> {
+        let never = |h: &HExpr| h.ty == Ty::Never;
+        if never(&a) && never(&b) {
+            return Ok((a, b, Ty::Never));
+        }
+        match w {
+            Want::Void => return Ok((a, b, Ty::Nil)),
+            Want::Tail => {
+                let t = if never(&a) { b.ty.clone() } else { a.ty.clone() };
+                return Ok((a, b, t));
+            }
+            _ => {}
+        }
+        let (ta, tb) = (self.value_ty(&a.ty), self.value_ty(&b.ty));
+        let lit = |h: &HExpr| matches!(h.kind, HKind::Int(_));
+        let t = if ta.is(INT) && tb.is(FLOAT) && lit(&a) || tb.is(INT) && ta.is(FLOAT) && lit(&b) {
+            Ty::float()
+        } else {
+            match self.join(&ta, &tb) {
+                Some(t) => t,
+                None => {
+                    return Err(Stop::Err(Diag::new(sp, format!("the branches give different types: {} and {}", self.show(&ta), self.show(&tb)))
+                        .help("make both branches return the same type")));
+                }
+            }
+        };
+        let a = self.coerce(a, &t)?;
+        let b = self.coerce(b, &t)?;
+        Ok((a, b, t))
+    }
+
+    fn and(&mut self, fx: &mut Fx, a: &Expr, b: &Expr, w: Want, sp: Span) -> R<HExpr> {
+        let base = fx.flow.clone();
+        let (h, set, c) = self.tested(fx, a)?;
+        fx.facts(&c.yes);
+        let rhs = self.ex(fx, b, w)?;
+        let ty = self.shallow(&h.ty);
+        let after = std::mem::take(&mut fx.flow);
+        fx.flow = merge(after, base);
+        if c.known == Some(true) {
+            let t = rhs.ty.clone();
+            return Ok(hx(HKind::Block(set.into_iter().chain([rhs]).collect()), t, sp));
+        }
+        if ty.is(BOOL) && self.shallow(&rhs.ty).is(BOOL) {
+            return Ok(hx(HKind::And(bx(c.h), bx(rhs)), Ty::bool(), sp));
+        }
+        // The value when `a` is falsy: false or nil
+        let no = if ty.is(BOOL) { hx(HKind::Bool(false), Ty::bool(), sp) } else { hnil(sp) };
+        let (x, y, t) = self.unite(rhs, no, Want::Any, sp)?;
+        let r = hx(HKind::If(bx(c.h), bx(x), bx(y)), t.clone(), sp);
+        Ok(hx(HKind::Block(set.into_iter().chain([r]).collect()), t, sp))
+    }
+
+    fn or(&mut self, fx: &mut Fx, a: &Expr, b: &Expr, w: Want, sp: Span) -> R<HExpr> {
+        let (h, set, c) = self.tested(fx, a)?;
+        let ty = self.shallow(&h.ty);
+        if c.known == Some(true) {
+            let t = h.ty.clone();
+            return Ok(hx(HKind::Block(set.into_iter().chain([h]).collect()), t, sp));
+        }
+        let base = fx.flow.clone();
+        fx.facts(&c.no);
+        let hint = if let Ty::Opt(t) = &ty { (**t).clone() } else { ty.clone() };
+        let w = if let Ty::Nil = ty { w } else { Want::Ty(&hint) };
+        let rhs = self.ex(fx, b, w)?;
+        // Afterwards either `a` held or `b` ran
+        let after = std::mem::take(&mut fx.flow);
+        fx.flow = base;
+        fx.facts(&c.yes);
+        let yes = std::mem::take(&mut fx.flow);
+        fx.flow = merge(yes, after);
+        if ty.is(BOOL) && self.shallow(&rhs.ty).is(BOOL) {
+            return Ok(hx(HKind::Or(bx(c.h), bx(rhs)), Ty::bool(), sp));
+        }
+        if c.known == Some(false) {
+            let t = rhs.ty.clone();
+            return Ok(hx(HKind::Block(set.into_iter().chain([rhs]).collect()), t, sp));
+        }
+        let yes = match ty {
+            Ty::Opt(t) => hx(HKind::Narrow(bx(h), true), *t, sp),
+            // `h` was already evaluated as the condition
+            Ty::Con(BOOL, _) => hx(HKind::Bool(true), Ty::bool(), sp),
+            _ => h,
+        };
+        let (x, y, t) = self.unite(yes, rhs, Want::Any, sp)?;
+        let r = hx(HKind::If(bx(c.h), bx(x), bx(y)), t.clone(), sp);
+        Ok(hx(HKind::Block(set.into_iter().chain([r]).collect()), t, sp))
+    }
+
+    /// Evaluate a value that is both tested and used.
+    fn tested(&mut self, fx: &mut Fx, e: &Expr) -> R<(HExpr, Option<HExpr>, Cond)> {
+        // Conditions such as `x.nil?` still narrow
+        if matches!(e.kind, K::Not(_) | K::IsA(..) | K::And(..) | K::Or(..)) || matches!(&e.kind, K::Call(c) if c.name == "nil?" || c.name == "==") {
+            let save = (fx.flow.clone(), fx.locals.len());
+            let c = self.cond(fx, e)?;
+            // Only when the condition itself is the value
+            let v = if let K::And(..) | K::Or(..) = e.kind {
+                fx.flow = save.0;
+                self.val(fx, e)?
+            } else {
+                c.h.clone()
+            };
+            if self.shallow(&v.ty).is(BOOL) {
+                return Ok((v, None, c));
+            }
+            let (set, h) = self.temp(fx, v);
+            let (t, known) = self.truthy(h.clone())?;
+            return Ok((h, set, Cond { h: t, yes: c.yes, no: c.no, known }));
+        }
+        let h = self.val(fx, e)?;
+        let subj = self.subject(fx, e);
+        let ty = self.known(&h.ty, e.span)?;
+        let (set, h) = if ty.is(BOOL) { (None, h) } else { self.temp(fx, h) };
+        let (t, known) = self.truthy(h.clone())?;
+        let yes = match (subj, ty) {
+            (Some((l, _)), Ty::Opt(t)) => vec![(l, *t)],
+            _ => vec![],
+        };
+        Ok((h, set, Cond { h: t, yes, no: vec![], known }))
+    }
+
+    fn case(&mut self, fx: &mut Fx, subj: Option<&Expr>, whens: &[When], els: Option<&[Expr]>, w: Want, sp: Span) -> R<HExpr> {
+        let mut pre = None;
+        let mut ident = None;
+        if let Some(s) = subj {
+            let h = self.val(fx, s)?;
+            if h.ty == Ty::Never {
+                return self.leaf(fx, h, w);
+            }
+            let name = match &s.kind {
+                K::Ident(n) if fx.find(n).is_some() => n.clone(),
+                K::Assign(t, _) if matches!(t.kind, K::Ident(_)) => {
+                    pre = Some(h);
+                    let K::Ident(n) = &t.kind else { unreachable!() };
+                    n.clone()
+                }
+                _ => {
+                    let n = format!("__case{}", s.span.lo);
+                    let l = fx.new_local("subject", self.value_ty(&h.ty), s.span);
+                    fx.flow.assigned.insert(l);
+                    fx.scopes.last_mut().unwrap().vars.insert(n.clone(), l);
+                    pre = Some(hx(HKind::SetLocal(l, bx(h)), Ty::Nil, s.span));
+                    n
+                }
+            };
+            ident = Some(Expr::new(K::Ident(name), s.span));
+        }
+        // All subclasses covered: the missing `else` cannot be reached
+        let mut fallback: Vec<Expr> = els.map(|e| e.to_vec()).unwrap_or_default();
+        if let (None, Some(id)) = (els, &ident) {
+            let l = if let K::Ident(n) = &id.kind { fx.find(n).unwrap() } else { unreachable!() };
+            let t = self.shallow(fx.flow.narrow.get(&l).unwrap_or(&fx.locals[l].ty));
+            let (t, mut nil) = if let Ty::Opt(t) = t { (self.shallow(&t), false) } else { (t, true) };
+            let mut covered = HashSet::new();
+            let mut bools = HashSet::new();
+            for c in whens.iter().flat_map(|w| &w.conds) {
+                match &c.kind {
+                    K::Const(n) if n == "Nil" => nil = true,
+                    K::Nil => nil = true,
+                    K::Const(n) => covered.extend(self.find_class(&fx.scope, n).map(|c| concrete(&self.classes, c)).unwrap_or_default()),
+                    K::Bool(b) => {
+                        bools.insert(*b);
+                    }
+                    _ => {}
+                }
+            }
+            let all = match t {
+                Ty::Con(BOOL, _) => bools.len() == 2,
+                Ty::Con(c, _) => concrete(&self.classes, c).iter().all(|c| covered.contains(c)),
+                _ => false,
+            };
+            if all && nil {
+                let arg = Arg { name: None, splat: false, value: Expr::new(K::Str("unreachable case".into()), sp) };
+                fallback = vec![Expr::new(K::Call(Box::new(Call { recv: None, name: "raise".into(), name_span: sp, args: vec![arg], block: None, safe: false })), sp)];
+            }
+        }
+        let mut chain = fallback;
+        for wh in whens.iter().rev() {
+            let mut test: Option<Expr> = None;
+            for c in &wh.conds {
+                let t = self.when_test(fx, ident.as_ref(), c)?;
+                test = Some(match test {
+                    None => t,
+                    Some(a) => Expr::new(K::Or(Box::new(a), Box::new(t)), c.span),
+                });
+            }
+            chain = vec![Expr::new(K::If(Box::new(test.unwrap()), wh.body.clone(), chain), sp)];
+        }
+        let h = self.ex(fx, &chain[0], w)?;
+        Ok(match pre {
+            None => h,
+            Some(p) => {
+                let ty = h.ty.clone();
+                hx(HKind::Block(vec![p, h]), ty, sp)
+            }
+        })
+    }
+
+    fn when_test(&mut self, fx: &Fx, s: Option<&Expr>, c: &Expr) -> R<Expr> {
+        let Some(s) = s else { return Ok(c.clone()) };
+        let call = |recv: &Expr, name: &str, arg: &Expr| {
+            let arg = Arg { name: None, splat: false, value: arg.clone() };
+            K::Call(Box::new(Call { recv: Some(recv.clone()), name: name.into(), name_span: c.span, args: vec![arg], block: None, safe: false }))
+        };
+        let named = |n: &str| TypeExpr { kind: TypeExprKind::Named(n.into(), vec![]), span: c.span };
+        let kind = match &c.kind {
+            K::Const(n) if n == "Nil" => K::IsA(Box::new(s.clone()), named(n)),
+            K::Const(n) => match self.find_class(&fx.scope, n) {
+                Some(id) => {
+                    let k = self.classes[id].params.len();
+                    if k > 0 {
+                        return err(c.span, format!("write the type arguments, such as `{n}({})`", vec!["Int"; k].join(", ")));
+                    }
+                    K::IsA(Box::new(s.clone()), named(n))
+                }
+                None => call(s, "==", c),
+            },
+            K::Generic(t) => K::IsA(Box::new(s.clone()), t.clone()),
+            K::Range(..) => call(c, "includes?", s),
+            _ => call(s, "==", c),
+        };
+        Ok(Expr::new(kind, c.span))
+    }
+
+    fn while_(&mut self, fx: &mut Fx, cond: &Expr, body: &[Expr], do_while: bool, sp: Span) -> R<HExpr> {
+        let mut names = vec![];
+        assigned_names(body, &mut names);
+        assigned_names(std::slice::from_ref(cond), &mut names);
+        fx.forget(&names);
+        let id = fx.uid();
+        fx.nest.push(id);
+        let base = fx.flow.clone();
+        let mut c = None;
+        if !do_while {
+            c = Some(self.cond(fx, cond)?);
+        }
+        let after = fx.flow.clone();
+        if let Some(c) = &c {
+            fx.facts(&c.yes);
+        }
+        fx.push_frame(FrameKind::Loop, sp, false);
+        let b = self.stmts(fx, body, Want::Void)?;
+        let f = fx.frames.pop().unwrap();
+        fx.nest.pop();
+        if do_while {
+            fx.flow.dead = false;
+            fx.path.push(id);
+            c = Some(self.cond(fx, cond)?);
+            fx.path.pop();
+        }
+        let c = c.unwrap();
+        fx.flow = if do_while { base } else { after };
+        fx.forget(&names);
+        if !f.breaks {
+            fx.facts(&c.no);
+        }
+        let endless = c.known == Some(true) && !f.breaks;
+        let w = hx(HKind::While { cond: bx(c.h), body: bx(b), do_while, brk: f.breaks }, if endless { Ty::Never } else { Ty::Nil }, sp);
+        Ok(self.loop_value(fx, w, f.brk))
+    }
+
+    /// The value of a loop that contains `break value`.
+    pub fn loop_value(&mut self, fx: &mut Fx, l: HExpr, brk: Option<LocalId>) -> HExpr {
+        let Some(b) = brk else { return l };
+        let sp = l.span;
+        let t = fx.locals[b].ty.clone();
+        fx.flow.assigned.insert(b);
+        hx(HKind::Block(vec![l, hx(HKind::Local(b), t.clone(), sp)]), t, sp)
+    }
+
+    fn try_(&mut self, fx: &mut Fx, b: &Begin, w: Want, sp: Span) -> R<HExpr> {
+        let mut names = vec![];
+        assigned_names(&b.body, &mut names);
+        let base = fx.flow.clone();
+        let id = fx.uid();
+        fx.cdepth += 1;
+        fx.nest.push(id);
+        let r = self.stmts(fx, &b.body, w);
+        fx.nest.pop();
+        fx.cdepth -= 1;
+        let mut value = r?;
+        let mut else_ = None;
+        let mut exits = vec![];
+        let void = matches!(w, Want::Void);
+        if let Some(e) = &b.else_ {
+            if !fx.flow.dead {
+                else_ = Some(self.stmts(fx, e, w)?);
+            }
+        }
+        exits.push(std::mem::take(&mut fx.flow));
+        let mut entry = base.clone();
+        entry.dead = false;
+        fx.flow = entry.clone();
+        fx.forget(&names);
+        entry = fx.flow.clone();
+        let ety = Ty::Con(EXCEPTION, vec![]);
+        let exc = fx.new_local("__exc", ety.clone(), sp);
+        fx.locals[exc].param = true;
+        fx.locals[exc].read_nested = true;
+        fx.flow.assigned.insert(exc);
+        entry.assigned.insert(exc);
+        let mut arms = vec![];
+        for r in &b.rescues {
+            fx.flow = entry.clone();
+            let mut test: Option<HExpr> = None;
+            let mut only = None;
+            for t in &r.types {
+                let ty = self.type_in(fx, t)?;
+                match &ty {
+                    Ty::Con(c, _) if self.ancestors(*c).contains(&EXCEPTION) => {}
+                    _ => return err(t.span, format!("{} is not an exception class", self.show(&ty))),
+                }
+                let e = fx.read(exc, t.span);
+                let (h, _) = self.is_a(fx, e, &ety, &ty, t.span)?;
+                only = Some(match only {
+                    None => ty,
+                    Some(o) => self.join(&o, &ty).unwrap(),
+                });
+                test = Some(match test {
+                    None => h,
+                    Some(a) => hx(HKind::Or(bx(a), bx(h)), Ty::bool(), t.span),
+                });
+            }
+            let mut out = vec![];
+            fx.exc.push(exc);
+            fx.scopes.push(Scope { vars: HashMap::new(), id: fx.scopes.last().unwrap().id, cdepth: fx.cdepth });
+            if let Some((n, s)) = &r.var {
+                let ty = only.clone().unwrap_or(ety.clone());
+                let e = fx.read(exc, *s);
+                let e = if ty == ety { e } else { hx(HKind::Narrow(bx(e), true), ty.clone(), *s) };
+                let l = fx.add_local(n, ty, *s);
+                fx.flow.assigned.insert(l);
+                out.push(hx(HKind::SetLocal(l, bx(e)), Ty::Nil, *s));
+            }
+            let h = self.stmts(fx, &r.body, w);
+            // Variables first set in a rescue belong to the method, as in Ruby
+            let s = fx.scopes.pop().unwrap();
+            for (n, l) in s.vars {
+                if r.var.as_ref().is_none_or(|v| v.0 != n) {
+                    fx.scopes.last_mut().unwrap().vars.insert(n, l);
+                }
+            }
+            fx.exc.pop();
+            let mut h = h?;
+            if r.body.is_empty() {
+                h.span = sp;
+            }
+            exits.push(std::mem::take(&mut fx.flow));
+            out.push(h);
+            arms.push((test, out));
+        }
+        // One type for every way out
+        let mut ty = else_.as_ref().unwrap_or(&value).ty.clone();
+        if void {
+            ty = Ty::Nil;
+        } else {
+            for (_, a) in &arms {
+                let t = self.value_ty(&a.last().unwrap().ty);
+                let base = self.value_ty(&ty);
+                ty = match self.join(&base, &t) {
+                    Some(t) => t,
+                    None => return err(a.last().unwrap().span, format!("`rescue` gives {} but the body gives {}", self.show(&t), self.show(&ty))),
+                };
+            }
+            match &mut else_ {
+                Some(e) => *e = self.coerce(e.clone(), &ty)?,
+                None => value = self.coerce(value, &ty)?,
+            }
+        }
+        let mut handler = None;
+        if !arms.is_empty() {
+            let e = fx.read(exc, sp);
+            let mut h = hx(HKind::Raise(bx(e)), Ty::Never, sp);
+            for (test, mut out) in arms.into_iter().rev() {
+                if !void {
+                    let l = out.pop().unwrap();
+                    out.push(self.coerce(l, &ty)?);
+                }
+                let t = out.last().unwrap().ty.clone();
+                let body = if out.len() == 1 { out.pop().unwrap() } else { hx(HKind::Block(out), t, sp) };
+                h = match test {
+                    None => body,
+                    Some(c) => hx(HKind::If(bx(c), bx(body), bx(h)), ty.clone(), sp),
+                };
+            }
+            handler = Some(bx(h));
+            self.need_errors()?;
+        }
+        fx.flow = exits.into_iter().reduce(merge).unwrap();
+        let dead = fx.flow.dead;
+        let mut ensure = None;
+        if let Some(e) = &b.ensure {
+            let before = fx.flow.clone();
+            fx.flow = Flow { dead: false, ..entry };
+            fx.cdepth += 1;
+            let h = self.stmts(fx, e, Want::Void);
+            fx.cdepth -= 1;
+            ensure = Some(bx(h?));
+            fx.flow = before;
+            let mut names = vec![];
+            assigned_names(e, &mut names);
+            fx.forget(&names);
+        }
+        if dead {
+            ty = Ty::Never;
+        }
+        Ok(hx(HKind::Try { body: bx(value), else_: else_.map(bx), exc, handler, ensure }, ty, sp))
+    }
+
+    // ---- blocks ----
+
+    /// Infer a block literal. `inline` blocks become loops.
+    pub fn block(&mut self, fx: &mut Fx, b: &Block, ptys: &[Ty], ret: &Ty, inline: bool, endless: bool) -> R<(HBlock, Frame)> {
+        let mut names = vec![];
+        assigned_names(&b.body, &mut names);
+        fx.forget(&names);
+        let base = fx.flow.clone();
+        if !inline {
+            fx.cdepth += 1;
+        }
+        let id = fx.uid();
+        fx.nest.push(id);
+        fx.path.push(id);
+        fx.push_frame(if inline { FrameKind::Loop } else { FrameKind::Block(ret.clone()) }, b.span, endless);
+        fx.scopes.push(Scope { vars: HashMap::new(), id: id as usize, cdepth: fx.cdepth });
+        let r = self.block_body(fx, b, ptys, ret, id as usize);
+        fx.scopes.pop();
+        let f = fx.frames.pop().unwrap();
+        fx.path.pop();
+        fx.nest.pop();
+        if !inline {
+            fx.cdepth -= 1;
+        }
+        fx.flow = base;
+        Ok((r?, f))
+    }
+
+    fn block_body(&mut self, fx: &mut Fx, b: &Block, ptys: &[Ty], ret: &Ty, scope: usize) -> R<HBlock> {
+        let mut params = vec![];
+        let mut out = vec![];
+        let mut param = |fx: &mut Fx, name: &str, t: &Ty, sp: Span, vis: bool| {
+            let l = if vis { fx.add_local(name, t.clone(), sp) } else { fx.new_local(name, t.clone(), sp) };
+            fx.locals[l].param = true;
+            fx.locals[l].mutated = fx.counts.get(name).copied().unwrap_or(0) > 0;
+            fx.flow.assigned.insert(l);
+            params.push(l);
+            l
+        };
+        let mut body = if let Some(f) = &b.forward {
+            let mut args = vec![];
+            for t in ptys {
+                let l = param(fx, "x", t, b.span, false);
+                args.push(fx.read(l, b.span));
+            }
+            self.forward(fx, f, args, b.span)?
+        } else {
+            let mut pats: Vec<(&Pat, Option<&TypeExpr>)> = b.params.iter().map(|(p, t)| (p, t.as_ref())).collect();
+            let whole;
+            let tuple = ptys.len() == 1 && pats.len() > 1;
+            if tuple {
+                // `|key, value|` for a yielded tuple
+                whole = Pat::Tuple(b.params.iter().map(|p| p.0.clone()).collect());
+                pats = vec![(&whole, None)];
+            }
+            if pats.len() > ptys.len() {
+                return err(b.span, format!("this block takes {} parameter(s) but is given {}", pats.len(), ptys.len()));
+            }
+            for (i, t) in ptys.iter().enumerate() {
+                match pats.get(i) {
+                    None => {
+                        param(fx, "_", t, b.span, false);
+                    }
+                    Some((Pat::Name(n, sp), annot)) => {
+                        if let Some(a) = annot {
+                            let a = self.type_in(fx, a)?;
+                            if !self.unify(&a, t) {
+                                return err(*sp, format!("this parameter is {}, not {}", self.show(t), self.show(&a)));
+                            }
+                        }
+                        param(fx, n, t, *sp, true);
+                    }
+                    Some((Pat::Tuple(ps), _)) => {
+                        let l = param(fx, "pair", t, b.span, false);
+                        let h = fx.read(l, b.span);
+                        self.destructure(fx, ps, h, &mut out, b.span)?;
+                    }
+                }
+            }
+            let void = self.shallow(ret) == Ty::Nil;
+            self.stmts(fx, &b.body, if void { Want::Void } else { Want::Ty(ret) })?
+        };
+        if self.shallow(ret) != Ty::Nil {
+            body = self.flow_into(fx, body, ret, Slot::Here(b.span, 3))?;
+        }
+        if !out.is_empty() {
+            let t = body.ty.clone();
+            out.push(body);
+            body = hx(HKind::Block(out), t, b.span);
+        }
+        Ok(HBlock { params, ptys: ptys.to_vec(), body: bx(body), ret: ret.clone(), brk: None, scope, span: b.span })
+    }
+
+    fn destructure(&mut self, fx: &mut Fx, ps: &[Pat], h: HExpr, out: &mut Vec<HExpr>, sp: Span) -> R<()> {
+        let ty = self.known(&h.ty, sp)?;
+        for (i, p) in ps.iter().enumerate() {
+            let v = self.item(fx, &h, &ty, i, ps.len(), sp)?;
+            match p {
+                Pat::Name(n, s) => {
+                    let l = fx.add_local(n, v.ty.clone(), *s);
+                    fx.locals[l].mutated = fx.counts.get(n).copied().unwrap_or(0) > 0;
+                    fx.flow.assigned.insert(l);
+                    out.push(hx(HKind::SetLocal(l, bx(v)), Ty::Nil, *s));
+                }
+                Pat::Tuple(q) => {
+                    let (set, v) = self.temp(fx, v);
+                    out.extend(set);
+                    self.destructure(fx, q, v, out, sp)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Body of a block written as `&something`.
+    fn forward(&mut self, fx: &mut Fx, f: &Expr, args: Vec<HExpr>, sp: Span) -> R<HExpr> {
+        let own = fx.def.as_ref().and_then(|d| d.block.clone()).filter(|b| !b.captured);
+        match &f.kind {
+            K::Yield(_) => return self.yield_(fx, args, sp),
+            K::Ident(n) if own.as_ref().is_some_and(|b| b.name == *n) && fx.find(n).is_none() => return self.yield_(fx, args, sp),
+            // `&method(:name)`
+            K::Call(c) if c.name == "method" && c.recv.is_none() => {
+                if let Some(K::Sym(n)) = c.args.first().map(|a| &a.value.kind) {
+                    return self.call_name_done(fx, n, args, f.span);
+                }
+            }
+            _ => {}
+        }
+        let h = self.val(fx, f)?;
+        self.call_proc(h, args, sp)
+    }
+
+    pub fn call_proc(&mut self, f: HExpr, args: Vec<HExpr>, sp: Span) -> R<HExpr> {
+        match self.known(&f.ty, f.span)? {
+            Ty::Proc(ps, r) => {
+                if ps.len() != args.len() {
+                    return err(sp, format!("this proc takes {} argument(s), not {}", ps.len(), args.len()));
+                }
+                let mut out = vec![];
+                for (a, p) in args.into_iter().zip(&ps) {
+                    out.push(self.coerce(a, p)?);
+                }
+                Ok(hx(HKind::CallProc(bx(f), out), *r, sp))
+            }
+            t => err(f.span, format!("{} is not a proc", self.show(&t))),
+        }
+    }
+
+    pub fn yield_(&mut self, fx: &mut Fx, args: Vec<HExpr>, sp: Span) -> R<HExpr> {
+        if !fx.lambdas.is_empty() {
+            return err(sp, "cannot yield from inside a proc, which may outlive the call");
+        }
+        let Some(id) = fx.inst.filter(|_| fx.def.is_some()) else {
+            return err(sp, "`yield` only works inside a method");
+        };
+        let Some((ps, ret)) = self.insts[id].block.clone() else {
+            // `block.call` in a method whose block is a proc
+            return Err(Stop::Err(Diag::new(sp, format!("`{}` needs a block here, but this call does not pass one", self.insts[id].name))));
+        };
+        let ps = match ps {
+            Some(p) if p.len() == args.len() => p,
+            Some(p) => return err(sp, format!("this yields {} value(s) but elsewhere the method yields {}", args.len(), p.len())),
+            None => {
+                let p: Vec<Ty> = args.iter().map(|_| self.fresh()).collect();
+                self.insts[id].block.as_mut().unwrap().0 = Some(p.clone());
+                p
+            }
+        };
+        let mut out = vec![];
+        for (a, p) in args.into_iter().zip(&ps) {
+            let (ty, s) = (a.ty.clone(), a.span);
+            match self.try_coerce(a, p) {
+                Ok(h) => out.push(h),
+                Err(_) => {
+                    let Some(j) = self.join(p, &ty) else {
+                        return Err(self.mismatch(&ty, p, s));
+                    };
+                    // Start over with the wider type, as if the first `yield` had used it
+                    let mut all: Vec<Ty> = ps.clone();
+                    all[out.len()] = self.resolve(&j);
+                    if self.states[id].state == State::Running && all != ps {
+                        self.insts[id].block.as_mut().unwrap().0 = Some(all);
+                        return Err(Stop::Again);
+                    }
+                    return Err(self.mismatch(&ty, p, s));
+                }
+            }
+        }
+        Ok(hx(HKind::Yield(out), ret, sp))
+    }
+
+    pub fn lambda(&mut self, fx: &mut Fx, b: &Block, ptys: Vec<Ty>, ret: Ty) -> R<HExpr> {
+        let mut names = vec![];
+        assigned_names(&b.body, &mut names);
+        let flow = fx.flow.clone();
+        // The proc can run at any later time, so facts about changing variables do not hold
+        let changing: Vec<String> = fx.counts.iter().filter(|(_, c)| **c > 1).map(|(n, _)| n.clone()).collect();
+        fx.forget(&names);
+        fx.forget(&changing);
+        fx.lambdas.push((vec![], false));
+        fx.cdepth += 1;
+        let id = fx.uid();
+        fx.nest.push(id);
+        fx.path.push(id);
+        fx.push_frame(FrameKind::Lambda(ret.clone()), b.span, false);
+        fx.scopes.push(Scope { vars: HashMap::new(), id: id as usize, cdepth: fx.cdepth });
+        let r = self.block_body(fx, b, &ptys, &ret, id as usize);
+        fx.scopes.pop();
+        fx.frames.pop();
+        fx.path.pop();
+        fx.nest.pop();
+        fx.cdepth -= 1;
+        let (captures, uses_self) = fx.lambdas.pop().unwrap();
+        fx.flow = flow;
+        fx.forget(&names);
+        let block = r?;
+        for c in &captures {
+            if fx.locals[*c].mutated {
+                fx.locals[*c].boxed = true;
+            }
+        }
+        Ok(hx(HKind::Lambda { block, captures, uses_self }, Ty::Proc(ptys, Box::new(ret)), b.span))
+    }
+
+    // ---- names ----
+
+    pub fn self_val(&mut self, fx: &mut Fx, sp: Span) -> R<HExpr> {
+        let Some(t) = fx.self_ty.clone() else {
+            return err(sp, "there is no `self` at the top level");
+        };
+        if fx.on_self {
+            return Ok(hnil_meta(t, sp));
+        }
+        fx.use_self();
+        Ok(match t {
+            Ty::Exact(c, a) => {
+                let s = hx(HKind::SelfRef, Ty::Exact(c, a.clone()), sp);
+                hx(HKind::Upcast(bx(s)), Ty::Con(c, a), sp)
+            }
+            t => hx(HKind::SelfRef, t, sp),
+        })
+    }
+
+    fn self_class(&self, fx: &Fx, sp: Span, name: &str) -> R<(ClassId, Vec<Ty>)> {
+        match &fx.self_ty {
+            Some(Ty::Con(c, a) | Ty::Exact(c, a)) if !fx.on_self => {
+                if *c < EXCEPTION {
+                    return err(sp, format!("{} cannot have instance variables", self.classes[*c].name));
+                }
+                Ok((*c, a.clone()))
+            }
+            _ => err(sp, format!("`@{name}` can only be used in an instance method")),
+        }
+    }
+
+    fn cvar(&mut self, fx: &Fx, n: &str, sp: Span) -> R<usize> {
+        let cs = fx.class.map(|c| self.ancestors(c)).unwrap_or_default();
+        for c in cs {
+            if let Some(g) = self.global_names.get(&format!("{}::@@{n}", self.classes[c].name)) {
+                return Ok(*g);
+            }
+        }
+        Err(help(Stop::Err(Diag::new(sp, format!("undefined class variable `@@{n}`"))), "give it a value in the class body, such as `@@count = 0`"))
+    }
+
+    pub fn global(&mut self, g: usize, sp: Span) -> R<HExpr> {
+        match self.global_state[g] {
+            Some(State::Running) if !matches!(self.shallow(&self.globals[g].ty), Ty::Var(_)) => {}
+            Some(State::Running) => return err(sp, format!("`{}` depends on itself", self.globals[g].name)),
+            Some(_) => {}
+            None => {
+                self.global_state[g] = Some(State::Running);
+                let d = &self.global_defs[g];
+                let (value, owner, annot) = (d.value.clone(), d.owner, d.ty.clone());
+                let mut over = HashMap::new();
+                let body = loop {
+                    let ty = self.globals[g].ty.clone();
+                    let mut fx = self.new_fx(None, std::mem::take(&mut over), ty.clone());
+                    fx.class = owner;
+                    fx.scope = owner.map_or(String::new(), |c| self.classes[c].name.clone());
+                    fx.count(std::slice::from_ref(&value), &[]);
+                    let r = (|| {
+                        if let Some(t) = &annot {
+                            let t = self.type_in(&mut fx, t)?;
+                            self.unify(&ty, &t);
+                        }
+                        let h = self.ex(&mut fx, &value, Want::Ty(&ty))?;
+                        self.flow_into(&mut fx, h, &ty, Slot::Global(g))
+                    })();
+                    over = std::mem::take(&mut fx.over);
+                    match r {
+                        Err(Stop::Again) => continue,
+                        Err(e) => {
+                            self.global_state[g] = None;
+                            return Err(e);
+                        }
+                        Ok(expr) => break Body { locals: fx.locals, expr },
+                    }
+                };
+                self.globals[g].body = Some(body);
+                self.global_state[g] = Some(State::Done);
+            }
+        }
+        Ok(hx(HKind::Global(g), self.globals[g].ty.clone(), sp))
+    }
+
+    fn const_(&mut self, fx: &mut Fx, n: &str, sp: Span) -> R<HExpr> {
+        if let Some(t) = fx.tenv.get(n) {
+            return Ok(hnil_meta(t.clone(), sp));
+        }
+        if let Some(c) = self.find_class(&fx.scope, n) {
+            let a = (0..self.classes[c].params.len()).map(|_| self.fresh()).collect();
+            return Ok(hnil_meta(Ty::Con(c, a), sp));
+        }
+        // Constants are also inherited
+        let mut g = self.lookup_name(&fx.scope, n, |n| self.global_names.get(n).copied());
+        if let (None, Some(c)) = (g, fx.class) {
+            g = self.ancestors(c).into_iter().find_map(|a| self.global_names.get(&format!("{}::{n}", self.classes[a].name)).copied());
+        }
+        match g {
+            Some(g) => self.global(g, sp),
+            None => {
+                let d = Diag::new(sp, format!("undefined constant `{n}`"));
+                let near = closest(n, self.by_name.keys().chain(self.global_names.keys()).map(|s| s.as_str()));
+                Err(Stop::Err(match near {
+                    Some(s) => d.help(format!("did you mean `{s}`?")),
+                    None => d,
+                }))
+            }
+        }
+    }
+}
+
+pub fn hnil_meta(t: Ty, sp: Span) -> HExpr {
+    hx(HKind::Nil, Ty::Meta(Box::new(t)), sp)
+}
+
+pub fn help(s: Stop, h: &str) -> Stop {
+    match s {
+        Stop::Err(d) => Stop::Err(d.help(h)),
+        s => s,
+    }
+}
+
+/// What holds after two alternative paths.
+pub fn merge(a: Flow, b: Flow) -> Flow {
+    if a.dead {
+        return b;
+    }
+    if b.dead {
+        return a;
+    }
+    Flow {
+        assigned: a.assigned.intersection(&b.assigned).cloned().collect(),
+        narrow: a.narrow.into_iter().filter(|(k, v)| b.narrow.get(k) == Some(v)).collect(),
+        dead: false,
+    }
+}
+
+impl Fx {
+    pub fn uid(&mut self) -> u32 {
+        self.next += 1;
+        self.next
+    }
+    fn count(&mut self, body: &[Expr], params: &[Param]) {
+        let mut names = vec![];
+        assigned_names(body, &mut names);
+        for n in names {
+            *self.counts.entry(n).or_default() += 1;
+        }
+        let _ = params;
+    }
+    pub fn find(&self, n: &str) -> Option<LocalId> {
+        self.scopes.iter().rev().find_map(|s| s.vars.get(n).copied())
+    }
+    /// A local that no name in the program refers to.
+    pub fn new_local(&mut self, name: &str, ty: Ty, span: Span) -> LocalId {
+        let s = self.scopes.last().unwrap();
+        self.locals.push(Local {
+            name: name.into(),
+            ty,
+            mutated: false,
+            hoisted: false,
+            init_nil: false,
+            slot: false,
+            boxed: false,
+            reads: 0,
+            read_nested: false,
+            param: false,
+            scope: s.id,
+        });
+        self.info.push(LocalInfo {
+            span,
+            path: self.path.clone(),
+            nest: self.nest.clone(),
+            cdepth: s.cdepth,
+            lambda: self.lambdas.len(),
+            annotated: false,
+        });
+        self.locals.len() - 1
+    }
+    pub fn add_local(&mut self, name: &str, ty: Ty, span: Span) -> LocalId {
+        let l = self.new_local(name, ty, span);
+        self.locals[l].mutated = self.counts.get(name).copied().unwrap_or(0) > 1;
+        self.scopes.last_mut().unwrap().vars.insert(name.into(), l);
+        l
+    }
+    /// Note a use of `l`: it may turn out to need a wider scope or capturing.
+    pub fn touch(&mut self, l: LocalId) {
+        if !self.path.starts_with(&self.info[l].path) && !self.locals[l].param {
+            self.locals[l].hoisted = true;
+        }
+        if self.nest != self.info[l].nest {
+            self.locals[l].read_nested = true;
+        }
+        for lam in &mut self.lambdas[self.info[l].lambda..] {
+            if !lam.0.contains(&l) {
+                lam.0.push(l);
+            }
+        }
+    }
+    pub fn read(&mut self, l: LocalId, sp: Span) -> HExpr {
+        self.touch(l);
+        self.locals[l].reads += 1;
+        let h = hx(HKind::Local(l), self.locals[l].ty.clone(), sp);
+        match self.flow.narrow.get(&l) {
+            Some(t) => hx(HKind::Narrow(Box::new(h), true), t.clone(), sp),
+            None => h,
+        }
+    }
+    pub fn use_self(&mut self) {
+        self.lambdas.iter_mut().for_each(|l| l.1 = true);
+    }
+    pub fn facts(&mut self, f: &[(LocalId, Ty)]) {
+        for (l, t) in f {
+            if self.locals[*l].ty != *t {
+                self.flow.narrow.insert(*l, t.clone());
+            }
+        }
+    }
+    /// Drop what is known about variables that are about to change.
+    pub fn forget(&mut self, names: &[String]) {
+        for n in names {
+            if let Some(l) = self.find(n) {
+                self.flow.narrow.remove(&l);
+            }
+        }
+    }
+    fn push_frame(&mut self, kind: FrameKind, span: Span, endless: bool) {
+        let scope = self.scopes.last().unwrap().id;
+        self.frames.push(Frame { kind, span, scope, brk: None, breaks: false, plain: false, endless });
+    }
+}

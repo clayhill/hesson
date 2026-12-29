@@ -1,0 +1,4 @@
+class Dog
+  def bark = "Woof"
+end
+Dog.new.brak

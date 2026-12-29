@@ -1,0 +1,60 @@
+def twice
+  yield 1
+  yield 2
+end
+twice { |x| puts x }
+r = [1, 2, 3].each do |x|
+  break x * 100 if x == 2
+end
+p r
+def find_it(list)
+  list.each { |x| return x if x > 2 }
+  0
+end
+puts find_it([1, 2, 3, 4]), find_it([1])
+p [1, 2, 3, 4].map { |x| next 0 if x.even?; x }
+add = ->(a : Int, b : Int) { a + b }
+puts add.call(1, 2), add.(3, 4)
+counter = 0
+inc = -> { counter += 1 }
+3.times { inc.call }
+puts counter
+def keep(&block : Int -> Int)
+  block
+end
+k = keep { |x| x + 10 }
+puts k.call(5)
+def make_adder(n)
+  ->(x : Int) { x + n }
+end
+adders = [1, 2, 3].map { |n| make_adder(n) }
+p adders.map { |f| f.call(10) }
+def with_default(x)
+  if block_given?
+    yield x
+  else
+    x
+  end
+end
+puts with_default(1), with_default(1) { |v| v + 1 }
+sq = [1, 2, 3].map do |x|
+  x * x
+end
+p sq
+total = 0
+(1..3).each { |i| (1..3).each { |j| next if i == j; total += i * j } }
+puts total
+def pass(&block)
+  twice(&block)
+end
+pass { |x| puts x * 7 }
+1.upto(3) { |i| print i }
+3.downto(1) { |i| print i }
+puts
+puts [1, 2].map { _1 * 2 }.inspect
+puts [1, 2].map { it * 3 }.inspect
+def measure(label)
+  result = yield
+  "#{label}: #{result}"
+end
+puts measure("sum") { 1 + 1 }

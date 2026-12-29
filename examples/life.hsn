@@ -1,0 +1,37 @@
+# Conway's game of life
+class World
+  def initialize(@width : Int, @height : Int, alive)
+    @cells = Array.new(@height) { Array.new(@width, false) }
+    alive.each { |(x, y)| @cells[y][x] = true }
+  end
+
+  def step!
+    @cells = @cells.map_with_index do |row, y|
+      row.map_with_index do |cell, x|
+        n = neighbours(x, y)
+        n == 3 || (cell && n == 2)
+      end
+    end
+  end
+
+  def to_s
+    @cells.map { |row| row.map { |c| c ? "#" : "." }.join }.join("\n")
+  end
+
+  private
+
+  def neighbours(x, y)
+    (-1..1).sum do |dy|
+      (-1..1).count do |dx|
+        next false if dx == 0 && dy == 0
+        @cells[(y + dy) % @height][(x + dx) % @width]
+      end
+    end
+  end
+end
+
+world = World.new(6, 6, [{1, 0}, {2, 1}, {0, 2}, {1, 2}, {2, 2}])
+3.times do |i|
+  puts "Generation #{i}", world, ""
+  world.step!
+end

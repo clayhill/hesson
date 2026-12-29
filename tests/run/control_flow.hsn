@@ -1,0 +1,36 @@
+def each_pair_sum(a)
+  a.each_with_index do |x, i|
+    a.each_with_index do |y, j|
+      next if j <= i
+      return {x, y} if x + y == yield(x)
+    end
+  end
+  nil
+end
+p each_pair_sum([1, 2, 3, 4]) { |x| 7 }
+p each_pair_sum([1, 2]) { |x| 70 }
+r = [1, 2, 3].each_with_index do |x, i|
+  break "found" if i == 1
+end
+p r
+x = [1, 2, 3].map { |v| break [0] if v == 2; v }
+p x
+res = while true
+  break 5
+end
+p res
+def outer
+  [1, 2].each { |a| [3, 4].each { |b| return a * b if b == 4 } }
+  0
+end
+p outer
+s = 0
+[1, 2, 3].each { |v| s += v; [10].each { |w| s += w } }
+p s
+f = ->(x : Int) do
+  next 0 if x < 0
+  x * 2
+end
+p f.call(-1), f.call(4)
+def compose(f : Int -> Int, g : Int -> Int) = ->(x : Int) { g.call(f.call(x)) }
+p compose(f, ->(x : Int) { x + 1 }).call(5)

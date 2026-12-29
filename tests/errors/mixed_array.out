@@ -1,0 +1,6 @@
+error: array items must have one type, but this mixes Int and String
+ --> tests/errors/mixed_array.hsn:1:9
+  |
+1 | x = [1, "two"]
+  |         ^^^^^ this is String
+  help: use a tuple `{a, b}` for a fixed group of different types

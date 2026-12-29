@@ -1,0 +1,3 @@
+a
+Unhandled exception: expected a value, got nil (NilError)
+  at tests/errors/not_nil.hsn:3

@@ -1,0 +1,17 @@
+def retry_it(n)
+  tries = 0
+  begin
+    tries += 1
+    raise "fail" if tries < n
+    "ok after #{tries}"
+  rescue
+    retry if tries < 3
+    "gave up"
+  ensure
+    puts "once"
+  end
+end
+puts retry_it(3), retry_it(9)
+def go
+  @x = 1
+end

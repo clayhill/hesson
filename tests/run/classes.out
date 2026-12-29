@@ -1,0 +1,32 @@
+Hi, I'm Rex: Woof
+Hi, I'm Tom: Meow
+Hi, I'm Bit: Woof!
+3
+2
+sit, roll
+true
+false
+Rex knows []
+Tom is a cat
+Bit knows []
+"Bit"
+["Bit", "Rex", "Tom"]
+#<Dog @name="Max" @tricks=["sit", "roll"]>
+6
+2
+nil
+(4, 6)
+true
+false
+6
+(-4, -6)
+2
+[2]
+["a"]
+Point(x=1, y=0)
+true
+1
+15
+42
+Account
+WOOF!

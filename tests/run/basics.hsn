@@ -1,0 +1,67 @@
+x = 5
+y = 2.5
+puts x + y, x / 2, -7 / 2, -7 % 3, 2 ** 10
+puts 10.0 / 4, 1e20, 1.0, 100.0.round, 3.14159.round(2)
+puts true && !false
+name = "World"
+puts "Hello, #{name.upcase}! #{1 + 2}"
+print "no newline", "\n"
+p "quoted\n", 1, 2.0, :sym, nil, true
+puts x > 3 ? "big" : "small"
+unless x == 5
+  puts "never"
+else
+  puts "five"
+end
+puts "one-liner" if x.odd?
+i = 10
+until i <= 7
+  i -= 1
+  next if i == 8
+  puts i
+end
+total = 0
+loop do
+  total += 1
+  break if total > 4
+end
+puts total
+grade = case total
+        when 0..3 then "low"
+        when 4, 5 then "mid"
+        else "high"
+        end
+puts grade
+z = if total > 100
+  "huge"
+end
+p z
+puts z.nil?
+def opt(a, b = 2, c : Int = a + b)
+  a * 100 + b * 10 + c
+end
+puts opt(1), opt(1, 5), opt(1, 2, 3), opt(1, c: 9)
+def sum_all(*nums)
+  nums.sum
+end
+puts sum_all(1, 2, 3)
+a, b = 1, 2
+a, b = b, a
+puts a, b
+puts 1_000_000.to_s
+puts "a" * 3 + "-" + "b"
+puts "abc"[0], "abc"[-1], "hello"[1..3], "hello"[1, 2]
+puts "%05.2f|%-5d|%s" % 3.14159 rescue puts "too few"
+puts "%05.2f" % 3.14159
+puts 255.to_s(16), "42".to_i + 1, "x".to_i?.nil?
+puts 5.clamp(1, 3), 5.between?(1, 10)
+v = nil
+v ||= 7
+puts v
+puts [1, 2, 3].sum
+puts 7.gcd(21), 1234.digits.inspect
+puts "héllo".size, "héllo".reverse
+puts <<~TEXT
+  heredoc #{x}
+    indented
+TEXT

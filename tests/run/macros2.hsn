@@ -1,0 +1,38 @@
+macro describe_type(t)
+  {{t}}.name + " vars: " + {{t}}.fields.join(",")
+end
+class Base
+  def self.fields = {{@type.instance_vars.map(&.name.stringify)}}
+  macro inherited
+    def kind = {{@type.name.stringify}}
+  end
+end
+class Kid < Base
+  @a = 1
+  @b = "x"
+end
+puts Kid.new.kind, describe_type(Kid)
+macro memo(d, body)
+  @{{d.name}} : {{d.type}}?
+  def {{d.name}} : {{d.type}}
+    @{{d.name}} ||= {{body}}
+  end
+end
+class M
+  memo slow : Int, 40 + 2
+end
+p M.new.slow
+macro my_unless(cond, &block)
+  if !({{cond}})
+    {{block.body}}
+  end
+end
+my_unless(false) { puts "ran" }
+class Kid
+  def all
+    {% begin %}
+    [{% for v in @type.instance_vars %} @{{v.name}}.to_s, {% end %}]
+    {% end %}
+  end
+end
+p Kid.new.all

@@ -1,0 +1,19 @@
+module Greeter
+  def self.hi(n = "you") = "hi #{n}"
+  class Inner
+    LIMIT = 3
+    def lim = LIMIT
+  end
+end
+puts Greeter.hi, Greeter.hi("x"), Greeter::Inner.new.lim, Greeter::Inner::LIMIT
+class Config
+  DEFAULTS = {"port" => 80}
+  @@instance : Config? = nil
+  def self.instance
+    @@instance ||= Config.new
+  end
+  property port = 1
+  def [](k) = DEFAULTS[k]? || 0
+end
+Config.instance.port = 9
+puts Config.instance.port, Config.instance["port"]

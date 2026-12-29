@@ -1,0 +1,13 @@
+class T
+  def initialize(v)
+    @v = v
+    @kids = []
+  end
+  def add(k)
+    @kids << k
+    self
+  end
+  def depth = 1 + (@kids.map { |k| k.depth }.max? || 0)
+end
+t = T.new(1.0).add(T.new(2.0))
+p t.depth

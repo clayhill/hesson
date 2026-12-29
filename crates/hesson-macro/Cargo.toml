@@ -1,0 +1,9 @@
+[package]
+name = "hesson-macro"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Compile-time macro interpreter for Hesson"
+
+[dependencies]
+hesson-syntax.workspace = true

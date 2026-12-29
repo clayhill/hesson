@@ -1,0 +1,13 @@
+{"name":"Ann","age":30,"tags":["a"]}
+SELECT * FROM books WHERE author_id = 3
+"Dr"
+authors
+got name0
+got other2
+0
+10
+20
+0
+1
+compiled
+assertion failed: 1 == 2

@@ -1,0 +1,6 @@
+error: undefined method `upcase` for Nil
+ --> tests/errors/nil_call.hsn:3:12
+  |
+3 | puts first.upcase
+  |            ^^^^^^ the receiver is String?, so it can be nil here
+  help: check it with `if` first, or use `&.upcase`

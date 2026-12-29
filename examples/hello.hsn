@@ -1,0 +1,18 @@
+def greet(name)
+  "Hello, #{name}"
+end
+
+def fib(n)
+  if n < 2
+    n
+  else
+    fib(n - 1) + fib(n - 2)
+  end
+end
+
+puts greet("Hesson")
+i = 0
+while i < 3
+  puts "fib(#{i + 10}) = #{fib(i + 10)}"
+  i += 1
+end

@@ -1,0 +1,5 @@
+def third(list)
+  list[2]
+end
+puts "before"
+third([1])

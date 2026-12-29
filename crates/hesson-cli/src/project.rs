@@ -1,0 +1,85 @@
+//! Projects, `Hesson.toml` and build directories.
+use crate::fail;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+
+pub struct Project {
+    pub name: String,
+    /// Generated Cargo project
+    pub dir: PathBuf,
+    pub target: PathBuf,
+    /// The runtime crate
+    pub std: PathBuf,
+    /// `[dependencies]` from Hesson.toml
+    pub deps: toml::Table,
+}
+
+pub fn find_root(from: &Path) -> Option<PathBuf> {
+    from.ancestors().find(|d| d.join("Hesson.toml").is_file()).map(PathBuf::from)
+}
+
+fn sanitize(n: &str) -> String {
+    let s: String = n.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+    if s.starts_with(|c: char| c.is_ascii_alphabetic()) { s } else { format!("hsn_{s}") }
+}
+
+impl Project {
+    pub fn of(entry: &Path) -> Project {
+        let entry = entry.canonicalize().unwrap();
+        let stem = sanitize(&entry.file_stem().unwrap().to_string_lossy());
+        if let Some(root) = find_root(entry.parent().unwrap()) {
+            let file = root.join("Hesson.toml");
+            let text = std::fs::read_to_string(&file).unwrap_or_else(|e| fail(format!("cannot read {}: {e}", file.display())));
+            let t: toml::Table = text.parse().unwrap_or_else(|e| fail(format!("{}: {e}", file.display())));
+            let name = t.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str());
+            let name = match name {
+                Some(n) if entry == root.join("src/main.hsn") => sanitize(n),
+                _ => stem,
+            };
+            let mut deps = match t.get("dependencies") {
+                None => toml::Table::new(),
+                Some(toml::Value::Table(d)) => d.clone(),
+                Some(_) => fail(format!("{}: `dependencies` must be a table", file.display())),
+            };
+            // Paths are relative to the project, not to the generated crate
+            for (_, d) in deps.iter_mut() {
+                if let Some(toml::Value::String(p)) = d.get_mut("path") {
+                    *p = root.join(&*p).display().to_string();
+                }
+            }
+            let out = root.join(".hesson");
+            return Project { dir: out.join(&name), target: out.join("target"), std: out.join("hesson-std"), name, deps };
+        }
+        // Loose files build in a cache directory that shares the compiled runtime
+        let cache = std::env::var_os("HESSON_CACHE").and_then(|p| std::path::absolute(p).ok()).unwrap_or_else(|| {
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+            std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or(home.join(".cache")).join("hesson")
+        });
+        let mut h = DefaultHasher::new();
+        entry.hash(&mut h);
+        let name = format!("{stem}_{:08x}", h.finish() as u32);
+        Project { dir: cache.join("scripts").join(&name), target: cache.join("target"), std: cache.join("hesson-std"), name, deps: toml::Table::new() }
+    }
+}
+
+pub fn create(name: &str) {
+    let dir = Path::new(name);
+    if dir.exists() {
+        fail(format!("`{name}` already exists"));
+    }
+    let pkg = sanitize(&dir.file_name().map_or("app".into(), |n| n.to_string_lossy()));
+    let files = [
+        ("Hesson.toml", format!("[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\n\n# Crates from crates.io, for use in `extern def`\n[dependencies]\n")),
+        (".gitignore", ".hesson/\n".into()),
+        ("src/greeter.hsn", "class Greeter\n  attr_reader :name\n\n  def initialize(@name : String)\n  end\n\n  def greeting\n    \"Hello, #{name}!\"\n  end\nend\n".into()),
+        ("src/main.hsn", "require \"./greeter\"\n\nputs Greeter.new(\"Hesson\").greeting\n".into()),
+        ("spec/greeter_spec.hsn", "require \"../src/greeter\"\n\ndescribe \"Greeter\" do\n  it \"greets by name\" do\n    expect(Greeter.new(\"Ada\").greeting).to eq(\"Hello, Ada!\")\n  end\nend\n".into()),
+    ];
+    for (f, text) in files {
+        let p = dir.join(f);
+        if let Err(e) = std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&p, text)) {
+            fail(format!("cannot write {}: {e}", p.display()));
+        }
+    }
+    println!("Created {name}\n\n  cd {name}\n  hsn run\n  hsn test");
+}

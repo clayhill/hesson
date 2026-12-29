@@ -1,0 +1,6 @@
+xs = []
+xs.each { |x| x.foo }
+def f(x) = x.bar
+ys = []
+f(ys.first?) if false
+puts "ok"

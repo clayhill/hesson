@@ -1,0 +1,88 @@
+# A recursive-descent calculator with proper errors
+class SyntaxError < StandardError
+end
+
+class Parser
+  def initialize(source : String)
+    @tokens = tokenize(source)
+    @pos = 0
+  end
+
+  def parse
+    value = expression
+    raise SyntaxError.new("unexpected #{peek}") if peek
+    value
+  end
+
+  private
+
+  def tokenize(source)
+    tokens = []
+    number = ""
+    source.each_char do |c|
+      if c.to_i? || c == "."
+        number += c
+        next
+      end
+      unless number.empty?
+        tokens << number
+        number = ""
+      end
+      tokens << c unless c == " "
+    end
+    tokens << number unless number.empty?
+    tokens
+  end
+
+  def peek = @tokens[@pos]?
+
+  def advance
+    token = peek
+    @pos += 1
+    token
+  end
+
+  def expression : Float
+    left = term
+    while peek == "+" || peek == "-"
+      op = advance
+      right = term
+      left = op == "+" ? left + right : left - right
+    end
+    left
+  end
+
+  def term
+    left = factor
+    while ["*", "/"].include?(peek || "")
+      if advance == "*"
+        left *= factor
+      else
+        left /= factor
+      end
+    end
+    left
+  end
+
+  def factor
+    token = advance
+    case token
+    when nil then raise SyntaxError.new("unexpected end")
+    when "-" then -factor
+    when "("
+      value = expression
+      raise SyntaxError.new("missing )") unless advance == ")"
+      value
+    else
+      token.to_f? || raise SyntaxError.new("unexpected #{token}")
+    end
+  end
+end
+
+["1 + 2 * 3", "(1 + 2) * 3", "-4 / (2 - 1.5)", "2 * (3", "2 $ 3"].each do |source|
+  begin
+    puts "#{source} = #{Parser.new(source).parse}"
+  rescue e : SyntaxError
+    puts "#{source}: #{e.message}"
+  end
+end

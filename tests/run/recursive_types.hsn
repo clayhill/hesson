@@ -1,0 +1,17 @@
+class A
+  def initialize = @x = nil
+  attr_reader :x
+end
+puts A.new.x.inspect
+class Tree
+  def initialize(v)
+    @v = v
+    @kids = []
+  end
+  def add(k)
+    @kids << k
+    self
+  end
+  def sum = @v + @kids.sum { |k| k.sum }
+end
+puts Tree.new(1).add(Tree.new(2).add(Tree.new(3))).sum

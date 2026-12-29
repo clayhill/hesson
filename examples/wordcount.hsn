@@ -1,0 +1,11 @@
+# Usage: hsn run examples/wordcount.hsn [file]
+text = if path = ARGV[0]?
+  File.read(path)
+else
+  "the quick brown fox jumps over the lazy dog the end"
+end
+
+counts = text.downcase.split.tally
+counts.sort_by { |word, n| {-n, word} }.first(5).each do |word, n|
+  puts "#{word.ljust(8)} #{"*" * n} #{n}"
+end

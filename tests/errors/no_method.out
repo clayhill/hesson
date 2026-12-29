@@ -1,0 +1,6 @@
+error: undefined method `brak` for Dog
+ --> tests/errors/no_method.hsn:4:9
+  |
+4 | Dog.new.brak
+  |         ^^^^ 
+  help: did you mean `bark`?

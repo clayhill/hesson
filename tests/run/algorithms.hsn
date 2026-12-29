@@ -1,0 +1,35 @@
+def hanoi(n, from, to, via, &block : String, String -> Nil)
+  return if n == 0
+  hanoi(n - 1, from, via, to, &block)
+  block.call(from, to)
+  hanoi(n - 1, via, to, from, &block)
+end
+moves = 0
+hanoi(3, "A", "C", "B") { |a, b| moves += 1; print "#{a}->#{b} " }
+puts moves
+def qsort(a)
+  return a if a.size <= 1
+  pivot, *rest = a
+  left, right = rest.partition { |x| x < pivot }
+  qsort(left) + [pivot] + qsort(right)
+end
+p qsort([3, 6, 1, 8, 2, 9, 2]), qsort(%w[d a c])
+primes = (2..50).select { |n| (2..Math.sqrt(n).to_i).none? { |d| n % d == 0 } }
+p primes
+def collatz(n)
+  steps = 0
+  until n == 1
+    n = n.even? ? n / 2 : 3 * n + 1
+    steps += 1
+  end
+  steps
+end
+p (1..10).max_by { |n| collatz(n) }
+def ack(m, n)
+  if m == 0 then n + 1
+  elsif n == 0 then ack(m - 1, 1)
+  else ack(m - 1, ack(m, n - 1))
+  end
+end
+p ack(2, 3)
+puts (1..15).map { |i| i % 15 == 0 ? "FizzBuzz" : i % 3 == 0 ? "Fizz" : i % 5 == 0 ? "Buzz" : i.to_s }.join(" ")

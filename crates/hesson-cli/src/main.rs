@@ -1,0 +1,283 @@
+//! `hsn`, the Hesson command-line tool.
+mod project;
+mod rustc;
+
+use hesson_syntax::ast::{Expr, ExprKind};
+use hesson_syntax::{fmt, parser, Diag, SourceMap, Span};
+use hesson_typeck::{check, hir::Program, Input};
+use project::Project;
+use std::collections::HashSet;
+use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
+use std::process::{exit, Command};
+
+const PRELUDE: &str = include_str!("../../hesson-std/src/prelude.hsn");
+const SPEC: &str = include_str!("../../hesson-std/src/spec.hsn");
+
+const USAGE: &str = "\
+Hesson, a Ruby-like language that compiles to Rust
+
+Usage: hsn <command> [options]
+
+  new <name>            create a project
+  run [file] [args]     compile and run a file, or the current project
+  build [file]          compile; -o <path> copies the program there
+  check [file]          only report type errors
+  test [files]          run *_spec.hsn files
+  fmt [files]           fix indentation; --check only reports
+  emit [file]           print the generated Rust
+
+Options for run, build and test:
+  --release             optimise the program";
+
+pub fn fail(msg: impl std::fmt::Display) -> ! {
+    let (r, o) = if color() { ("\x1b[1;31m", "\x1b[0m") } else { ("", "") };
+    eprintln!("{r}error{o}: {msg}");
+    exit(1)
+}
+
+pub fn color() -> bool {
+    std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+}
+
+fn main() {
+    // Inference recurses along the call graph of the program
+    let t = std::thread::Builder::new().stack_size(1 << 30).spawn(real_main).unwrap();
+    if t.join().is_err() {
+        eprintln!("\nThis is a bug in the Hesson compiler, not in your program.");
+        exit(101);
+    }
+}
+
+fn real_main() {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() {
+        println!("{USAGE}");
+        return;
+    }
+    let cmd = args.remove(0);
+    // Options after the file name belong to the program that is run
+    let mut take = |flag: &str| {
+        let end = if cmd == "run" { args.iter().position(|a| !a.starts_with('-')).unwrap_or(args.len()) } else { args.len() };
+        args[..end].iter().position(|a| a == flag).map(|i| args.remove(i)).is_some()
+    };
+    let release = take("--release");
+    let only_check = take("--check");
+    if cmd != "run" || args.first().is_some_and(|a| a.starts_with('-')) {
+        if let Some(a) = args.iter().find(|a| a.starts_with('-') && *a != "-o" && !(cmd.starts_with('-'))) {
+            fail(format!("unknown option `{a}`"));
+        }
+    }
+    match cmd.as_str() {
+        "new" => match args.first() {
+            Some(n) => project::create(n),
+            None => fail("usage: hsn new <name>"),
+        },
+        "run" => {
+            let is_file = args.first().is_some_and(|a| a.ends_with(".hsn"));
+            if !is_file && args.first().is_some_and(|a| Path::new(a).exists()) {
+                fail(format!("`{}` is not a .hsn file", args[0]));
+            }
+            let file = is_file.then(|| args.remove(0));
+            let entry = entry(file);
+            let bin = compile(&entry, release);
+            launch(&bin, &args)
+        }
+        "build" => {
+            let mut out = None;
+            if let Some(i) = args.iter().position(|a| a == "-o") {
+                if i + 1 >= args.len() {
+                    fail("`-o` needs a path");
+                }
+                out = Some(args.remove(i + 1));
+                args.remove(i);
+            }
+            let entry = entry(args.pop());
+            let bin = compile(&entry, release);
+            match out {
+                Some(o) => {
+                    if let Err(e) = std::fs::copy(&bin, &o) {
+                        fail(format!("cannot write {o}: {e}"));
+                    }
+                    println!("Built {o}");
+                }
+                None => println!("Built {}", bin.display()),
+            }
+        }
+        "check" => {
+            analyse(&entry(args.pop()), &[]);
+            println!("No errors");
+        }
+        "emit" => {
+            let rust = hesson_codegen::generate(&analyse(&entry(args.pop()), &[])).rust;
+            let body = rust.split("static FILES").next().unwrap();
+            print!("{}", rustc::pretty(body));
+        }
+        "test" => test(args, release),
+        "fmt" => format_files(args, only_check),
+        "help" | "--help" | "-h" => println!("{USAGE}"),
+        "version" | "--version" | "-V" => println!("hsn {}", env!("CARGO_PKG_VERSION")),
+        // `hsn file.hsn` is short for `hsn run file.hsn`
+        f if f.ends_with(".hsn") => {
+            let bin = compile(&entry(Some(cmd)), release);
+            launch(&bin, &args)
+        }
+        c => fail(format!("unknown command `{c}`; run `hsn help`")),
+    }
+}
+
+/// The file to compile: as given, or `src/main.hsn` of the project.
+fn entry(file: Option<String>) -> PathBuf {
+    if let Some(f) = file {
+        if !Path::new(&f).is_file() {
+            fail(format!("no such file: {f}"));
+        }
+        return f.into();
+    }
+    match project::find_root(&std::env::current_dir().unwrap()) {
+        Some(r) => {
+            let p = r.join("src/main.hsn");
+            if !p.is_file() {
+                fail(format!("{} does not exist", p.display()));
+            }
+            // Short paths make better messages
+            p.strip_prefix(std::env::current_dir().unwrap()).map(PathBuf::from).unwrap_or(p)
+        }
+        None => fail("no file given and no Hesson.toml found"),
+    }
+}
+
+fn launch(bin: &Path, args: &[String]) {
+    match Command::new(bin).args(args).status() {
+        Ok(s) => exit(s.code().unwrap_or(1)),
+        Err(e) => fail(format!("cannot start {}: {e}", bin.display())),
+    }
+}
+
+fn stop(d: &Diag, sm: &SourceMap) -> ! {
+    eprint!("{}", d.render(sm, color()));
+    exit(1)
+}
+
+/// Read a file and everything it requires; dependencies come first.
+fn load(sm: &mut SourceMap, path: &Path, seen: &mut HashSet<PathBuf>, out: &mut Vec<Vec<Expr>>, from: Option<Span>) {
+    let bad = |sm: &SourceMap, why: String| match from {
+        Some(s) => stop(&Diag::new(s, why), sm),
+        None => fail(why),
+    };
+    let Ok(real) = path.canonicalize() else {
+        bad(sm, format!("cannot find {}", path.display()))
+    };
+    if !seen.insert(real) {
+        return;
+    }
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => bad(sm, format!("cannot read {}: {e}", path.display())),
+    };
+    let f = sm.add(&path.display().to_string(), &text, false, None);
+    let ast = match parser::parse_file(sm, f) {
+        Ok(a) => a,
+        Err(d) => stop(&d, sm),
+    };
+    for e in &ast {
+        if let ExprKind::Require(r) = &e.kind {
+            let mut p = path.parent().unwrap_or(Path::new("")).join(r.trim_start_matches("./"));
+            if p.extension().is_none_or(|e| e != "hsn") {
+                p.as_mut_os_string().push(".hsn");
+            }
+            load(sm, &p, seen, out, Some(e.span));
+        }
+    }
+    out.push(ast);
+}
+
+fn internal(sm: &mut SourceMap, name: &str, text: &str) -> Vec<Expr> {
+    let f = sm.add(name, text, true, None);
+    parser::parse_file(sm, f).unwrap_or_else(|d| stop(&d, sm))
+}
+
+fn analyse(entry: &Path, specs: &[PathBuf]) -> Program {
+    let mut sm = SourceMap::default();
+    let mut prelude = vec![internal(&mut sm, "<prelude>", PRELUDE)];
+    let mut user = vec![];
+    let mut seen = HashSet::new();
+    if specs.is_empty() {
+        load(&mut sm, entry, &mut seen, &mut user, None);
+    } else {
+        prelude.push(internal(&mut sm, "<spec>", SPEC));
+        for s in specs {
+            load(&mut sm, s, &mut seen, &mut user, None);
+        }
+        user.push(internal(&mut sm, "<spec end>", "Spec.finish"));
+    }
+    match check(Input { sm, prelude, user }) {
+        Ok(p) => p,
+        Err((d, sm)) => stop(&d, &sm),
+    }
+}
+
+fn compile(entry: &Path, release: bool) -> PathBuf {
+    let p = analyse(entry, &[]);
+    rustc::build(&Project::of(entry), &p, release)
+}
+
+fn walk(dir: &Path, want: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut items: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+    items.sort();
+    for p in items {
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        if name.starts_with('.') || name == "target" {
+            continue;
+        }
+        if p.is_dir() {
+            walk(&p, want, out);
+        } else if want(&name) {
+            out.push(p.strip_prefix(".").map(PathBuf::from).unwrap_or(p));
+        }
+    }
+}
+
+fn test(args: Vec<String>, release: bool) {
+    let mut files: Vec<PathBuf> = args.into_iter().map(|a| entry(Some(a))).collect();
+    if files.is_empty() {
+        walk(Path::new("."), &|n| n.ends_with("_spec.hsn"), &mut files);
+    }
+    if files.is_empty() {
+        fail("no *_spec.hsn files found");
+    }
+    let p = analyse(&files[0], &files);
+    let mut project = Project::of(&files[0]);
+    project.name.push_str("_spec");
+    let bin = rustc::build(&project, &p, release);
+    launch(&bin, &[])
+}
+
+fn format_files(args: Vec<String>, only_check: bool) {
+    let mut files: Vec<PathBuf> = args.into_iter().map(PathBuf::from).collect();
+    if files.is_empty() {
+        walk(Path::new("."), &|n| n.ends_with(".hsn"), &mut files);
+    }
+    let mut changed = 0;
+    for f in &files {
+        let text = std::fs::read_to_string(f).unwrap_or_else(|e| fail(format!("cannot read {}: {e}", f.display())));
+        let new = fmt::format(&text).unwrap_or_else(|d| {
+            let mut sm = SourceMap::default();
+            sm.add(&f.display().to_string(), &text, false, None);
+            stop(&d, &sm)
+        });
+        if new != text {
+            changed += 1;
+            println!("{}{}", if only_check { "needs formatting: " } else { "formatted " }, f.display());
+            if !only_check {
+                if let Err(e) = std::fs::write(f, new) {
+                    fail(format!("cannot write {}: {e}", f.display()));
+                }
+            }
+        }
+    }
+    if only_check && changed > 0 {
+        exit(1);
+    }
+}

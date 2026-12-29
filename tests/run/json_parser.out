@@ -1,0 +1,8 @@
+{"a":[1,2.5,-300,true,null],"b":{"c":"x\ny"},"d":[]}
+2.5
+"x\ny"
+ParseError: unexpected end at 3
+ParseError: expected l at 3
+ParseError: trailing x at 4
+ParseError: bad number "" at 0
+2.0

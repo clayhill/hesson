@@ -1,0 +1,77 @@
+class Stack
+  class Empty < StandardError
+    def message = "stack is empty"
+  end
+  def initialize = @items = [] of Int
+  def push(x)
+    @items.push(x)
+    self
+  end
+  def pop
+    raise Empty.new if @items.empty?
+    @items.pop
+  end
+  def size = @items.size
+  def empty? = size == 0
+  def each
+    @items.reverse_each { |x| yield x }
+  end
+  include Enumerable
+end
+s = Stack.new.push(1).push(2)
+p s.pop, s.pop, s.empty?
+begin
+  s.pop
+rescue e : Stack::Empty
+  puts e.message
+end
+p Stack.new.push(3).push(4).map { |x| x * 2 }
+class Temp
+  include Comparable
+  attr_accessor :deg
+  def initialize(@deg)
+  end
+  def <=>(o) = @deg <=> o.deg
+  def succ = Temp.new(@deg + 1)
+  def to_s = "#{deg}°"
+end
+a, b = Temp.new(50), Temp.new(70)
+puts a < b, [b, a].min, a.clamp(b, b)
+class Cache(K, V)
+  def initialize(@max : Int)
+    @h = {} of K => V
+  end
+  def fetch(k : K, &)
+    if v = @h[k]?
+      return v
+    end
+    v = yield k
+    @h[k] = v
+    @h.delete(@h.keys.first) if @h.size > @max
+    v
+  end
+end
+c = Cache(String, Int).new(2)
+calls = 0
+%w[a b a c a].each { |k| c.fetch(k) { |x| calls += 1; x.size } }
+p calls
+module Loud
+  def shout = say.upcase + "!"
+end
+module Polite
+  def ask = "please, " + say
+end
+class P1
+  include Loud, Polite
+  def say = "hey"
+end
+puts P1.new.shout, P1.new.ask
+class Object
+  def try_it = "obj"
+end
+puts 5.try_it
+class String
+  def shout = upcase + "!"
+end
+puts "a".shout
+puts [P1.new].map(&.ask).first

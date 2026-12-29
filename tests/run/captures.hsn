@@ -1,0 +1,64 @@
+total = 0
+list = [1, 2, 3]
+r = list.map { |x| total += x; list.map { |y| total += y; y + total }.sum + total }
+p r, total
+name = "a"
+list.each { |x| name = name + x.to_s; list.each_slice(2) { |s| name += s.join } }
+p name
+found = nil
+list.each { |x| found = x if x > 1 }
+p found
+log = [] of String
+add = ->(s : String) { log << s; log.size }
+list.each { |x| add.call("n#{x}"); total += log.size }
+p log, total
+count = 0
+bump = -> { count += 1 }
+list.each { |x| bump.call; count += x }
+p count
+def visit(n, &block)
+  block.call(n)
+  visit(n - 1, &block) if n > 0
+end
+acc = [] of Int
+visit(3) { |x| acc << x; total = x }
+p acc, total
+h = {} of String => Array(Int)
+%w[a b a].each_with_index { |k, i| (h[k] ||= [] of Int) << i }
+p h
+s = "x"
+t = s
+s += "y"
+p s, t
+u = [s, t]
+u[0] = u[1] + u[0]
+p u
+v = {1, "z"}
+a, b = v
+p b, v[1], a
+def change(x)
+  x += 1
+  x
+end
+q = 1
+p change(q), q
+def ident(x) = x
+w = ident(ident(list))
+w << 4
+p list.size
+o = list.first(2).map { |x| {x, name.size} }.to_h
+p o
+z = [name, name].map { |n| n + name }.last
+p z.size
+i = 0
+j = while i < 10
+  i += 1
+  break i * 2 if i == 5
+end
+p j
+f = nil
+[1, 2].each do |k|
+  g = k * 2
+  f = ->() { g + k }
+end
+p f.not_nil!.call if f

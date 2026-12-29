@@ -1,0 +1,48 @@
+abstract class Animal
+  getter name : String
+  def initialize(@name : String)
+  end
+  abstract def sound : String
+  def to_s = "#{name} says #{sound}"
+  def ==(other : Animal) = name == other.name
+end
+class Dog < Animal
+  def sound = "Woof"
+end
+class Cat < Animal
+  def initialize(name : String, @lives = 9)
+    super(name)
+  end
+  def sound = "Meow" * @lives.clamp(1, 2)
+end
+def make(kind) : Animal
+  case kind
+  when "dog" then Dog.new("Rex")
+  when "cat" then Cat.new("Tom")
+  else raise ArgumentError.new("unknown #{kind}")
+  end
+end
+%w[dog cat cow].each do |k|
+  puts make(k)
+rescue e : ArgumentError
+  puts "error: #{e.message}"
+end
+a = make("dog")
+if a.is_a?(Dog)
+  puts "dog #{a.sound}"
+end
+pets = {} of String => Animal
+pets["a"] = Dog.new("A")
+pets["b"] = Cat.new("B", 1)
+pets.each { |k, v| puts "#{k}: #{v}" }
+puts pets["a"] == Dog.new("A")
+puts pets.values.map(&.name).join(",")
+puts pets.values.select { |x| x.is_a?(Cat) }.size
+c = pets["b"]
+puts c.as(Cat).name
+begin
+  c.as(Dog)
+rescue e : TypeError
+  puts e.message
+end
+puts c.respond_to?(:sound), [Dog.new("Z"), Cat.new("Y")].sort_by(&:name).map(&:name).inspect

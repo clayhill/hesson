@@ -1,0 +1,57 @@
+class Matrix2
+  attr_reader :rows
+  def initialize(rows)
+    @rows = rows
+  end
+  def self.identity(n)
+    Matrix2.new(Array.new(n) { |i| Array.new(n) { |j| i == j ? 1 : 0 } })
+  end
+  def *(other)
+    n = @rows.size
+    out = Array.new(n) { Array.new(n, 0) }
+    n.times do |i|
+      n.times do |j|
+        n.times { |k| out[i][j] += @rows[i][k] * other.rows[k][j] }
+      end
+    end
+    Matrix2.new(out)
+  end
+  def **(e)
+    r = Matrix2.identity(@rows.size)
+    b = self
+    while e > 0
+      r = r * b if e.odd?
+      b = b * b
+      e /= 2
+    end
+    r
+  end
+end
+puts (Matrix2.new([[1, 1], [1, 0]]) ** 50).rows.inspect
+def primes(n)
+  sieve = Array.new(n + 1, true)
+  sieve[0] = false
+  sieve[1] = false
+  i = 2
+  while i * i <= n
+    if sieve[i]
+      j = i * i
+      while j <= n
+        sieve[j] = false
+        j += i
+      end
+    end
+    i += 1
+  end
+  (0..n).select { |x| sieve[x] }
+end
+puts primes(60).inspect
+puts primes(1000).sum
+text = "It was the best of times, it was the worst of times"
+freq = Hash.new(0)
+text.downcase.split.each { |w| freq[w.delete(",")] += 1 }
+freq.sort_by { |w, c| (100 - c).to_s + w }.each { |w, c| puts "#{w}: #{c}" }
+puts text.split.map(&:capitalize).join(" ")
+puts text.split.group_by { |w| w.size }.map { |k, v| "#{k}=#{v.size}" }.sort.join(",")
+puts text.chars.select { |c| "aeiou".include?(c) }.size
+puts text.index("best"), text[7..9], text[-5..-1], text.sub("best", "BEST")[0, 20]

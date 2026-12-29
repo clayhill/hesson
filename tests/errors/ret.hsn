@@ -1,0 +1,4 @@
+def f : Int
+  "x"
+end
+f

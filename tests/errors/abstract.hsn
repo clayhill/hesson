@@ -1,0 +1,6 @@
+abstract class Shape
+  abstract def area : Float
+end
+class Sq < Shape
+end
+puts Sq.new.area

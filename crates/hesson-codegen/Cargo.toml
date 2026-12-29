@@ -1,0 +1,10 @@
+[package]
+name = "hesson-codegen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rust code generator for Hesson"
+
+[dependencies]
+hesson-syntax.workspace = true
+hesson-typeck.workspace = true

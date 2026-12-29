@@ -1,0 +1,23 @@
+puts 7 / 2, -7 / 2, 7 % -3, -7 % 3, 7.5.floor, -7.5.ceil, 7.5.round, 6.5.round, 2.4.to_i
+puts 10.0 / 3, 1.0 / 3 * 3, 1e10, 1e16, 1e15, 1.23e-5, 0.1 + 0.2, 100.0, 1e2
+puts 12345.6789.round(2), 0.5.round, 1.5.round, 2.5.round, -2.5.round
+puts 255.to_s(2), 10.gcd(4), 10.lcm(4), 3.zero?, 2 ** 10, 2.0 ** 0.5
+puts 5.between?(1, 5), 5.clamp(7, 9), -5.abs, 10.pred, 10.succ
+puts "abc".center(9, "*"), "abc".ljust(5, ".") + "|", "abc".rjust(5) + "|"
+puts "hello world".capitalize, "HeLLo".swapcase, "hello"[1], "hello"[1, 3], "hello"[1..-2]
+puts "a-b_c d".tr("-_", "  "), "hello".tr("a-y", "b-z"), "aaabbb".squeeze, "hello".count("l")
+puts "  x ".strip.size, "xxhixx".delete("x"), "a,b;c".split(";").inspect, "abc".reverse
+puts "line1\nline2".lines.size, "abc".ord, 97.chr
+puts "tab\there", 'single #{x} \n', "uni: \u00e9", "q: \"x\""
+puts "abc".inspect, "a\nb".inspect, :sym.inspect, nil.inspect
+puts "ab" * 3, "a" + "b", "abc" == "abc", "a" < "b"
+puts [1, 2, 3, 4, 5].each_slice(2).map(&:sum).inspect, [1, 2, 3].each_cons(2).to_a.inspect
+puts [3, 1, 2].sort.inspect, [3, 1, 2].sort { |a, b| b <=> a }.inspect, [1, 2, 3].reverse.inspect
+puts [1, 2, 3, 4].partition(&:even?).size
+puts [1, 2, 3].inject(:+), [1, 2, 3].reduce(10) { |a, b| a + b }, [[1, 2], [3]].flatten.inspect
+puts [1, 2, 3, 4, 5].take(2).inspect, [1, 2, 3].drop(1).inspect, [1, 2, 3].rotate.inspect
+puts [5, 3, 9].each_with_index.map { |x, i| x * i }.inspect
+puts [1, 2, 3].include?(2), [1, 2, 3].index(3), [1, 1, 2].uniq.inspect, [1, 2] + [3] == [1, 2, 3]
+puts [1, 2, 3, 4] - [2, 3] == [1, 4], ([1, 2] & [2, 3]).inspect, ([1, 2] | [2, 3]).inspect
+puts (1..10).step(3).to_a.inspect, (1...5).to_a.inspect, (1..4).include?(4), (1...4).include?(4)
+puts [0.1, 0.2, 0.3].sum

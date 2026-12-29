@@ -1,0 +1,27 @@
+class Base
+  def initialize(@n : Int)
+  end
+  def go = @n
+end
+class Used < Base
+end
+class Never < Base
+  def initialize
+    super(1)
+    @extra = "x"
+  end
+  def go = @extra.size + super
+end
+xs = [Used.new(4)] of Base
+puts xs.map(&.go).sum
+puts ARGV.size
+class Late < Base
+  def initialize
+    super(1)
+    @more = [2]
+  end
+  def go = @more.sum + super
+end
+puts xs.sum { |x| x.go }
+ys = [Late.new] of Base
+puts ys.sum { |x| x.go }

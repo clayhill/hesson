@@ -1,0 +1,43 @@
+def read_config(path)
+  File.read(path)
+rescue e : IOError
+  "default"
+ensure
+  puts "closed"
+end
+puts read_config("/nope")
+def nested
+  begin
+    yield
+  ensure
+    puts "cleanup"
+  end
+end
+nested { puts "work" }
+begin
+  nested { raise "x" }
+rescue e
+  puts e.message
+end
+def early(list)
+  list.each do |x|
+    begin
+      return x if x > 1
+    ensure
+      puts "checked #{x}"
+    end
+  end
+  -1
+end
+puts early([1, 2, 3])
+i = 0
+while i < 3
+  i += 1
+  begin
+    next if i == 1
+    break if i == 3
+    puts i
+  ensure
+    puts "e#{i}"
+  end
+end

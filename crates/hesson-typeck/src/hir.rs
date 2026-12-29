@@ -1,0 +1,271 @@
+//! Types and the typed intermediate representation.
+use hesson_syntax::ast::{Def, Expr, MacroDef, TypeExpr};
+use hesson_syntax::{SourceMap, Span};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+pub type ClassId = usize;
+pub type LocalId = usize;
+pub type InstId = usize;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Ty {
+    /// Not known yet
+    Var(u32),
+    /// A class. If it has subclasses this means "this class or any below it".
+    Con(ClassId, Vec<Ty>),
+    /// Exactly this class; only used for `self`.
+    Exact(ClassId, Vec<Ty>),
+    Opt(Box<Ty>),
+    Tuple(Vec<Ty>),
+    Proc(Vec<Ty>, Box<Ty>),
+    Nil,
+    /// The type of `raise` and `return`
+    Never,
+    /// A class used as a value
+    Meta(Box<Ty>),
+}
+
+/// Classes the compiler knows by name, in the order the prelude must see them.
+pub const BUILTINS: &[&str] = &["Object", "Int", "Float", "Bool", "String", "Symbol", "Array", "Hash", "Range", "Exception"];
+pub const OBJECT: ClassId = 0;
+pub const INT: ClassId = 1;
+pub const FLOAT: ClassId = 2;
+pub const BOOL: ClassId = 3;
+pub const STR: ClassId = 4;
+pub const SYM: ClassId = 5;
+pub const ARRAY: ClassId = 6;
+pub const HASH: ClassId = 7;
+pub const RANGE: ClassId = 8;
+pub const EXCEPTION: ClassId = 9;
+
+impl Ty {
+    pub fn int() -> Ty { Ty::Con(INT, vec![]) }
+    pub fn float() -> Ty { Ty::Con(FLOAT, vec![]) }
+    pub fn bool() -> Ty { Ty::Con(BOOL, vec![]) }
+    pub fn str() -> Ty { Ty::Con(STR, vec![]) }
+    pub fn sym() -> Ty { Ty::Con(SYM, vec![]) }
+    pub fn array(t: Ty) -> Ty { Ty::Con(ARRAY, vec![t]) }
+    pub fn opt(t: Ty) -> Ty {
+        match t {
+            Ty::Opt(_) => t,
+            Ty::Nil => Ty::Nil,
+            t => Ty::Opt(Box::new(t)),
+        }
+    }
+    pub fn is(&self, c: ClassId) -> bool {
+        matches!(self, Ty::Con(x, _) if *x == c)
+    }
+}
+
+pub struct Class {
+    pub name: String,
+    pub span: Span,
+    pub params: Vec<String>,
+    pub superclass: Option<TypeExpr>,
+    pub parent: Option<ClassId>,
+    pub includes: Vec<(ClassId, TypeExpr)>,
+    pub module: bool,
+    pub abstract_: bool,
+    pub extern_: Option<String>,
+    pub defs: Vec<Rc<Def>>,
+    pub sdefs: Vec<Rc<Def>>,
+    pub macros: HashMap<String, Rc<MacroDef>>,
+    pub ivar_decls: Vec<(String, TypeExpr)>,
+    /// `@x = value` in the class body, run before `initialize`
+    pub ivar_inits: Vec<(String, Expr)>,
+    /// Direct subclasses, and includers for a module
+    pub children: Vec<ClassId>,
+    /// Instance variables used in this class's own code
+    pub mentions: Vec<String>,
+    pub assigns: HashSet<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct HExpr {
+    pub kind: HKind,
+    pub ty: Ty,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LoopKind {
+    Loop,
+    Times,
+    Upto,
+    Downto,
+    /// from, to, by
+    Step,
+    Range,
+    RangeStep,
+    Array,
+    ArrayIndex,
+    Hash,
+}
+
+#[derive(Clone, Debug)]
+pub struct HBlock {
+    pub params: Vec<LocalId>,
+    pub ptys: Vec<Ty>,
+    pub body: Box<HExpr>,
+    pub ret: Ty,
+    /// When the block breaks out of the call: the local bound to the normal
+    /// result, the value of the call when it finishes, and when it is broken off
+    pub brk: Option<(LocalId, Box<HExpr>, Box<HExpr>)>,
+    pub scope: usize,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum HKind {
+    Nil,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    Sym(String),
+    /// All parts are strings
+    Concat(Vec<HExpr>),
+    Array(Vec<HExpr>),
+    Hash(Vec<(HExpr, HExpr)>),
+    Tuple(Vec<HExpr>),
+    Range(Box<HExpr>, Box<HExpr>, bool),
+    TupleGet(Box<HExpr>, usize),
+    Local(LocalId),
+    SetLocal(LocalId, Box<HExpr>),
+    SelfRef,
+    IVar(String),
+    SetIVar(String, Box<HExpr>),
+    Global(usize),
+    SetGlobal(usize, Box<HExpr>),
+    /// `self` (absent for functions), arguments, block
+    Call(InstId, Option<Box<HExpr>>, Vec<Option<HExpr>>, Option<HBlock>),
+    /// Rust template with named arguments
+    Extern { tpl: String, args: Vec<(String, HExpr)>, block: Option<HBlock>, user: bool },
+    New(Option<InstId>, Vec<Option<HExpr>>, Option<HBlock>),
+    /// Dispatch on the concrete class
+    Match(Box<HExpr>, Vec<(ClassId, LocalId, HExpr)>),
+    If(Box<HExpr>, Box<HExpr>, Box<HExpr>),
+    While { cond: Box<HExpr>, body: Box<HExpr>, do_while: bool, brk: bool },
+    Each { kind: LoopKind, args: Vec<HExpr>, block: HBlock },
+    Block(Vec<HExpr>),
+    And(Box<HExpr>, Box<HExpr>),
+    Or(Box<HExpr>, Box<HExpr>),
+    Not(Box<HExpr>),
+    IsSome(Box<HExpr>),
+    /// Is one of these concrete classes
+    IsA(Box<HExpr>, Vec<ClassId>),
+    /// Two references to the same object
+    Same(Box<HExpr>, Box<HExpr>),
+    Some(Box<HExpr>),
+    Upcast(Box<HExpr>),
+    /// Unwrap and/or downcast; the flag is set when the checker proved it safe
+    Narrow(Box<HExpr>, bool),
+    IntToFloat(Box<HExpr>),
+    Yield(Vec<HExpr>),
+    Lambda { block: HBlock, captures: Vec<LocalId>, uses_self: bool },
+    CallProc(Box<HExpr>, Vec<HExpr>),
+    Return(Box<HExpr>),
+    Break(Box<HExpr>),
+    Next(Box<HExpr>),
+    Raise(Box<HExpr>),
+    Try { body: Box<HExpr>, else_: Option<Box<HExpr>>, exc: LocalId, handler: Option<Box<HExpr>>, ensure: Option<Box<HExpr>> },
+}
+
+#[derive(Clone, Debug)]
+pub struct Local {
+    pub name: String,
+    pub ty: Ty,
+    /// Assigned more than once
+    pub mutated: bool,
+    /// Declared at the top of its scope rather than at its first assignment
+    pub hoisted: bool,
+    /// Starts out as nil
+    pub init_nil: bool,
+    /// Hoisted and first assigned inside a closure: needs a runtime "unset" state
+    pub slot: bool,
+    /// Shared with an escaping proc
+    pub boxed: bool,
+    pub reads: usize,
+    /// Read inside a loop or closure that does not contain its declaration
+    pub read_nested: bool,
+    pub param: bool,
+    pub scope: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct Body {
+    pub locals: Vec<Local>,
+    pub expr: HExpr,
+}
+
+pub struct Inst {
+    pub name: String,
+    pub def: Option<Rc<Def>>,
+    pub self_ty: Option<Ty>,
+    pub on_self: bool,
+    /// Class whose code this is, for constant lookup
+    pub owner: Option<ClassId>,
+    /// None: use the default value
+    pub args: Vec<Option<Ty>>,
+    pub params: Vec<LocalId>,
+    pub block: Option<(Option<Vec<Ty>>, Ty)>,
+    pub ret: Ty,
+    pub body: Option<Body>,
+}
+
+pub struct Global {
+    pub name: String,
+    pub ty: Ty,
+    pub mutable: bool,
+    pub body: Option<Body>,
+}
+
+pub struct Program {
+    pub sm: SourceMap,
+    pub classes: Vec<Class>,
+    pub insts: Vec<Inst>,
+    pub globals: Vec<Global>,
+    /// The program's top-level code
+    pub main: InstId,
+    /// Objects created: class, arguments, instance variables
+    pub objects: Vec<(ClassId, Vec<Ty>, Vec<(String, Ty)>)>,
+    /// Turns a runtime error into an exception object
+    pub wrap_error: Option<InstId>,
+    /// Formats an uncaught exception
+    pub report: Option<InstId>,
+}
+
+impl Program {
+    pub fn is_poly(&self, c: ClassId) -> bool {
+        c != OBJECT && (!self.classes[c].children.is_empty() || self.classes[c].module || self.classes[c].abstract_)
+    }
+    /// Classes a value of static type `c` can really have.
+    pub fn concrete(&self, c: ClassId) -> Vec<ClassId> {
+        concrete(&self.classes, c)
+    }
+}
+
+pub fn concrete(classes: &[Class], c: ClassId) -> Vec<ClassId> {
+    let mut out = vec![];
+    let mut todo = vec![c];
+    while let Some(c) = todo.pop() {
+        if out.contains(&c) {
+            continue;
+        }
+        if !classes[c].module && !classes[c].abstract_ {
+            out.push(c);
+        }
+        todo.extend(&classes[c].children);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+impl Inst {
+    /// The types it was made for: `self` and the arguments.
+    pub fn clone_types(&self) -> (Option<Ty>, Vec<Option<Ty>>) {
+        (self.self_ty.clone(), self.args.clone())
+    }
+}

@@ -1,0 +1,58 @@
+def bubble(a)
+  loop do
+    swapped = false
+    (a.size - 1).times do |i|
+      if a[i] > a[i + 1]
+        a[i], a[i + 1] = a[i + 1], a[i]
+        swapped = true
+      end
+    end
+    break unless swapped
+  end
+  a
+end
+p bubble([3, 2, 1]), bubble(["b", "a"])
+def bfs(graph, start, goal)
+  queue = [[start]]
+  seen = Set.new([start])
+  while path = queue.shift?
+    node = path.last
+    return path if node == goal
+    graph[node].each do |n|
+      next if seen.include?(n)
+      seen << n
+      queue << path + [n]
+    end
+  end
+  nil
+end
+g = {"a" => ["b", "c"], "b" => ["d"], "c" => ["d"], "d" => [] of String}
+p bfs(g, "a", "d"), bfs(g, "d", "a")
+def permute(s) = s.size <= 1 ? [s] : s.chars.each_with_index.flat_map { |c, i| permute(s[0, i] + s[i + 1, s.size]).map { |r| c + r } }
+p permute("abc")
+def binsearch(a, t)
+  lo, hi = 0, a.size - 1
+  while lo <= hi
+    mid = (lo + hi) / 2
+    case a[mid] <=> t
+    when 0 then return mid
+    when -1 then lo = mid + 1
+    else hi = mid - 1
+    end
+  end
+end
+p binsearch([1, 3, 5, 7], 5), binsearch([1, 3], 9)
+dp = Array.new(11, 0)
+dp[0] = 1
+[1, 5, 10].each { |c| (c..10).each { |i| dp[i] += dp[i - c] } }
+p dp[10]
+roman = {1000 => "M", 900 => "CM", 500 => "D", 400 => "CD", 100 => "C", 90 => "XC", 50 => "L", 40 => "XL", 10 => "X", 9 => "IX", 5 => "V", 4 => "IV", 1 => "I"}
+def to_roman(n, t) = t.reduce("") { |s, (v, r)| k = n / v; n %= v; s + r * k }
+puts to_roman(1994, roman)
+tri = [[1]]
+4.times { |i| last = tri.last; tri << [1] + last.each_cons(2).map(&.sum) + [1] }
+tri.each { |r| puts r.join(" ").center(12).rstrip }
+puts "racecar".then { |s| s == s.reverse }
+caesar = "Hello".chars.map { |c| ((c.ord + 1).chr) }.join
+puts caesar
+puts "%.3f" % (2.0 / 3), "%05d" % 42, "%s!" % "hi", "%x" % 255

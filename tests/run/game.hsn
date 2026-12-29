@@ -1,0 +1,41 @@
+class Vector
+  getter x, y
+  def initialize(@x, @y); end
+  def -(o) = Vector.new(@x - o.x, @y - o.y)
+  def length = Math.sqrt(@x ** 2 + @y ** 2)
+end
+puts (Vector.new(3.0, 4.0) - Vector.new(0.0, 0.0)).length
+class Game
+  WINS = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 4, 8]]
+  def initialize
+    @board = Array.new(9, " ")
+    @turn = "X"
+  end
+  def play(i)
+    raise "taken" if @board[i] != " "
+    @board[i] = @turn
+    @turn = @turn == "X" ? "O" : "X"
+  end
+  def winner
+    WINS.each do |w|
+      a = w.map { |i| @board[i] }
+      return a[0] if a.uniq.size == 1 && a[0] != " "
+    end
+    nil
+  end
+  def to_s = @board.each_slice(3).map { |r| r.join("|") }.join("\n")
+end
+g = Game.new
+[0, 3, 1, 4, 2].each { |i| g.play(i) }
+puts g, g.winner || "none"
+begin
+  g.play(0)
+rescue => e
+  puts e.message
+end
+puts [1, 2, 3].to_s + "x"
+puts "#{[1, nil]} #{{a: 1}} #{nil}|"
+def z(a, b = a * 2) = [a, b]
+p z(1), z("q")
+e = [3, 1].sort!.first
+p e

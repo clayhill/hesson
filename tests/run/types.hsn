@@ -1,0 +1,154 @@
+# Polymorphism through a module, abstract classes, narrowing, recursion
+module Shape
+  abstract def area : Float
+  def describe = "#{self.class} with area #{area.round(2)}"
+end
+class Circle
+  include Shape
+  def initialize(@r : Float)
+  end
+  def area = Math::PI * @r ** 2
+end
+class Square
+  include Shape
+  def initialize(@side : Float)
+  end
+  def area = @side * @side
+end
+shapes = [Circle.new(1.5), Square.new(2)]
+shapes.each { |s| puts s.describe }
+puts shapes.sum { |s| s.area }.round(1)
+biggest = shapes.max_by { |s| s.area }
+puts biggest.class
+
+abstract class Expr
+  abstract def eval(env : Hash(String, Int)) : Int
+end
+class Num < Expr
+  def initialize(@n : Int); end
+  def eval(env) = @n
+end
+class Var < Expr
+  def initialize(@name : String); end
+  def eval(env) = env[@name]
+end
+class Bin < Expr
+  def initialize(@op : Symbol, @l : Expr, @r : Expr); end
+  def eval(env)
+    a, b = @l.eval(env), @r.eval(env)
+    case @op
+    when :+ then a + b
+    when :* then a * b
+    else raise "bad op #{@op}"
+    end
+  end
+end
+e = Bin.new(:+, Num.new(1), Bin.new(:*, Var.new("x"), Num.new(3)))
+puts e.eval({"x" => 5})
+
+class Tree
+  attr_reader :left, :right, :key
+  @left : Tree?
+  @right : Tree?
+  def initialize(@key : Int)
+  end
+  def insert(k)
+    if k < @key
+      if l = @left
+        l.insert(k)
+      else
+        @left = Tree.new(k)
+      end
+    else
+      if r = @right
+        r.insert(k)
+      else
+        @right = Tree.new(k)
+      end
+    end
+    self
+  end
+  def each(&block : Int -> Nil)
+    @left&.each(&block)
+    block.call(@key)
+    @right&.each(&block)
+  end
+  include Enumerable
+  def depth : Int
+    1 + [@left&.depth || 0, @right&.depth || 0].max
+  end
+end
+t = Tree.new(5)
+[3, 8, 1, 4, 9].each { |k| t.insert(k) }
+p t.to_a, t.depth
+
+def lookup(h, k)
+  v = h[k]?
+  return "none" unless v
+  v.upcase
+end
+puts lookup({"a" => "x"}, "a"), lookup({"a" => "x"}, "b")
+
+def parity(n)
+  n == 0 ? "even" : odd(n - 1)
+end
+def odd(n)
+  n == 0 ? "odd" : parity(n - 1)
+end
+puts parity(7)
+def maybe(n)
+  return nil if n < 0
+  n * 2
+end
+puts maybe(-1).nil?, maybe(4) || 0
+r = maybe(3)
+puts r + 1 if r
+puts "nil!" if maybe(-3).nil?
+
+class Counter(T)
+  def initialize
+    @counts = {} of T => Int
+  end
+  def add(x : T)
+    @counts[x] = (@counts[x]? || 0) + 1
+  end
+  def top(n) = @counts.sort_by { |k, v| -v }.first(n)
+end
+c = Counter.new
+%w[a b a c a b].each { |w| c.add(w) }
+p c.top(2)
+
+class Observer
+  def initialize
+    @handlers = [] of (String -> Nil)
+  end
+  def on(&block : String -> Nil)
+    @handlers << block
+  end
+  def fire(s) = @handlers.each { |h| h.call(s) }
+end
+o = Observer.new
+seen = [] of String
+o.on { |s| seen << s }
+o.on { |s| seen << s.upcase }
+o.fire("hey")
+p seen
+x = 5
+case x
+when Int then puts "int"
+end
+memo = {} of Int => Int
+fibm = ->(n : Int) { n }
+def fib(n, memo)
+  return n if n < 2
+  memo[n] ||= fib(n - 1, memo) + fib(n - 2, memo)
+end
+puts fib(80, memo)
+class Matrix
+  attr_reader :rows
+  def initialize(@rows : Array(Array(Float))); end
+  def *(o)
+    Matrix.new(@rows.map { |r| o.rows.transpose.map { |c| r.zip(c).sum { |a, b| a * b } } })
+  end
+end
+p (Matrix.new([[1.0, 2.0], [3.0, 4.0]]) * Matrix.new([[1, 0], [0, 1]])).rows

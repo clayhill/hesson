@@ -1,0 +1,6 @@
+error: no version of Int `+` accepts String
+ --> tests/errors/op.hsn:1:10
+  |
+1 | puts 1 + "a"
+  |          ^^^ 
+  help: it accepts +(other : Int) or +(other : Float)

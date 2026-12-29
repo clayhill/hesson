@@ -1,0 +1,2 @@
+Unhandled exception: bang (Boom)
+  at tests/errors/runtime_custom.hsn:3

@@ -1,0 +1,15 @@
+class Inventory
+  def initialize
+    @listeners = []
+  end
+  def add(name, qty)
+    @listeners.each { |l| l.call(name, qty) }
+    self
+  end
+  def on_add(&block)
+    @listeners << block
+  end
+end
+inv = Inventory.new
+inv.on_add { |n, q| puts "+#{q} #{n}" }
+inv.add("nut", 3)

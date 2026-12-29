@@ -1,0 +1,55 @@
+class InsufficientFunds < StandardError
+  getter missing : Int
+
+  def initialize(@missing : Int)
+    super("#{missing} short")
+  end
+end
+
+class Account
+  include Comparable
+  attr_reader :owner, :balance
+
+  def initialize(@owner : String, @balance = 0)
+    @log = []
+  end
+
+  def deposit(amount)
+    raise ArgumentError.new("amount must be positive") unless amount.positive?
+    @balance += amount
+    @log << {:deposit, amount}
+    self
+  end
+
+  def withdraw(amount)
+    raise InsufficientFunds.new(amount - @balance) if amount > @balance
+    @balance -= amount
+    @log << {:withdraw, amount}
+    self
+  end
+
+  def transfer(amount, to:)
+    withdraw(amount)
+    to.deposit(amount)
+  end
+
+  def statement
+    @log.map { |kind, amount| "#{kind.to_s.ljust(10)}#{amount.to_s.rjust(6)}" }.join("\n")
+  end
+
+  def <=>(other) = balance <=> other.balance
+end
+
+ann = Account.new("Ann").deposit(100)
+bob = Account.new("Bob", 20)
+ann.transfer(30, to: bob)
+
+begin
+  bob.withdraw(500)
+rescue e : InsufficientFunds
+  puts "Bob cannot pay: #{e.message}"
+end
+
+puts ann.statement
+puts "Richest: #{[ann, bob].max.owner}"
+puts [ann, bob].map(&:balance).sum

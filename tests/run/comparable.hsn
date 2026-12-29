@@ -1,0 +1,13 @@
+class Money
+  include Comparable
+  getter cents : Int
+  def initialize(@cents : Int); end
+  def +(o : Money) = Money.new(cents + o.cents)
+  def *(n : Int) = Money.new(cents * n)
+  def <=>(o : Money) = cents <=> o.cents
+  def to_s = "$#{cents / 100}.#{(cents % 100).to_s.rjust(2, "0")}"
+end
+items = [Money.new(150), Money.new(275)]
+puts items.reduce(Money.new(0)) { |a, b| a + b }
+puts items.max, items.min * 3, items[0] < items[1], items[0].clamp(Money.new(200), Money.new(300))
+puts items.sort { |a, b| b <=> a }.join(" ")

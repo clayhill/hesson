@@ -1,0 +1,2 @@
+def loopy(x) = loopy([x])
+loopy(1)

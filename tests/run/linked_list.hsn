@@ -1,0 +1,47 @@
+class Node(T)
+  property value : T
+  property nxt : Node(T)?
+  def initialize(@value : T, @nxt = nil)
+  end
+end
+class LinkedList(T)
+  include Enumerable
+  @head : Node(T)?
+  @size = 0
+  def <<(v : T)
+    node = Node.new(v)
+    if @head.nil?
+      @head = node
+    else
+      cur = @head.not_nil!
+      while n = cur.nxt
+        cur = n
+      end
+      cur.nxt = node
+    end
+    @size += 1
+    self
+  end
+  def each(&)
+    cur = @head
+    while cur
+      yield cur.value
+      cur = cur.nxt
+    end
+  end
+  def reverse!
+    prev = nil
+    cur = @head
+    while cur
+      nx = cur.nxt
+      cur.nxt = prev
+      prev = cur
+      cur = nx
+    end
+    @head = prev
+    self
+  end
+end
+l = LinkedList(Int).new
+l << 1 << 2 << 3
+p l.to_a, l.map { |x| x.to_s }, l.reverse!.to_a, l.include?(2), l.first, l.sort, l.reduce(:+)

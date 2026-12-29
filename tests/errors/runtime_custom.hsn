@@ -1,0 +1,4 @@
+class Boom < StandardError
+end
+def go = raise Boom.new("bang")
+go

@@ -1,0 +1,6 @@
+name is missing
+name is too short
+ok
+INSERT INTO users (name, age) VALUES ('Miles O''Brien', NULL)
+SELECT * FROM users WHERE age = 42
+SELECT * FROM users WHERE name = 'Ada'

@@ -1,0 +1,1453 @@
+# The Hesson core library.
+#
+# `extern def` wraps a Rust expression. Everything else is ordinary Hesson, and
+# only the parts a program uses are compiled into it.
+
+# ---- macros ----
+
+macro attr_reader(*names)
+  {% for n in names %}
+    def {{n.id}}
+      @{{n.id}}
+    end
+  {% end %}
+end
+
+macro attr_writer(*names)
+  {% for n in names %}
+    def {{n.id}}=(value)
+      @{{n.id}} = value
+    end
+  {% end %}
+end
+
+macro attr_accessor(*names)
+  {% for n in names %}
+    attr_reader :{{n.id}}
+    attr_writer :{{n.id}}
+  {% end %}
+end
+
+# `getter name : String = "x"` declares the variable and its reader; the type
+# and the value are optional
+macro getter(*decls)
+  {% for d in decls %}
+    {% if d.type %}
+      @{{d.name}} : {{d.type}}{% if d.value %} = {{d.value}}{% end %}
+    {% elsif d.value %}
+      @{{d.name}} = {{d.value}}
+    {% end %}
+    attr_reader :{{d.name}}
+  {% end %}
+end
+
+macro property(*decls)
+  {% for d in decls %}
+    getter {{d.name}}{% if d.type %} : {{d.type}}{% end %}{% if d.value %} = {{d.value}}{% end %}
+    attr_writer :{{d.name}}
+  {% end %}
+end
+
+# `record Point, x : Int, y : Int = 0` is a small class with value equality
+macro record(name, *fields)
+  class {{name}}
+    getter {{fields.map { |f| f.type ? "#{f.name} : #{f.type}".id : f.id }.join(", ")}}
+
+    def initialize({{fields.map { |f| f.value ? "@#{f.name} : #{f.type} = #{f.value}".id : "@#{f.name} : #{f.type}".id }.join(", ")}})
+    end
+
+    def ==(other : {{name}}) : Bool
+      {{fields.empty? ? "true".id : fields.map { |f| "@#{f.name} == other.#{f.name}".id }.join(" && ")}}
+    end
+
+    def to_s : String
+      parts = [] of String
+      {% for f in fields %}
+        parts << "{{f.name}}=" + @{{f.name}}.inspect
+      {% end %}
+      {{name.stringify}} + "(" + parts.join(", ") + ")"
+    end
+
+    def inspect : String
+      to_s
+    end
+  end
+end
+
+macro assert(cond)
+  __assert({{cond}}, {{cond.stringify}})
+end
+
+def __assert(ok, text : String)
+  raise AssertionError.new("assertion failed: #{text}") unless ok
+end
+
+# ---- objects ----
+
+class Object
+  def tap(&)
+    yield self
+    self
+  end
+
+  def then(&)
+    yield self
+  end
+
+  def itself
+    self
+  end
+
+  def to_s : String
+    inspect
+  end
+
+  extern def object_id : Int = "(Rc::as_ptr(&{&self}.0) as *const () as i64)"
+
+  def inspect : String
+    name = {{@type.name.stringify}}
+    return "#<#{name} ...>" unless __inspect_enter(object_id)
+    parts = ["#<" + name] of String
+    {% for v in @type.instance_vars %}
+      parts << "@{{v.name}}=" + @{{v.name}}.inspect
+    {% end %}
+    __inspect_leave
+    parts.join(" ") + ">"
+  end
+end
+
+extern def __inspect_enter(id : Int) : Bool = "rt::inspect_enter({id} as usize)"
+extern def __inspect_leave : Nil = "rt::inspect_leave()"
+
+# Needs `<=>`
+module Comparable
+  def <(other) : Bool = (self <=> other) < 0
+  def >(other) : Bool = (self <=> other) > 0
+  def <=(other) : Bool = (self <=> other) <= 0
+  def >=(other) : Bool = (self <=> other) >= 0
+
+  def between?(low, high) : Bool
+    self >= low && self <= high
+  end
+
+  def clamp(low, high)
+    return low if self < low
+    return high if self > high
+    self
+  end
+end
+
+# ---- numbers ----
+
+class Int
+  include Comparable
+
+  extern def +(other : Int) : Int = "{self} + {other}"
+  extern def +(other : Float) : Float = "({self} as f64) + {other}"
+  extern def -(other : Int) : Int = "{self} - {other}"
+  extern def -(other : Float) : Float = "({self} as f64) - {other}"
+  extern def *(other : Int) : Int = "{self} * {other}"
+  extern def *(other : Float) : Float = "({self} as f64) * {other}"
+  extern def /(other : Int) : Int = "rt::idiv({self}, {other})"
+  extern def /(other : Float) : Float = "({self} as f64) / {other}"
+  extern def %(other : Int) : Int = "rt::imod({self}, {other})"
+  extern def %(other : Float) : Float = "rt::fmod({self} as f64, {other})"
+  extern def **(other : Int) : Int = "rt::ipow({self}, {other})"
+  extern def **(other : Float) : Float = "({self} as f64).powf({other})"
+  extern def -@ : Int = "-{self}"
+  extern def ~ : Int = "!{self}"
+  extern def &(other : Int) : Int = "{self} & {other}"
+  extern def |(other : Int) : Int = "{self} | {other}"
+  extern def ^(other : Int) : Int = "{self} ^ {other}"
+  extern def <<(other : Int) : Int = "rt::shift({self}, {other})"
+  extern def >>(other : Int) : Int = "rt::shift({self}, -{other})"
+  extern def ==(other : Int) : Bool = "{self} == {other}"
+  extern def ==(other : Float) : Bool = "({self} as f64) == {other}"
+  extern def <(other : Int) : Bool = "{self} < {other}"
+  extern def <(other : Float) : Bool = "({self} as f64) < {other}"
+  extern def >(other : Int) : Bool = "{self} > {other}"
+  extern def >(other : Float) : Bool = "({self} as f64) > {other}"
+  extern def <=(other : Int) : Bool = "{self} <= {other}"
+  extern def <=(other : Float) : Bool = "({self} as f64) <= {other}"
+  extern def >=(other : Int) : Bool = "{self} >= {other}"
+  extern def >=(other : Float) : Bool = "({self} as f64) >= {other}"
+  extern def <=>(other : Int) : Int = "rt::cmp({self}, {other})"
+  extern def <=>(other : Float) : Int = "rt::cmp({self} as f64, {other})"
+  extern def to_s : String = "rt::Str::from({self}.to_string())"
+  extern def to_s(base : Int) : String = "rt::to_base({self}, {base})"
+  extern def to_f : Float = "({self} as f64)"
+  extern def chr : String = "rt::chr({self})"
+  extern def bit_length : Int = "(64 - {self}.leading_zeros()) as i64"
+
+  def to_i : Int = self
+  def inspect : String = to_s
+  def abs : Int = self < 0 ? -self : self
+  def succ : Int = self + 1
+  def pred : Int = self - 1
+  def even? : Bool = self % 2 == 0
+  def odd? : Bool = self % 2 != 0
+  def zero? : Bool = self == 0
+  def positive? : Bool = self > 0
+  def negative? : Bool = self < 0
+  def divmod(other : Int) = {self / other, self % other}
+  def fdiv(other : Int) : Float = to_f / other.to_f
+
+  def gcd(other : Int) : Int
+    a, b = abs, other.abs
+    while b != 0
+      a, b = b, a % b
+    end
+    a
+  end
+
+  def lcm(other : Int) : Int
+    self == 0 || other == 0 ? 0 : (self / gcd(other) * other).abs
+  end
+
+  def digits : Array(Int)
+    n = abs
+    out = [n % 10]
+    while (n = n / 10) > 0
+      out << n % 10
+    end
+    out
+  end
+
+  def pow(other : Int) : Int = self ** other
+
+  def step(limit : Int, by : Int) : Array(Int)
+    out = [] of Int
+    step(limit, by) { |i| out << i }
+    out
+  end
+
+  def step(limit : Int, by : Int, &)
+    i = self
+    while by > 0 ? i <= limit : i >= limit
+      yield i
+      i += by
+    end
+  end
+
+  def times : Array(Int) = (0...self).to_a
+  def upto(limit : Int) : Array(Int) = (self..limit).to_a
+  def downto(limit : Int) : Array(Int) = (limit..self).to_a.reverse
+
+  # With a literal block these are compiled to plain loops
+  def times(&)
+    0.upto(self - 1) { |i| yield i }
+  end
+
+  def upto(limit : Int, &)
+    i = self
+    while i <= limit
+      yield i
+      i += 1
+    end
+  end
+
+  def downto(limit : Int, &)
+    i = self
+    while i >= limit
+      yield i
+      i -= 1
+    end
+  end
+end
+
+class Float
+  include Comparable
+
+  extern def +(other : Float) : Float = "{self} + {other}"
+  extern def +(other : Int) : Float = "{self} + ({other} as f64)"
+  extern def -(other : Float) : Float = "{self} - {other}"
+  extern def -(other : Int) : Float = "{self} - ({other} as f64)"
+  extern def *(other : Float) : Float = "{self} * {other}"
+  extern def *(other : Int) : Float = "{self} * ({other} as f64)"
+  extern def /(other : Float) : Float = "{self} / {other}"
+  extern def /(other : Int) : Float = "{self} / ({other} as f64)"
+  extern def %(other : Float) : Float = "rt::fmod({self}, {other})"
+  extern def %(other : Int) : Float = "rt::fmod({self}, {other} as f64)"
+  extern def **(other : Float) : Float = "{self}.powf({other})"
+  extern def **(other : Int) : Float = "{self}.powf({other} as f64)"
+  extern def -@ : Float = "-{self}"
+  extern def ==(other : Float) : Bool = "{self} == {other}"
+  extern def ==(other : Int) : Bool = "{self} == ({other} as f64)"
+  extern def <(other : Float) : Bool = "{self} < {other}"
+  extern def <(other : Int) : Bool = "{self} < ({other} as f64)"
+  extern def >(other : Float) : Bool = "{self} > {other}"
+  extern def >(other : Int) : Bool = "{self} > ({other} as f64)"
+  extern def <=(other : Float) : Bool = "{self} <= {other}"
+  extern def <=(other : Int) : Bool = "{self} <= ({other} as f64)"
+  extern def >=(other : Float) : Bool = "{self} >= {other}"
+  extern def >=(other : Int) : Bool = "{self} >= ({other} as f64)"
+  extern def <=>(other : Float) : Int = "rt::cmp({self}, {other})"
+  extern def <=>(other : Int) : Int = "rt::cmp({self}, {other} as f64)"
+  extern def to_s : String = "rt::float_to_s({self})"
+  extern def to_i : Int = "rt::to_int({self})"
+  extern def round : Int = "rt::to_int({self}.round())"
+  extern def round(digits : Int) : Float = "rt::round_to({self}, {digits})"
+  extern def floor : Int = "rt::to_int({self}.floor())"
+  extern def ceil : Int = "rt::to_int({self}.ceil())"
+  extern def abs : Float = "{self}.abs()"
+  extern def nan? : Bool = "{self}.is_nan()"
+  extern def infinite? : Bool = "{self}.is_infinite()"
+  # Always this many decimals: `3.0.fixed(2)` is "3.00"
+  extern def fixed(digits : Int) : String = "rt::Str::from(format!(\"{:.*}\", {digits} as usize, {self}))"
+
+  def to_f : Float = self
+  def truncate : Int = to_i
+  def inspect : String = to_s
+  def zero? : Bool = self == 0.0
+  def positive? : Bool = self > 0.0
+  def negative? : Bool = self < 0.0
+end
+
+class Bool
+  extern def ==(other : Bool) : Bool = "{self} == {other}"
+  extern def &(other : Bool) : Bool = "{self} & {other}"
+  extern def |(other : Bool) : Bool = "{self} | {other}"
+  extern def ^(other : Bool) : Bool = "{self} ^ {other}"
+  extern def to_s : String = "rt::Str::lit(if {self} { \"true\" } else { \"false\" })"
+  def inspect : String = to_s
+end
+
+module Math
+  PI = 3.141592653589793
+  E = 2.718281828459045
+
+  extern def self.sqrt(x : Float) : Float = "{x}.sqrt()"
+  extern def self.sqrt(x : Int) : Float = "({x} as f64).sqrt()"
+  extern def self.cbrt(x : Float) : Float = "{x}.cbrt()"
+  extern def self.sin(x : Float) : Float = "{x}.sin()"
+  extern def self.cos(x : Float) : Float = "{x}.cos()"
+  extern def self.tan(x : Float) : Float = "{x}.tan()"
+  extern def self.asin(x : Float) : Float = "{x}.asin()"
+  extern def self.acos(x : Float) : Float = "{x}.acos()"
+  extern def self.atan(x : Float) : Float = "{x}.atan()"
+  extern def self.atan2(y : Float, x : Float) : Float = "{y}.atan2({x})"
+  extern def self.exp(x : Float) : Float = "{x}.exp()"
+  extern def self.log(x : Float) : Float = "{x}.ln()"
+  extern def self.log2(x : Float) : Float = "{x}.log2()"
+  extern def self.log10(x : Float) : Float = "{x}.log10()"
+  extern def self.hypot(x : Float, y : Float) : Float = "{x}.hypot({y})"
+
+  def self.max(a, b) = a > b ? a : b
+  def self.min(a, b) = a < b ? a : b
+end
+
+# ---- text ----
+
+class String
+  include Comparable
+
+  def self.build(&) : String
+    b = StringBuilder.new
+    yield b
+    b.to_s
+  end
+
+  extern def +(other : String) : String = "rt::Str::from(format!(\"{}{}\", {self}, {other}))"
+  extern def *(times : Int) : String = "{&self}.times({times})"
+  extern def %(value : Float) : String = "rt::sprintf({&self}, rt::Value::Float({value}))"
+  extern def %(value : Int) : String = "rt::sprintf({&self}, rt::Value::Int({value}))"
+  extern def %(value : String) : String = "rt::sprintf({&self}, rt::Value::Str({value}))"
+  extern def ==(other : String) : Bool = "{&self}.as_str() == {&other}.as_str()"
+  extern def <=>(other : String) : Int = "rt::cmp({&self}.as_str(), {&other}.as_str())"
+  extern def [](index : Int) : String = "{&self}.index({index})"
+  extern def []?(index : Int) : String? = "{&self}.at({index})"
+  extern def [](range : Range) : String = "{&self}.slice({range})"
+  extern def [](start : Int, size : Int) : String = "{&self}.sub({start}, {size})"
+  extern def size : Int = "{&self}.size()"
+  extern def length : Int = "{&self}.size()"
+  extern def bytesize : Int = "({&self}.len() as i64)"
+  extern def empty? : Bool = "{&self}.is_empty()"
+  extern def upcase : String = "rt::Str::from({&self}.to_uppercase())"
+  extern def downcase : String = "rt::Str::from({&self}.to_lowercase())"
+  extern def capitalize : String = "{&self}.capitalize()"
+  extern def swapcase : String = "{&self}.swapcase()"
+  extern def reverse : String = "rt::Str::from({&self}.chars().rev().collect::<String>())"
+  extern def strip : String = "rt::Str::from({&self}.trim())"
+  extern def lstrip : String = "rt::Str::from({&self}.trim_start())"
+  extern def rstrip : String = "rt::Str::from({&self}.trim_end())"
+  extern def chomp : String = "rt::Str::from({&self}.trim_end_matches(['\\n', '\\r']))"
+  extern def include?(text : String) : Bool = "{&self}.contains({&text}.as_str())"
+  extern def includes?(text : String) : Bool = "{&self}.contains({&text}.as_str())"
+  extern def start_with?(text : String) : Bool = "{&self}.starts_with({&text}.as_str())"
+  extern def end_with?(text : String) : Bool = "{&self}.ends_with({&text}.as_str())"
+  extern def starts_with?(text : String) : Bool = "{&self}.starts_with({&text}.as_str())"
+  extern def ends_with?(text : String) : Bool = "{&self}.ends_with({&text}.as_str())"
+  extern def delete_prefix(text : String) : String = "{ let s = {self}; rt::Str::from(s.strip_prefix({&text}.as_str()).unwrap_or(&s)) }"
+  extern def delete_suffix(text : String) : String = "{ let s = {self}; rt::Str::from(s.strip_suffix({&text}.as_str()).unwrap_or(&s)) }"
+  extern def index(text : String) : Int? = "{&self}.find_at({&text})"
+  extern def sub(from : String, to : String) : String = "rt::Str::from({&self}.replacen({&from}.as_str(), {&to}, 1))"
+  extern def gsub(from : String, to : String) : String = "rt::Str::from({&self}.replace({&from}.as_str(), {&to}))"
+  extern def tr(from : String, to : String) : String = "{&self}.tr({&from}, {&to})"
+  extern def delete(chars : String) : String = "{&self}.tr({&chars}, \"\")"
+  extern def squeeze : String = "{&self}.squeeze()"
+  extern def count(text : String) : Int = "({&self}.matches({&text}.as_str()).count() as i64)"
+  extern def split : Array(String) = "{&self}.words()"
+  extern def split(by : String) : Array(String) = "{&self}.split_a({&by})"
+  extern def chars : Array(String) = "{&self}.chars_a()"
+  extern def lines : Array(String) = "{&self}.lines_a()"
+  extern def ljust(width : Int, with : String = " ") : String = "{&self}.pad({width}, {&with}, -1)"
+  extern def rjust(width : Int, with : String = " ") : String = "{&self}.pad({width}, {&with}, 1)"
+  extern def center(width : Int, with : String = " ") : String = "{&self}.pad({width}, {&with}, 0)"
+  extern def to_i : Int = "{&self}.to_i()"
+  extern def to_f : Float = "{&self}.to_f()"
+  # nil unless the whole string is a number
+  extern def to_i? : Int? = "{&self}.parse_i()"
+  extern def to_f? : Float? = "{&self}.parse_f()"
+  extern def to_sym : Symbol = "rt::Sym::intern({&self})"
+  extern def ord : Int = "{&self}.ord()"
+  extern def inspect : String = "{&self}.inspect()"
+
+  def to_s : String = self
+
+  def each_char(&)
+    chars.each { |c| yield c }
+  end
+
+  def each_line(&)
+    lines.each { |l| yield l }
+  end
+
+  def each_char : Array(String) = chars
+  def slice(start : Int, size : Int) : String = self[start, size]
+
+  def bytes : Array(Int)
+    out = [] of Int
+    bytesize.times { |i| out << __byte(i) }
+    out
+  end
+
+  extern def __byte(index : Int) : Int = "({&self}.as_bytes()[{index} as usize] as i64)"
+end
+
+class Symbol
+  include Comparable
+
+  extern def ==(other : Symbol) : Bool = "{self} == {other}"
+  extern def to_s : String = "rt::Str::lit({self}.0)"
+  def <=>(other : Symbol) : Int = to_s <=> other.to_s
+  def inspect : String = ":" + to_s
+  def to_sym : Symbol = self
+  def size : Int = to_s.size
+end
+
+# Collects pieces of text; see `String.build`
+class StringBuilder
+  def initialize
+    @parts = [] of String
+  end
+
+  def <<(value)
+    @parts << value.to_s
+    self
+  end
+
+  def empty? : Bool = @parts.empty?
+  def to_s : String = @parts.join
+end
+
+# ---- collections ----
+
+# Needs `each`
+module Enumerable
+  def to_a
+    out = []
+    each { |x| out << x }
+    out
+  end
+
+  def each_with_index(&)
+    i = 0
+    each do |x|
+      yield x, i
+      i += 1
+    end
+  end
+
+  # Without a block: pairs, for `each_with_index.map { |x, i| ... }`
+  def each_with_index
+    out = []
+    each_with_index { |x, i| out << {x, i} }
+    out
+  end
+
+  def each_with_object(memo, &)
+    each { |x| yield x, memo }
+    memo
+  end
+
+  def each_slice(size : Int, &)
+    slice = []
+    each do |x|
+      slice << x
+      if slice.size == size
+        yield slice
+        slice = []
+      end
+    end
+    yield slice unless slice.empty?
+  end
+
+  def each_slice(size : Int)
+    out = []
+    each_slice(size) { |s| out << s }
+    out
+  end
+
+  def each_cons(size : Int, &)
+    window = []
+    each do |x|
+      window << x
+      window.shift if window.size > size
+      yield window.dup if window.size == size
+    end
+  end
+
+  def each_cons(size : Int)
+    out = []
+    each_cons(size) { |s| out << s }
+    out
+  end
+
+  def map(&)
+    out = []
+    each { |x| out << yield(x) }
+    out
+  end
+
+  def map_with_index(&)
+    out = []
+    each_with_index { |x, i| out << yield(x, i) }
+    out
+  end
+
+  def flat_map(&)
+    out = []
+    each { |x| yield(x).each { |y| out << y } }
+    out
+  end
+
+  def filter_map(&)
+    out = []
+    each do |x|
+      y = yield x
+      out << y if y
+    end
+    out
+  end
+
+  def select(&)
+    out = []
+    each { |x| out << x if yield x }
+    out
+  end
+
+  def filter(&)
+    select { |x| yield x }
+  end
+
+  def reject(&)
+    out = []
+    each { |x| out << x unless yield x }
+    out
+  end
+
+  def partition(&)
+    yes, no = [], []
+    each { |x| (yield x) ? yes << x : no << x }
+    {yes, no}
+  end
+
+  def group_by(&)
+    groups = {}
+    each do |x|
+      key = yield x
+      list = groups[key]?
+      if list
+        list << x
+      else
+        groups[key] = [x]
+      end
+    end
+    groups
+  end
+
+  def tally
+    counts = {}
+    each { |x| counts[x] = (counts[x]? || 0) + 1 }
+    counts
+  end
+
+  def find(&)
+    each { |x| return x if yield x }
+    nil
+  end
+
+  def detect(&)
+    find { |x| yield x }
+  end
+
+  def find_index(&) : Int?
+    each_with_index { |x, i| return i if yield x }
+    nil
+  end
+
+  def any?(&) : Bool
+    each { |x| return true if yield x }
+    false
+  end
+
+  def all?(&) : Bool
+    each { |x| return false unless yield x }
+    true
+  end
+
+  def none?(&) : Bool
+    each { |x| return false if yield x }
+    true
+  end
+
+  def count(&) : Int
+    n = 0
+    each { |x| n += 1 if yield x }
+    n
+  end
+
+  def count : Int
+    n = 0
+    each { |x| n += 1 }
+    n
+  end
+
+  def include?(item) : Bool
+    each { |x| return true if x == item }
+    false
+  end
+
+  def includes?(item) : Bool
+    include?(item)
+  end
+
+  def reduce(memo, &)
+    acc = memo
+    each { |x| acc = yield acc, x }
+    acc
+  end
+
+  def reduce(&)
+    acc = nil
+    each { |x| acc = acc.nil? ? x : yield(acc, x) }
+    raise EmptyError.new("reduce of an empty collection") if acc.nil?
+    acc
+  end
+
+  def inject(memo, &)
+    reduce(memo) { |a, b| yield a, b }
+  end
+
+  def inject(&)
+    reduce { |a, b| yield a, b }
+  end
+
+  def sum
+    total = 0
+    each { |x| total += x }
+    total
+  end
+
+  def sum(&)
+    total = 0
+    each { |x| total += yield x }
+    total
+  end
+
+  def first? = take(1)[0]?
+  def first = first? || __empty("first")
+
+  # Like `first` and `[]`, these raise when there is nothing to return. The
+  # versions with `?` return nil.
+  def min = min? || __empty("min")
+  def max = max? || __empty("max")
+
+  def min?
+    best = nil
+    each { |x| best = x if best.nil? || (x <=> best) < 0 }
+    best
+  end
+
+  def max?
+    best = nil
+    each { |x| best = x if best.nil? || (x <=> best) > 0 }
+    best
+  end
+
+  def min_by(&)
+    min_by? { |x| yield x } || __empty("min_by")
+  end
+
+  def max_by(&)
+    max_by? { |x| yield x } || __empty("max_by")
+  end
+
+  def min_by?(&)
+    best = nil
+    best_key = nil
+    each do |x|
+      key = yield x
+      if best_key.nil? || (key <=> best_key) < 0
+        best = x
+        best_key = key
+      end
+    end
+    best
+  end
+
+  def max_by?(&)
+    best = nil
+    best_key = nil
+    each do |x|
+      key = yield x
+      if best_key.nil? || (key <=> best_key) > 0
+        best = x
+        best_key = key
+      end
+    end
+    best
+  end
+
+  def minmax = {min, max}
+
+  def sort
+    to_a.__sort { |a, b| a <=> b }
+  end
+
+  def sort(&)
+    to_a.__sort { |a, b| yield a, b }
+  end
+
+  def sort_by(&)
+    pairs = map { |x| {yield(x), x} }
+    pairs.__sort { |a, b| a[0] <=> b[0] }.map { |p| p[1] }
+  end
+
+  def take(n : Int)
+    out = []
+    return out if n <= 0
+    each do |x|
+      out << x
+      break if out.size >= n
+    end
+    out
+  end
+
+  def drop(n : Int)
+    out = []
+    each_with_index { |x, i| out << x if i >= n }
+    out
+  end
+
+  def take_while(&)
+    out = []
+    each do |x|
+      break unless yield x
+      out << x
+    end
+    out
+  end
+
+  def drop_while(&)
+    out = []
+    dropping = true
+    each do |x|
+      dropping = false if dropping && !(yield x)
+      out << x unless dropping
+    end
+    out
+  end
+
+  def zip(other)
+    out = []
+    items = other.to_a
+    each_with_index { |x, i| out << {x, items[i]} if i < items.size }
+    out
+  end
+
+  def uniq
+    seen = {}
+    each { |x| seen[x] = true }
+    seen.keys
+  end
+
+  def uniq(&)
+    seen = {}
+    each do |x|
+      key = yield x
+      seen[key] = x unless seen.key?(key)
+    end
+    seen.values
+  end
+
+  def to_set
+    Set.new(to_a)
+  end
+
+  # From pairs
+  def to_h
+    h = {}
+    each { |pair| h[pair[0]] = pair[1] }
+    h
+  end
+
+  def to_h(&)
+    h = {}
+    each do |x|
+      pair = yield x
+      h[pair[0]] = pair[1]
+    end
+    h
+  end
+end
+
+def __empty(what : String) : Never
+  raise EmptyError.new("#{what} of an empty collection")
+end
+
+extern def __join(parts : Array(String), sep : String) : String = "rt::join({&parts}, {&sep})"
+
+class Array(T)
+  include Enumerable
+
+  extern def self.new : Array(T) = "<{ret}>::new()"
+  extern def self.new(size : Int, value : T) : Array(T) = "<{ret}>::filled({size}, {value})"
+
+  def self.new(size : Int, & : Int -> T) : Array(T)
+    out = [] of T
+    size.times { |i| out << yield(i) }
+    out
+  end
+
+  extern def [](index : Int) : T = "{&self}.index({index})"
+  extern def []?(index : Int) : T? = "{&self}.at({index})"
+  extern def [](range : Range) : Array(T) = "{&self}.slice({range})"
+  extern def [](start : Int, size : Int) : Array(T) = "{&self}.sub({start}, {size})"
+  extern def []=(index : Int, value : T) : Nil = "{&self}.set({index}, {value})"
+  extern def <<(value : T) : Array(T) = "{&self}.append({value})"
+  extern def size : Int = "{&self}.size()"
+  extern def length : Int = "{&self}.size()"
+  extern def pop? : T? = "{&self}.pop()"
+  extern def shift? : T? = "{&self}.shift()"
+  extern def insert(index : Int, value : T) : Nil = "{&self}.insert({index}, {value})"
+  extern def delete_at(index : Int) : T? = "{&self}.remove({index})"
+  extern def clear : Nil = "{&self}.clear()"
+  extern def replace(other : Array(T)) : Nil = "{&self}.replace({&other})"
+  extern def +(other : Array(T)) : Array(T) = "{&self}.plus({&other})"
+  extern def reverse : Array(T) = "{&self}.reverse()"
+  extern def shuffle : Array(T) = "{&self}.shuffle()"
+  extern def dup : Array(T) = "rt::Array::from({&self}.to_vec())"
+  extern def object_id : Int = "({&self}.id() as i64)"
+  extern def __sort(&compare : (T, T) -> Int) : Array(T) = "{&self}.sort_with({block})"
+
+  def each(&)
+    i = 0
+    while i < size
+      yield self[i]
+      i += 1
+    end
+  end
+
+  def reverse_each(&)
+    i = size - 1
+    while i >= 0
+      yield self[i]
+      i -= 1
+    end
+  end
+
+  def each_index(&)
+    size.times { |i| yield i }
+  end
+
+  def to_a : Array(T) = self
+  def slice(start : Int, size : Int) : Array(T) = self[start, size]
+  # `map.with_index { |x, i| ... }`
+  def map : Array(T) = self
+  def each : Array(T) = self
+
+  def with_index(offset : Int = 0, &)
+    out = []
+    each_with_index { |x, i| out << yield(x, i + offset) }
+    out
+  end
+
+  def push(*values : T) : Array(T)
+    values.each { |v| self << v }
+    self
+  end
+
+  def append(*values : T) : Array(T)
+    push(*values)
+  end
+
+  def unshift(value : T) : Array(T)
+    insert(0, value)
+    self
+  end
+
+  def prepend(value : T) : Array(T) = unshift(value)
+
+  def concat(other : Array(T)) : Array(T)
+    other.dup.each { |x| self << x }
+    self
+  end
+
+  def pop : T = pop? || __empty("pop")
+  def shift : T = shift? || __empty("shift")
+  def first? : T? = self[0]?
+  def last? : T? = self[-1]?
+  def first : T = size == 0 ? __empty("first") : self[0]
+  def last : T = size == 0 ? __empty("last") : self[-1]
+  def first(n : Int) : Array(T) = self[0, n]
+  def last(n : Int) : Array(T) = n >= size ? dup : self[size - n, n]
+  def take(n : Int) : Array(T) = self[0, n]
+  def sample : T = size == 0 ? __empty("sample") : self[rand(size)]
+  def empty? : Bool = size == 0
+  def any? : Bool = size > 0
+  def none? : Bool = size == 0
+  def count : Int = size
+
+  def fetch(index : Int, default : T) : T
+    index < size && index >= -size ? self[index] : default
+  end
+
+  def index(item) : Int?
+    each_with_index { |x, i| return i if x == item }
+    nil
+  end
+
+  def index(&) : Int?
+    each_with_index { |x, i| return i if yield x }
+    nil
+  end
+
+  def delete(item)
+    replace(reject { |x| x == item })
+  end
+
+  def map!(&)
+    size.times { |i| self[i] = yield self[i] }
+    self
+  end
+
+  def select!(&)
+    replace(select { |x| yield x })
+    self
+  end
+
+  def reject!(&)
+    replace(reject { |x| yield x })
+    self
+  end
+
+  def sort!
+    replace(sort)
+    self
+  end
+
+  def sort!(&)
+    replace(sort { |a, b| yield a, b })
+    self
+  end
+
+  def sort_by!(&)
+    replace(sort_by { |x| yield x })
+    self
+  end
+
+  def reverse!
+    replace(reverse)
+    self
+  end
+
+  def -(other : Array(T)) : Array(T)
+    skip = {} of T => Bool
+    other.each { |x| skip[x] = true }
+    reject { |x| skip.key?(x) }
+  end
+
+  def &(other : Array(T)) : Array(T)
+    keep = {} of T => Bool
+    other.each { |x| keep[x] = true }
+    uniq.select { |x| keep.key?(x) }
+  end
+
+  def |(other : Array(T)) : Array(T) = (self + other).uniq
+
+  def *(times : Int) : Array(T)
+    out = [] of T
+    times.times { out.concat(self) }
+    out
+  end
+
+  def compact
+    out = []
+    each { |x| out << x unless x.nil? }
+    out
+  end
+
+  # Flattens every level of nesting
+  def flatten
+    out = []
+    each do |x|
+      if x.respond_to?(:flatten)
+        x.flatten.each { |y| out << y }
+      else
+        out << x
+      end
+    end
+    out
+  end
+
+  def transpose
+    out = []
+    return out if empty?
+    first.size.times { |i| out << map { |row| row[i] } }
+    out
+  end
+
+  def rotate(n : Int = 1) : Array(T)
+    return dup if empty?
+    k = n % size
+    self[k, size] + self[0, k]
+  end
+
+  def each_pair_combination(&)
+    size.times do |i|
+      (i + 1).upto(size - 1) { |j| yield self[i], self[j] }
+    end
+  end
+
+  def combination(n : Int) : Array(Array(T))
+    out = [] of Array(T)
+    if n == 0
+      out << ([] of T)
+      return out
+    end
+    each_with_index do |x, i|
+      self[i + 1, size].combination(n - 1).each { |rest| out << [x] + rest }
+    end
+    out
+  end
+
+  def permutation : Array(Array(T))
+    out = [] of Array(T)
+    if empty?
+      out << ([] of T)
+      return out
+    end
+    each_with_index do |x, i|
+      (self[0, i] + self[i + 1, size]).permutation.each { |rest| out << [x] + rest }
+    end
+    out
+  end
+
+  def join(sep : String = "") : String
+    __join(map { |x| x.to_s }, sep)
+  end
+
+  def ==(other : Array(T)) : Bool
+    return false if size != other.size
+    each_with_index { |x, i| return false unless x == other[i] }
+    true
+  end
+
+  def <=>(other : Array(T)) : Int
+    each_with_index do |x, i|
+      return 1 if i >= other.size
+      c = x <=> other[i]
+      return c if c != 0
+    end
+    size <=> other.size
+  end
+
+  def inspect : String
+    return "[...]" unless __inspect_enter(object_id)
+    s = "[" + __join(map { |x| x.inspect }, ", ") + "]"
+    __inspect_leave
+    s
+  end
+
+  def to_s : String = inspect
+end
+
+class Hash(K, V)
+  include Enumerable
+
+  extern def self.new : Hash(K, V) = "<{ret}>::new()"
+  # A default for missing keys; it is not stored
+  extern def self.new(default : V) : Hash(K, V) = "<{ret}>::with_default({default})"
+  # `Hash.new { |hash, key| hash[key] = [] }`
+  def self.new(&make : (Hash(K, V), K) -> V) : Hash(K, V)
+    __with_proc(make)
+  end
+  extern def self.__with_proc(make : (Hash(K, V), K) -> V) : Hash(K, V) = "<{ret}>::with_proc({make})"
+
+  extern def [](key : K) : V = "{&self}.index({key})"
+  extern def []?(key : K) : V? = "{&self}.at({&key})"
+  extern def []=(key : K, value : V) : Nil = "{&self}.set({key}, {value})"
+  extern def size : Int = "{&self}.size()"
+  extern def key?(key : K) : Bool = "{&self}.has({&key})"
+  extern def delete(key : K) : V? = "{&self}.delete({&key})"
+  extern def clear : Nil = "{&self}.clear()"
+  extern def dup : Hash(K, V) = "{&self}.dup()"
+  extern def object_id : Int = "({&self}.id() as i64)"
+  extern def to_a : Array({K, V}) = "rt::Array::from({&self}.iter().collect::<Vec<_>>())"
+  extern def keys : Array(K) = "rt::Array::from({&self}.iter().map(|e| e.0).collect::<Vec<_>>())"
+  extern def values : Array(V) = "rt::Array::from({&self}.iter().map(|e| e.1).collect::<Vec<_>>())"
+
+  def each(&)
+    to_a.each { |pair| yield pair }
+  end
+
+  def each_pair(&)
+    to_a.each { |pair| yield pair }
+  end
+
+  def each_key(&)
+    keys.each { |k| yield k }
+  end
+
+  def each_value(&)
+    values.each { |v| yield v }
+  end
+
+  def length : Int = size
+  def count : Int = size
+  def empty? : Bool = size == 0
+  def any? : Bool = size > 0
+  def has_key?(key : K) : Bool = key?(key)
+  def include?(key : K) : Bool = key?(key)
+  def value?(value : V) : Bool = values.include?(value)
+  def fetch(key : K) : V = key?(key) ? self[key] : raise KeyError.new("key not found: #{key.inspect}")
+  def fetch(key : K, default : V) : V = key?(key) ? self[key] : default
+
+  def fetch(key : K, &)
+    key?(key) ? self[key] : yield(key)
+  end
+
+  def key(value : V) : K?
+    each { |k, v| return k if v == value }
+    nil
+  end
+
+  def select(&) : Hash(K, V)
+    out = {} of K => V
+    each { |k, v| out[k] = v if yield k, v }
+    out
+  end
+
+  def filter(&) : Hash(K, V)
+    select { |k, v| yield k, v }
+  end
+
+  def reject(&) : Hash(K, V)
+    out = {} of K => V
+    each { |k, v| out[k] = v unless yield k, v }
+    out
+  end
+
+  def delete_if(&) : Hash(K, V)
+    to_a.each { |k, v| delete(k) if yield k, v }
+    self
+  end
+
+  def transform_values(&)
+    out = {}
+    each { |k, v| out[k] = yield v }
+    out
+  end
+
+  def transform_keys(&)
+    out = {}
+    each { |k, v| out[yield(k)] = v }
+    out
+  end
+
+  def merge(other : Hash(K, V)) : Hash(K, V)
+    out = dup
+    other.each { |k, v| out[k] = v }
+    out
+  end
+
+  # The block settles keys present in both
+  def merge(other : Hash(K, V), &) : Hash(K, V)
+    out = dup
+    other.each { |k, v| out[k] = key?(k) ? yield(k, self[k], v) : v }
+    out
+  end
+
+  def merge!(other : Hash(K, V)) : Hash(K, V)
+    other.each { |k, v| self[k] = v }
+    self
+  end
+
+  def update(other : Hash(K, V)) : Hash(K, V) = merge!(other)
+
+  def invert : Hash(V, K)
+    out = {} of V => K
+    each { |k, v| out[v] = k }
+    out
+  end
+
+  def to_h : Hash(K, V) = self
+
+  def ==(other : Hash(K, V)) : Bool
+    return false if size != other.size
+    each do |k, v|
+      return false unless other.key?(k) && other[k] == v
+    end
+    true
+  end
+
+  def inspect : String
+    return "{}" if empty?
+    return "{...}" unless __inspect_enter(object_id)
+    parts = [] of String
+    each { |k, v| parts << __pair(k, v.inspect) }
+    __inspect_leave
+    "{" + parts.join(", ") + "}"
+  end
+
+  def to_s : String = inspect
+end
+
+def __pair(key : Symbol, value : String) : String = "#{key}: #{value}"
+def __pair(key, value : String) : String = "#{key.inspect} => #{value}"
+
+class Range
+  include Enumerable
+
+  extern def first : Int = "{self}.lo"
+  extern def begin : Int = "{self}.lo"
+  extern def end : Int = "{self}.hi"
+  extern def last : Int = "{self}.last()"
+  extern def size : Int = "{self}.size()"
+  extern def exclusive? : Bool = "{self}.excl"
+  extern def includes?(n : Int) : Bool = "{self}.has({n})"
+  extern def ==(other : Range) : Bool = "{self} == {other}"
+
+  def includes?(x : Float) : Bool
+    x >= first && (exclusive? ? x < self.end : x <= self.end)
+  end
+
+  def include?(n) : Bool = includes?(n)
+  def cover?(n) : Bool = includes?(n)
+  def ===(n) : Bool = includes?(n)
+  def count : Int = size
+  def empty? : Bool = size == 0
+
+  def each(&)
+    first.upto(last) { |i| yield i }
+  end
+
+  def step(by : Int) : Array(Int)
+    out = [] of Int
+    step(by) { |i| out << i }
+    out
+  end
+
+  def step(by : Int, &)
+    i = first
+    while i <= last
+      yield i
+      i += by
+    end
+  end
+
+  # Arithmetic series, so this does not loop
+  def sum : Int = size == 0 ? 0 : (first + last) * size / 2
+
+  def to_s : String = "#{first}#{exclusive? ? "..." : ".."}#{self.end}"
+  def inspect : String = to_s
+end
+
+class Set(T)
+  include Enumerable
+
+  def self.new : Set(T) = Set(T).new([] of T)
+
+  def initialize(items : Array(T))
+    @items = {} of T => Bool
+    items.each { |x| @items[x] = true }
+  end
+
+  def <<(item : T) : Set(T)
+    @items[item] = true
+    self
+  end
+
+  # False if it was already there
+  def add?(item : T) : Bool
+    return false if @items.key?(item)
+    @items[item] = true
+    true
+  end
+
+  def add(item : T) : Set(T) = self << item
+
+  def delete(item : T) : Set(T)
+    @items.delete(item)
+    self
+  end
+
+  def each(&)
+    @items.keys.each { |x| yield x }
+  end
+
+  def include?(item : T) : Bool = @items.key?(item)
+  def includes?(item : T) : Bool = @items.key?(item)
+  def size : Int = @items.size
+  def count : Int = size
+  def empty? : Bool = size == 0
+  def to_a : Array(T) = @items.keys
+  def dup : Set(T) = Set(T).new(to_a)
+  def |(other : Set(T)) : Set(T) = Set(T).new(to_a + other.to_a)
+  def &(other : Set(T)) : Set(T) = Set(T).new(to_a.select { |x| other.include?(x) })
+  def -(other : Set(T)) : Set(T) = Set(T).new(to_a.reject { |x| other.include?(x) })
+  def subset?(other : Set(T)) : Bool = all? { |x| other.include?(x) }
+  def superset?(other : Set(T)) : Bool = other.subset?(self)
+  def ==(other : Set(T)) : Bool = size == other.size && subset?(other)
+  def inspect : String = "Set{" + map { |x| x.inspect }.join(", ") + "}"
+  def to_s : String = inspect
+end
+
+# ---- exceptions ----
+
+class Exception
+  @message : String
+
+  def initialize(message : String = "")
+    @message = message
+  end
+
+  def message : String
+    @message.empty? ? self.class : @message
+  end
+
+  def to_s : String = message
+  def inspect : String = "#<#{self.class}: #{message}>"
+end
+
+class StandardError < Exception
+end
+class RuntimeError < StandardError
+end
+class ArgumentError < StandardError
+end
+class NotImplementedError < StandardError
+end
+class AssertionError < StandardError
+end
+class TypeError < StandardError
+end
+class NilError < StandardError
+end
+class IndexError < StandardError
+end
+class KeyError < IndexError
+end
+class EmptyError < IndexError
+end
+class ZeroDivisionError < StandardError
+end
+class OverflowError < StandardError
+end
+class IOError < StandardError
+end
+
+def __wrap_error(kind : String, message : String) : Exception
+  case kind
+  when "ArgumentError" then ArgumentError.new(message)
+  when "TypeError" then TypeError.new(message)
+  when "NilError" then NilError.new(message)
+  when "IndexError" then IndexError.new(message)
+  when "KeyError" then KeyError.new(message)
+  when "ZeroDivisionError" then ZeroDivisionError.new(message)
+  when "OverflowError" then OverflowError.new(message)
+  when "IOError" then IOError.new(message)
+  else RuntimeError.new(message)
+  end
+end
+
+def __report(e : Exception) : String
+  "#{e.message} (#{e.class})"
+end
+
+# ---- input and output ----
+
+def puts
+  print "\n"
+end
+
+def puts(items : Array(T))
+  items.each { |x| puts x }
+end
+
+def puts(value)
+  __puts(value.to_s)
+end
+
+def print(value)
+  __print(value.to_s)
+end
+
+def p(value)
+  __puts(value.inspect)
+  value
+end
+
+def warn(value)
+  __warn(value.to_s)
+end
+
+extern def __puts(text : String) : Nil = "rt::puts({&text})"
+extern def __print(text : String) : Nil = "rt::print({&text})"
+extern def __warn(text : String) : Nil = "rt::warn({&text})"
+extern def gets : String? = "rt::gets()"
+extern def exit(code : Int = 0) : Never = "rt::exit({code})"
+extern def rand : Float = "rt::rand_float()"
+extern def rand(limit : Int) : Int = "rt::rand_int({limit})"
+extern def srand(seed : Int) : Nil = "rt::srand({seed})"
+extern def sleep(seconds : Float) : Nil = "std::thread::sleep(std::time::Duration::from_secs_f64({seconds}))"
+extern def __args : Array(String) = "rt::args()"
+
+def rand(range : Range) : Int
+  range.first + rand(range.size)
+end
+
+ARGV = __args
+
+module File
+  extern def self.read(path : String) : String = "rt::read_file({&path})"
+  extern def self.write(path : String, text : String) : Nil = "rt::write_file({&path}, {&text})"
+  extern def self.exist?(path : String) : Bool = "std::path::Path::new({&path}.as_str()).exists()"
+  def self.lines(path : String) : Array(String) = read(path).lines
+end
+
+class Time
+  include Comparable
+  getter to_f : Float
+
+  def initialize(@to_f : Float)
+  end
+
+  extern def self.__now : Float = "rt::now()"
+  def self.now : Time = Time.new(__now)
+  # Seconds between two times
+  def -(other : Time) : Float = @to_f - other.to_f
+  def <=>(other : Time) : Int = @to_f <=> other.to_f
+  def to_i : Int = @to_f.to_i
+end

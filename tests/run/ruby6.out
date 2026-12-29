@@ -1,0 +1,40 @@
+["pen", "ink", "pad"]
+ink
+<Item:pen>
+[3, 5, 9]
+2
+17
+pen
+3
+true
+0pen 1ink 2pad
+2
+ink
+ink
+[false, true]
+1
+[3, 9, 5]
+pen
+3
+13
+PENinkpad
+3
+3
+14
+7
+11
+1
+got 2
+[10, 0, 30]
+[1, 2, 2, 3, 3, 3]
+[4, 2]
+10
+heLlo
+true
+hellohello
+el
+matched
+2
+[2, 12]
+[1, 5, 9]
+1,6,

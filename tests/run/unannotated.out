@@ -1,0 +1,13 @@
++3 nut
++2 bolt
++1 nut
+bolt: 2
+nut: 4
+6
+added 1 nut
+Al
+Al <al@x.org>
+3
+#<Person @name="Al" @email="al@x.org" @age=3>
+2.5
+2.5

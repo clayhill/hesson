@@ -1,0 +1,77 @@
+class Shape
+  attr_reader :name
+  def initialize(name)
+    @name = name
+  end
+  def area
+    0.0
+  end
+  def to_s
+    "#{name}(#{area.round(2)})"
+  end
+end
+class Rect < Shape
+  def initialize(w, h)
+    super("rect")
+    @w = w
+    @h = h
+  end
+  def area
+    @w * @h * 1.0
+  end
+end
+class Sq < Rect
+  def initialize(s)
+    super(s, s)
+    @s = s
+  end
+  def to_s
+    "square:" + super
+  end
+end
+class Circ < Shape
+  def initialize(r)
+    super("circ")
+    @r = r
+  end
+  def area
+    3.14159 * @r * @r
+  end
+end
+shapes = [Rect.new(2, 3), Sq.new(4), Circ.new(1.5), Shape.new("blank")]
+shapes.each { |s| puts s }
+puts shapes.map(&:area).max
+puts shapes.sort_by { |s| s.area }.map { |s| s.name }.join(" ")
+puts shapes.reject { |s| s.is_a?(Rect) }.size
+puts shapes.map { |s| s.class.to_s }.uniq.inspect
+def describe(x)
+  case x
+  when 0 then "zero"
+  when 1..9 then "digit"
+  when 10, 20, 30 then "round"
+  else "other"
+  end
+end
+puts [0, 5, 20, 99].map { |x| describe(x) }.join(",")
+module Walk
+  def move; "#{name} walks"; end
+end
+module Swim
+  def swim; "#{name} swims"; end
+end
+class Duck < Shape
+  include Walk
+  include Swim
+end
+d = Duck.new("duck")
+puts d.move, d.swim
+stack = []
+"3 4 + 2 * 7 -".split.each do |t|
+  case t
+  when "+" then b = stack.pop; a = stack.pop; stack.push(a + b)
+  when "-" then b = stack.pop; a = stack.pop; stack.push(a - b)
+  when "*" then b = stack.pop; a = stack.pop; stack.push(a * b)
+  else stack.push(t.to_i)
+  end
+end
+puts stack.inspect

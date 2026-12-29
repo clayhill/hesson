@@ -1,0 +1,6 @@
+error: undefined variable or method `cuont`
+ --> tests/errors/undefined.hsn:2:6
+  |
+2 | puts cuont
+  |      ^^^^^ 
+  help: did you mean `count`?

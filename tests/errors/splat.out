@@ -1,0 +1,6 @@
+error: the size of this array is only known when the program runs, so it cannot fill the parameters of `add`
+ --> tests/errors/splat.hsn:3:11
+  |
+3 | puts add(*xs)
+  |           ^^ 
+  help: only methods with a `*splat` parameter in the same position accept `*array`; otherwise pass the items one by one

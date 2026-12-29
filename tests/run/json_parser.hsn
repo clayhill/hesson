@@ -1,0 +1,134 @@
+# JSON parser
+abstract class JSON
+  def self.parse(text : String) : JSON = JSONParser.new(text).parse
+  def [](key : String) : JSON = raise KeyError.new("not an object")
+  def [](i : Int) : JSON = raise KeyError.new("not an array")
+end
+class JNull < JSON
+  def to_s = "null"
+end
+class JNum < JSON
+  getter value : Float
+  def initialize(@value : Float); end
+  def to_s = value == value.to_i ? value.to_i.to_s : value.to_s
+end
+class JStr < JSON
+  getter value : String
+  def initialize(@value : String); end
+  def to_s = value.inspect
+end
+class JBool < JSON
+  def initialize(@value : Bool); end
+  def to_s = @value.to_s
+end
+class JArr < JSON
+  def initialize(@items : Array(JSON)); end
+  def [](i : Int) : JSON = @items[i]
+  def to_s = "[" + @items.map(&.to_s).join(",") + "]"
+end
+class JObj < JSON
+  def initialize(@fields : Hash(String, JSON)); end
+  def [](key : String) : JSON = @fields[key]
+  def to_s = "{" + @fields.map { |k, v| "#{k.inspect}:#{v}" }.join(",") + "}"
+end
+class ParseError < StandardError; end
+class JSONParser
+  def initialize(text : String)
+    @chars = text.chars
+    @i = 0
+  end
+  def parse : JSON
+    v = value
+    skip
+    fail("trailing #{peek}") if peek
+    v
+  end
+  private
+  def fail(m) = raise ParseError.new("#{m} at #{@i}")
+  def peek = @chars[@i]?
+  def skip
+    @i += 1 while [" ", "\n", "\t"].include?(peek || "")
+  end
+  def eat(c)
+    skip
+    fail("expected #{c}") unless peek == c
+    @i += 1
+  end
+  def value : JSON
+    skip
+    case c = peek
+    when nil then fail("unexpected end")
+    when "{" then object
+    when "[" then array
+    when "\"" then JStr.new(string)
+    when "t" then word("true", JBool.new(true))
+    when "f" then word("false", JBool.new(false))
+    when "n" then word("null", JNull.new)
+    else number
+    end
+  end
+  def word(w, result)
+    w.each_char { |c| eat(c) }
+    result
+  end
+  def number
+    s = ""
+    while (c = peek) && "-+.eE0123456789".include?(c)
+      s += c
+      @i += 1
+    end
+    JNum.new(s.to_f? || fail("bad number #{s.inspect}"))
+  end
+  def string
+    eat("\"")
+    String.build do |b|
+      until (c = @chars[@i]) == "\""
+        if c == "\\"
+          @i += 1
+          c = {"n" => "\n", "t" => "\t"}[@chars[@i]]? || @chars[@i]
+        end
+        b << c
+        @i += 1
+      end
+      @i += 1
+    end
+  end
+  def array
+    items = [] of JSON
+    eat("[")
+    skip
+    until peek == "]"
+      items << value
+      skip
+      break if peek == "]"
+      eat(",")
+    end
+    eat("]")
+    JArr.new(items)
+  end
+  def object
+    fields = {} of String => JSON
+    eat("{")
+    skip
+    until peek == "}"
+      skip
+      k = string
+      eat(":")
+      fields[k] = value
+      skip
+      eat(",") if peek == ","
+    end
+    eat("}")
+    JObj.new(fields)
+  end
+end
+j = JSON.parse(%({"a": [1, 2.5, -3e2, true, null], "b": {"c": "x\\ny"}, "d": []}))
+puts j, j["a"][1], j["b"]["c"]
+["[1,", "nul", "[1] x", "@"].each do |bad|
+  puts JSON.parse(bad)
+rescue e : ParseError | IndexError
+  puts "#{e.class}: #{e.message}"
+end
+case x = j["a"][0]
+when JNum then puts x.value + 1
+end

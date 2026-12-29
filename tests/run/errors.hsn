@@ -1,0 +1,72 @@
+class MyError < StandardError
+  attr_reader :code
+  def initialize(message, @code = 7)
+    super(message)
+  end
+end
+def risky(n)
+  raise MyError.new("bad #{n}") if n > 1
+  raise "plain" if n == 1
+  n
+end
+[0, 1, 2].each do |i|
+  begin
+    puts risky(i)
+  rescue e : MyError
+    puts "mine: #{e.message} #{e.code}"
+  rescue => e
+    puts "other: #{e.message} #{e.class}"
+  else
+    puts "fine"
+  ensure
+    puts "done #{i}"
+  end
+end
+def safe_div(a, b)
+  a / b
+rescue ZeroDivisionError
+  -1
+end
+puts safe_div(4, 2), safe_div(1, 0)
+x = [1][5] rescue 99
+puts x
+begin
+  {"a" => 1}["b"]
+rescue KeyError => e
+  puts e.message
+end
+begin
+  9223372036854775807 + 1
+rescue e : OverflowError
+  puts "overflow"
+end
+def f
+  return 1
+ensure
+  puts "ensured"
+end
+puts f
+puts [3, 4].each { |v| begin; break v if v == 4; ensure; puts "e#{v}"; end }
+def deep(n)
+  n == 0 ? raise(ArgumentError.new("deep")) : deep(n - 1)
+end
+begin
+  deep(5)
+rescue ex : ArgumentError | KeyError
+  puts ex.message
+end
+begin
+  begin
+    raise "inner"
+  rescue e
+    raise MyError.new("outer from #{e.message}")
+  end
+rescue e
+  puts e.message
+end
+n = [1, 2].find { |v| v > 5 }
+begin
+  puts n.not_nil!
+rescue e : NilError
+  puts "nil!"
+end
