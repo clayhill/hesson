@@ -1,0 +1,202 @@
+# Graphs, grids and dynamic programming
+class PriorityQueue
+  def initialize(&better)
+    @items = []
+    @better = better
+  end
+  def push(item)
+    @items.push(item)
+    i = @items.size - 1
+    while i > 0
+      parent = (i - 1) / 2
+      break unless @better.call(@items[i], @items[parent])
+      swap(i, parent)
+      i = parent
+    end
+    self
+  end
+  alias << push
+  def pop
+    return if @items.empty?
+    swap(0, @items.size - 1)
+    top = @items.pop
+    sift(0)
+    top
+  end
+  def empty?; @items.empty?; end
+  def size; @items.size; end
+  private
+  def swap(a, b)
+    @items[a], @items[b] = @items[b], @items[a]
+  end
+  def sift(i)
+    loop do
+      best = i
+      [2 * i + 1, 2 * i + 2].each do |c|
+        best = c if c < @items.size && @better.call(@items[c], @items[best])
+      end
+      return if best == i
+      swap(i, best)
+      i = best
+    end
+  end
+end
+class Graph
+  attr_reader :edges
+  def initialize
+    @edges = Hash.new { |h, k| h[k] = {} }
+  end
+  def connect(a, b, w = 1)
+    @edges[a][b] = w
+    @edges[b][a] = w
+    self
+  end
+  def dijkstra(from)
+    dist = { from => 0 }
+    prev = {}
+    queue = PriorityQueue.new { |x, y| x[1] < y[1] }
+    queue << [from, 0]
+    while (item = queue.pop)
+      node, d = item
+      next if d > dist[node]
+      @edges[node].each do |to, w|
+        nd = d + w
+        if !dist.key?(to) || nd < dist[to]
+          dist[to] = nd
+          prev[to] = node
+          queue.push([to, nd])
+        end
+      end
+    end
+    [dist, prev]
+  end
+  def path(from, to)
+    dist, prev = dijkstra(from)
+    return nil unless dist.key?(to)
+    out = [to]
+    out.unshift(prev[out.first]) until out.first == from
+    out
+  end
+  def components
+    seen = {}
+    groups = []
+    @edges.keys.each do |start|
+      next if seen.key?(start)
+      stack = [start]
+      group = []
+      while (n = stack.pop)
+        next if seen.key?(n)
+        seen[n] = true
+        group << n
+        stack.concat(@edges[n].keys)
+      end
+      groups << group.sort unless group.empty?
+    end
+    groups
+  end
+end
+g = Graph.new
+g.connect("a", "b", 7).connect("a", "c", 3).connect("c", "b", 1).connect("b", "d", 2).connect("x", "y")
+p g.path("a", "d"), g.path("a", "x")
+dist, _ = g.dijkstra("a")
+puts dist.sort.map { |k, v| "#{k}#{v}" }.join(" ")
+class Grid
+  DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]]
+  attr_reader :w, :h
+  def initialize(text)
+    @rows = text.lines.map { |l| l.chomp.chars }
+    @h = @rows.size
+    @w = @rows.first.size
+  end
+  def [](x, y); @rows[y][x]; end
+  def []=(x, y, v)
+    @rows[y][x] = v
+  end
+  def inside?(x, y); x >= 0 && y >= 0 && x < w && y < h; end
+  def find(ch)
+    @rows.each_with_index do |row, y|
+      row.each_with_index { |c, x| return [x, y] if c == ch }
+    end
+    nil
+  end
+  def neighbours(x, y)
+    DIRS.map { |dx, dy| [x + dx, y + dy] }.select { |nx, ny| inside?(nx, ny) && self[nx, ny] != "#" }
+  end
+  def bfs(from, to)
+    sx, sy = from
+    queue = [[sx, sy, 0]]
+    seen = { from => true }
+    while !queue.empty?
+      x, y, d = queue.shift
+      return d if [x, y] == to
+      neighbours(x, y).each do |n|
+        next if seen.key?(n)
+        seen[n] = true
+        queue << [n[0], n[1], d + 1]
+      end
+    end
+    -1
+  end
+  def flood(x, y, ch)
+    return 0 if !inside?(x, y) || self[x, y] != "."
+    self[x, y] = ch
+    1 + DIRS.sum { |dx, dy| flood(x + dx, y + dy, ch) }
+  end
+  def to_s; @rows.map(&:join).join("\n"); end
+end
+maze = Grid.new("S.#...\n..#.#.\n.##.#.\n....#E\n")
+s = maze.find("S")
+e = maze.find("E")
+puts maze.bfs(s, e) if s && e
+p maze.find("Z")
+puts maze.flood(3, 0, "~"), maze
+def knapsack(items, cap)
+  best = Array.new(cap + 1, 0)
+  items.each do |weight, value|
+    cap.downto(weight) { |c| best[c] = [best[c], best[c - weight] + value].max }
+  end
+  best.last
+end
+puts knapsack([[2, 3], [3, 4], [4, 5], [5, 6]], 5)
+def lcs(a, b)
+  t = Array.new(a.size + 1) { Array.new(b.size + 1, "") }
+  a.each_char.with_index(1) do |x, i|
+    b.each_char.with_index(1) do |y, j|
+      t[i][j] = x == y ? t[i - 1][j - 1] + x : [t[i - 1][j], t[i][j - 1]].max_by(&:size)
+    end
+  end
+  t.last.last
+end
+puts lcs("AGGTAB", "GXTXAYB")
+def coins(amount, kinds, memo = {})
+  return 1 if amount == 0
+  return 0 if amount < 0 || kinds.empty?
+  key = [amount, kinds.size]
+  memo[key] ||= coins(amount - kinds.first, kinds, memo) + coins(amount, kinds.drop(1), memo)
+end
+puts coins(100, [50, 25, 10, 5, 1])
+def topo(deps)
+  order = []
+  state = {}
+  deps.keys.each { |k| topo_visit(k, deps, state, order) }
+  order
+end
+def topo_visit(n, deps, state, order)
+  st = state.fetch(n, :new)
+  return if st == :done
+  raise "cycle at #{n}" if st == :busy
+  state[n] = :busy
+  deps.fetch(n, []).each { |d| topo_visit(d, deps, state, order) }
+  state[n] = :done
+  order << n
+end
+p topo({ "app" => ["db", "log"], "db" => ["log"], "log" => [] })
+begin
+  topo({ "a" => ["b"], "b" => ["a"] })
+rescue => err
+  puts err.message
+end
+p (1..20).select { |n| (2..Math.sqrt(n).to_i).none? { |d| n % d == 0 } && n > 1 }
+p [3, 1, 2].permutation.to_a.length, [1, 2, 3, 4].combination(2).map(&:sum).uniq.sort
+p [[1, 2, 3], [4, 5, 6]].transpose, [1, 2, 3].zip([4, 5, 6]).map { |a, b| a * b }.sum
+p g.components

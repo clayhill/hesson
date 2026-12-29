@@ -1,0 +1,170 @@
+# Spreadsheet, expression evaluator with precedence, undo-able grid, template engine
+class Sheet
+  class Cycle < StandardError; end
+  def initialize; @cells = {}; @busy = []; end
+  def set(ref, value)
+    @cells[ref] = value
+    self
+  end
+  def get(ref)
+    raise Cycle, "cycle: #{(@busy + [ref]).join("->")}" if @busy.include?(ref)
+    raw = @cells[ref]
+    return 0 if raw.nil?
+    return raw.to_i unless raw.start_with?("=")
+    @busy.push(ref)
+    begin
+      Calc.new(raw[1..-1], self).value
+    ensure
+      @busy.pop
+    end
+  end
+end
+class Calc
+  PREC = { "+" => 1, "-" => 1, "*" => 2, "/" => 2 }
+  def initialize(text, sheet)
+    @toks = tokenize(text)
+    @sheet = sheet
+  end
+  def value
+    v = expr(0)
+    raise ArgumentError, "unexpected #{@toks.first}" unless @toks.empty?
+    v
+  end
+  private
+  def tokenize(text)
+    toks = []
+    cur = ""
+    text.each_char do |c|
+      if "+-*/()".include?(c)
+        toks << cur unless cur.empty?
+        cur = ""
+        toks << c
+      elsif c != " "
+        cur += c
+      end
+    end
+    toks << cur unless cur.empty?
+    toks
+  end
+  def expr(min)
+    left = atom
+    while (op = @toks.first) && PREC.key?(op) && PREC[op] >= min
+      @toks.shift
+      right = expr(PREC[op] + 1)
+      left = apply(op, left, right)
+    end
+    left
+  end
+  def atom
+    t = @toks.shift
+    raise ArgumentError, "unexpected end" if t.nil?
+    if t == "("
+      v = expr(0)
+      raise ArgumentError, "missing )" unless @toks.shift == ")"
+      v
+    elsif t == "-"
+      -atom
+    elsif t[0] >= "0" && t[0] <= "9"
+      t.to_i
+    else
+      @sheet.get(t)
+    end
+  end
+  def apply(op, a, b)
+    case op
+    when "+" then a + b
+    when "-" then a - b
+    when "*" then a * b
+    when "/" then a / b
+    else raise ArgumentError, "bad operator #{op}"
+    end
+  end
+end
+sh = Sheet.new
+sh.set("A1", "5").set("A2", "=A1*2+1").set("A3", "=(A1+A2)*-2").set("B1", "=A3/(A1-5)").set("C1", "=C2").set("C2", "=C1+1").set("D1", "=1+").set("D2", "=2-3-4")
+%w[A1 A2 A3 B1 C1 D1 D2 Z9].each do |ref|
+  begin
+    puts "#{ref}: #{sh.get(ref)}"
+  rescue ZeroDivisionError
+    puts "#{ref}: #DIV/0"
+  rescue Sheet::Cycle, ArgumentError => e
+    puts "#{ref}: #{e.class} #{e.message}"
+  end
+end
+class Template
+  def initialize(src); @src = src; end
+  def render(vars)
+    out = ""
+    rest = @src
+    while (i = rest.index("{{"))
+      j = rest.index("}}")
+      break unless j
+      out += rest[0...i]
+      name, filter = rest[i + 2...j].split("|").map(&:strip)
+      v = vars.fetch(name, "")
+      v = case filter
+          when "up" then v.upcase
+          when "rev" then v.reverse
+          else v
+          end
+      out += v
+      rest = rest[j + 2..-1]
+    end
+    out + rest
+  end
+end
+puts Template.new("Hi {{ name | up }}, {{greet}}{{none}}! {{name|rev}}").render("name" => "Bo", "greet" => "yo")
+class Life
+  attr_reader :cells
+  def initialize(rows)
+    @h, @w = rows.size, rows[0].size
+    @cells = rows.map { |r| r.chars.map { |c| c == "#" } }
+  end
+  def step
+    @cells = (0...@h).map do |y|
+      (0...@w).map do |x|
+        n = around(x, y)
+        n == 3 || (@cells[y][x] && n == 2)
+      end
+    end
+    self
+  end
+  def around(x, y)
+    n = 0
+    (-1..1).each do |dy|
+      (-1..1).each do |dx|
+        next if dx == 0 && dy == 0
+        n += 1 if @cells[(y + dy) % @h][(x + dx) % @w]
+      end
+    end
+    n
+  end
+  def to_s; @cells.map { |r| r.map { |c| c ? "#" : "." }.join }.join("\n"); end
+end
+g = Life.new([".....", "..#..", "..#..", "..#..", "....."])
+puts g.step, "", g.step, g.cells.flatten.count(true)
+class Maybe
+  def self.of(v); v.nil? ? Nothing.new : Some.new(v); end
+end
+class Some < Maybe
+  def initialize(v); @v = v; end
+  def map; Maybe.of(yield(@v)); end
+  def or(_); @v; end
+end
+class Nothing < Maybe
+  def map; self; end
+  def or(x); x; end
+end
+puts Maybe.of(5).map { |x| x + 1 }.or(0)
+puts Maybe.of(5).map { |x| x > 9 ? x : nil }.or(-1)
+def zipmap(a, b); a.each_with_index.map { |x, i| yield x, b[i] }; end
+p zipmap([1, 2], [3, 4]) { |x, y| x * y }
+def fetch_all(keys, h)
+  keys.map do |k|
+    h.fetch(k)
+  rescue KeyError
+    -1
+  end
+end
+p fetch_all(%w[a z], { "a" => 1 })
+puts [1, 2, 3, 4].each_slice(2).map { |a, b| a * b }.sum, (1..4).each_cons(2).to_a.inspect

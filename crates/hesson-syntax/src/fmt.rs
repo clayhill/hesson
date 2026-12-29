@@ -27,7 +27,7 @@ pub fn format(src: &str) -> Result<String, Diag> {
         let l = line_of(lo.min(src.len().saturating_sub(1)));
         let last = line_of(hi.max(lo + 1) - 1);
         let new_line = first || i > 0 && line_of(toks[i - 1].span.lo as usize) != l;
-        let stmt_start = matches!(prev, None | Some(Tok::Newline | Tok::Op("=" | "(" | "[" | "{" | "," | "|" | "||=" | "=>" | "->" | "<<" | "+=" | "&&" | "||" | "?" | ":") | Tok::Kw("then" | "else" | "do" | "return" | "and" | "or" | "not")));
+        let stmt_start = matches!(prev, None | Some(Tok::Newline | Tok::Op("=" | "(" | "[" | "{" | "," | "|" | "||=" | "=>" | "->" | "<<" | "+=" | "&&" | "||" | "?" | ":") | Tok::Kw("then" | "else" | "do" | "and" | "or" | "not")));
         let (mut open, mut close) = (0, 0);
         match &t.tok {
             Tok::MacroBody | Tok::MacroCode | Tok::Str(_) => {

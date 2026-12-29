@@ -58,6 +58,11 @@ pub type Site = (Span, *const Def, u32);
 
 
 pub struct InstState {
+    /// A `yield` uses what the block returns
+    pub empties: Vec<(Span, Ty)>,
+    pub block_used: bool,
+    /// Names this instance in `ret_over`, so that the next run finds it again
+    pub key: String,
     pub state: State,
     /// More than one call uses this
     pub shared: bool,
@@ -97,6 +102,17 @@ pub struct Checker {
     /// Classes taken to be never created, and those for which that proved wrong
     pub dead: HashSet<ClassId>,
     pub live: HashSet<ClassId>,
+    /// Methods that store blocks whose results have different types
+    pub void_blocks: HashSet<*const Def>,
+    /// Item types that lists passed to constructors need, by parameter
+    pub param_over: HashMap<(*const Def, usize), Ty>,
+    /// What earlier attempts at a constant found out
+    pub global_fx: HashMap<usize, (HashMap<Slot, Ty>, Diag)>,
+    /// Methods whose result type was guessed
+    pub guessed: Vec<InstId>,
+    pub first_problem: Option<Diag>,
+    pub param_seen: HashMap<(*const Def, usize), Ty>,
+    pub keys: Vec<(ClassId, Vec<Ty>, InstId, InstId)>,
 
     // Reset on every restart
     pub subst: Vec<Option<Ty>>,
@@ -119,6 +135,7 @@ pub struct Checker {
 }
 
 /// Type-check a program.
+#[allow(clippy::result_large_err)]
 pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
     let mut c = Checker {
         sm: input.sm,
@@ -136,6 +153,13 @@ pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
         created: HashSet::new(),
         dead: HashSet::new(),
         live: HashSet::new(),
+        void_blocks: HashSet::new(),
+        param_over: HashMap::new(),
+        param_seen: HashMap::new(),
+        first_problem: None,
+        guessed: vec![],
+        global_fx: HashMap::new(),
+        keys: vec![],
         subst: vec![],
         progress: 0,
         round_vars: 0,
@@ -175,7 +199,11 @@ impl Checker {
             self.reset();
             match self.infer_program() {
                 Ok(main) => return Ok(main),
-                Err(Stop::Err(d)) | Err(Stop::Stuck(d)) => return Err(d),
+                Err(Stop::Err(d)) | Err(Stop::Stuck(d)) => {
+                    // Trying `[]` as a list of nil is a guess; do not report what follows from it
+                    let guess = !self.guessed.is_empty() || d.msg.contains("Nil") || d.msg.contains("cannot tell");
+                    return Err(self.first_problem.take().filter(|_| guess).unwrap_or(d));
+                }
                 Err(Stop::Restart | Stop::Again) => {}
             }
         }
@@ -189,6 +217,11 @@ impl Checker {
         self.by_def.clear();
         self.objs.clear();
         self.created.clear();
+        self.keys.clear();
+        self.param_seen.clear();
+        self.first_problem = None;
+        self.guessed.clear();
+        self.global_fx.clear();
         self.globals.clear();
         self.global_state.clear();
         self.in_pending = false;
@@ -248,7 +281,12 @@ impl Checker {
             }
             objects.push((class, args, ivars));
         }
+        let mut keys = std::mem::take(&mut self.keys);
+        for k in &mut keys {
+            k.1 = k.1.iter().map(|t| self.resolve(t)).collect();
+        }
         Program {
+            keys,
             sm: self.sm,
             classes: self.classes,
             insts,
@@ -330,6 +368,7 @@ impl Checker {
             extern_: None,
             defs: vec![],
             sdefs: vec![],
+            extend_self: false,
             macros: HashMap::new(),
             ivar_decls: vec![],
             ivar_inits: vec![],
@@ -360,14 +399,14 @@ impl Checker {
     }
 
     fn collect(&mut self, items: &[Expr], class: Option<ClassId>) -> Result<(), Diag> {
-        let mut private = false;
+        let mut mode = (Vis::Public, false);
         for e in items {
-            self.collect_item(e, class, &mut private)?;
+            self.collect_item(e, class, &mut mode)?;
         }
         Ok(())
     }
 
-    fn collect_item(&mut self, e: &Expr, class: Option<ClassId>, private: &mut bool) -> Result<(), Diag> {
+    fn collect_item(&mut self, e: &Expr, class: Option<ClassId>, mode: &mut (Vis, bool)) -> Result<(), Diag> {
         let scope = class.map_or(String::new(), |c| self.classes[c].name.clone());
         match &e.kind {
             K::Class(d) => {
@@ -418,14 +457,20 @@ impl Checker {
             }
             K::Def(d) => {
                 let mut d = d.clone();
-                if *private && !d.on_self {
-                    Rc::make_mut(&mut d).private = true;
+                if class.is_some_and(|c| self.classes[c].extend_self) && !d.on_self {
+                    self.add_def(Rc::new(Def { on_self: true, ..(*d).clone() }), class);
+                }
+                if mode.0 != Vis::Public && !d.on_self {
+                    Rc::make_mut(&mut d).vis = mode.0;
+                }
+                if mode.1 {
+                    self.add_def(Rc::new(Def { on_self: true, vis: Vis::Public, ..(*d).clone() }), class);
                 }
                 self.add_def(d, class);
             }
-            K::Private(None) => *private = true,
+            K::Private(None) => mode.0 = Vis::Private,
             K::Private(Some(d)) => {
-                let mut p = true;
+                let mut p = (Vis::Private, false);
                 self.collect_item(d, class, &mut p)?;
             }
             K::Macro(m) => {
@@ -434,9 +479,9 @@ impl Checker {
                     None => self.macros.insert(m.name.clone(), m.clone()),
                 };
             }
-            K::Block(b) if !b.is_empty() && b.iter().all(|e| matches!(e.kind, K::Include(_))) => {
+            K::Block(b) if !b.is_empty() && b.iter().all(|e| matches!(e.kind, K::Include(_) | K::Class(_) | K::Def(_))) => {
                 for e in b {
-                    self.collect_item(e, class, private)?;
+                    self.collect_item(e, class, mode)?;
                 }
             }
             K::Include(t) => {
@@ -489,6 +534,33 @@ impl Checker {
                 let code = self.expand_code(*s, info, HashMap::new(), &[])?;
                 self.collect(&code, class)?;
             }
+            K::Call(c) if c.recv.is_none() && c.name == "alias_method" && self.find_macro("alias_method", class).is_none() => {
+                let [K::Sym(new), K::Sym(old)] = &c.args.iter().map(|a| a.value.kind.clone()).collect::<Vec<_>>()[..] else {
+                    return Err(Diag::new(e.span, "`alias_method` takes two symbols: the new name and the old one"));
+                };
+                let found: Vec<Rc<Def>> = match class {
+                    Some(c) => self.ancestors(c).into_iter().map(|a| self.classes[a].defs.iter().filter(|d| d.name == *old).cloned().collect::<Vec<_>>()).find(|v| !v.is_empty()).unwrap_or_default(),
+                    None => self.funcs.get(old).cloned().unwrap_or_default(),
+                };
+                if found.is_empty() {
+                    return Err(Diag::new(e.span, format!("there is no method `{old}` to alias")));
+                }
+                for d in found {
+                    self.add_def(Rc::new(Def { name: new.clone(), ..(*d).clone() }), class);
+                }
+            }
+            K::Ident(n) if class.is_some() && matches!(n.as_str(), "public" | "protected" | "module_function") => match n.as_str() {
+                "public" => mode.0 = Vis::Public,
+                "protected" => mode.0 = Vis::Protected,
+                _ => mode.1 = true,
+            },
+            // `protected :a, :b`, `extend self` and the like
+            K::Call(c) if class.is_some() && c.recv.is_none() && matches!(c.name.as_str(), "public" | "protected" | "private" | "private_class_method" | "module_function" | "extend") => {
+                let class = class.unwrap();
+                for a in &c.args {
+                    self.modify(class, &c.name, &a.value)?;
+                }
+            }
             // A macro call that defines things
             K::Call(_) | K::Ident(_) => {
                 let (name, args, block): (&str, &[Arg], _) = match &e.kind {
@@ -515,6 +587,63 @@ impl Checker {
                 return Err(Diag::new(e.span, "code in a class body must be a definition or a macro call"));
             }
             _ => self.main_body.push(e.clone()),
+        }
+        Ok(())
+    }
+
+    /// Change how methods that already exist can be called.
+    fn modify(&mut self, class: ClassId, how: &str, what: &Expr) -> Result<(), Diag> {
+        let scope = self.classes[class].name.clone();
+        let on_self = |d: &Rc<Def>| Rc::new(Def { on_self: true, vis: Vis::Public, ..(**d).clone() });
+        match (&what.kind, how) {
+            (K::SelfRef, "extend") => {
+                for d in self.classes[class].defs.clone() {
+                    self.add_def(on_self(&d), Some(class));
+                }
+                self.classes[class].extend_self = true;
+            }
+            (K::Const(n), "extend") => {
+                let Some(m) = self.find_class(&scope, n).filter(|m| self.classes[*m].module) else {
+                    return Err(Diag::new(what.span, format!("undefined module `{n}`")));
+                };
+                for k in self.ancestors(m) {
+                    for d in if self.classes[k].module { self.classes[k].defs.clone() } else { vec![] } {
+                        self.add_def(on_self(&d), Some(class));
+                    }
+                }
+            }
+            (K::Def(d), "protected" | "public") => {
+                let vis = if how == "public" { Vis::Public } else { Vis::Protected };
+                self.add_def(Rc::new(Def { vis, ..(**d).clone() }), Some(class));
+            }
+            (K::Def(d), "private_class_method") if d.on_self => self.add_def(Rc::new(Def { vis: Vis::Private, ..(**d).clone() }), Some(class)),
+            (K::Def(d), "module_function") => {
+                self.add_def(d.clone(), Some(class));
+                self.add_def(on_self(d), Some(class));
+            }
+            (K::Sym(n), _) if how != "extend" => {
+                let k = &mut self.classes[class];
+                let list = if how == "private_class_method" { &mut k.sdefs } else { &mut k.defs };
+                let mut found = vec![];
+                for d in list.iter_mut().filter(|d| d.name == *n) {
+                    match how {
+                        "module_function" => {}
+                        "public" => Rc::make_mut(d).vis = Vis::Public,
+                        "protected" => Rc::make_mut(d).vis = Vis::Protected,
+                        _ => Rc::make_mut(d).vis = Vis::Private,
+                    }
+                    found.push(d.clone());
+                }
+                if found.is_empty() {
+                    return Err(Diag::new(what.span, format!("there is no method `{n}` here yet")));
+                }
+                if how == "module_function" {
+                    for d in found {
+                        self.add_def(on_self(&d), Some(class));
+                    }
+                }
+            }
+            _ => return Err(Diag::new(what.span, format!("`{how}` cannot be used with this"))),
         }
         Ok(())
     }
@@ -870,8 +999,10 @@ impl Checker {
             };
             out.extend(self.mro(p, &pargs));
         }
+        // Modules also list Object, which has to come after the parent class
         let mut seen = HashSet::new();
-        out.retain(|(c, _)| seen.insert(*c));
+        out.retain(|(k, _)| *k != OBJECT && seen.insert(*k));
+        out.push((OBJECT, vec![]));
         out
     }
 
@@ -904,7 +1035,7 @@ impl Checker {
                 let args = args.iter().map(|t| self.resolve_type(t, scope, tenv, free)).collect::<R<Vec<_>>>()?;
                 // A program's class `T` must not capture the `T` of the core library
                 let own = !(n.len() == 1 && self.sm.file(t.span.file).internal);
-                let Some(c) = Some(()).filter(|_| own).and_then(|_| self.find_class(scope, n)) else {
+                let Some(c) = (if own { self.find_class(scope, n) } else { None }) else {
                     if free && n.len() == 1 {
                         let v = self.fresh();
                         tenv.insert(n.clone(), v.clone());

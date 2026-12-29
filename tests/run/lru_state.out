@@ -1,0 +1,28 @@
+["a", "c"]
+nil
+1
+bad: name missing, qty negative
+ok: fine
+[[:kw, "let"], [:id, "x"], [:op, "="], [:num, "42"], [:kw, "print"], [:id, "x"], [:op, "+"], [:num, "1"]]
+(3 -> 2 -> 1)
+(3 -> 2 -> 1)
+(3 -> 1)
+(1)
+[1, 2, 2, 3, 6, 8, 9]
+["apple", "fig", "pear"]
+[1, 2, 3, 4, 5, 7]
+2
+nil
+7
+AC AB CB AC BA BC AC
+6
+"[[1, 2], [2, 1]]"
+3
+13
+13
+{a: 1, b: 2}
+[3, 2, 1]
+24
+["ab", "cd", "e"]
+bad int: ArgumentError
+done

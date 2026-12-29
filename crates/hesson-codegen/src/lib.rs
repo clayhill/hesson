@@ -10,7 +10,7 @@ use expr::BodyGen;
 use hesson_syntax::ast::Def;
 use hesson_typeck::hir::*;
 use names::{ident, Names};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 pub struct Output {
     pub rust: String,
@@ -25,6 +25,8 @@ struct Key {
     on_self: bool,
     args: Vec<Option<Ty>>,
     block: Option<(Option<Vec<Ty>>, Ty)>,
+    /// One copy may have been widened by where its result goes
+    ret: Ty,
 }
 
 /// Where a compiled method lives and what it is called.
@@ -44,6 +46,8 @@ pub(crate) struct Gen<'a> {
     targets: HashMap<InstId, Target>,
     queue: VecDeque<InstId>,
     fn_names: Names,
+    /// Every name a Rust function can start from; local variables must not hide them
+    pub fn_bases: HashSet<String>,
     type_names: Names,
     method_names: HashMap<String, Names>,
     objects: HashMap<(ClassId, Vec<Ty>), String>,
@@ -62,6 +66,11 @@ pub fn generate(p: &Program) -> Output {
         targets: HashMap::new(),
         queue: VecDeque::new(),
         fn_names: Names::new(&["main", "hesson_main", "report", "FILES", "LINES"]),
+        fn_bases: p.insts.iter().map(|i| match &i.self_ty {
+            None => names::method(&i.name),
+            Some(Ty::Con(c, _) | Ty::Exact(c, _)) => format!("{}_{}", ident(&names::snake(&p.classes[*c].name)), names::method(&i.name)),
+            Some(_) => String::new(),
+        }).collect(),
         type_names: Names::new(names::TYPES),
         method_names: HashMap::new(),
         objects: HashMap::new(),
@@ -112,11 +121,12 @@ impl Gen<'_> {
     pub fn target(&mut self, id: InstId) -> Target {
         let i = &self.p.insts[id];
         let key = Key {
-            def: i.def.as_ref().map_or(std::ptr::null(), |d| std::rc::Rc::as_ptr(d)),
+            def: i.def.as_ref().map_or(std::ptr::null(), std::rc::Rc::as_ptr),
             self_ty: i.self_ty.clone(),
             on_self: i.on_self,
             args: i.args.clone(),
             block: i.block.clone(),
+            ret: i.ret.clone(),
         };
         let id = *self.canon.entry(key).or_insert(id);
         if let Some(t) = self.targets.get(&id) {
@@ -207,7 +217,7 @@ impl Gen<'_> {
 
     pub fn ty(&mut self, t: &Ty) -> String {
         match t {
-            Ty::Var(_) | Ty::Nil | Ty::Never | Ty::Meta(_) => "()".into(),
+            Ty::Var(_) | Ty::Nil | Ty::Void | Ty::Never | Ty::Meta(_) => "()".into(),
             Ty::Opt(t) => format!("Option<{}>", self.ty(t)),
             Ty::Tuple(v) => {
                 let v: Vec<String> = v.iter().map(|t| self.ty(t)).collect();
@@ -238,7 +248,7 @@ impl Gen<'_> {
 
     pub fn copy(&self, t: &Ty) -> bool {
         match t {
-            Ty::Var(_) | Ty::Nil | Ty::Never | Ty::Meta(_) => true,
+            Ty::Var(_) | Ty::Nil | Ty::Void | Ty::Never | Ty::Meta(_) => true,
             Ty::Opt(t) => self.copy(t),
             Ty::Tuple(v) => v.iter().all(|t| self.copy(t)),
             Ty::Con(c, _) => matches!(*c, INT | FLOAT | BOOL | SYM | RANGE),
@@ -273,8 +283,20 @@ impl Gen<'_> {
             let v = if matches!(t, Ty::Opt(_)) { "new(None)" } else if *t == Ty::Nil { "new(())" } else { "unset()" };
             init.push_str(&format!("{n}: {kind}::{v},\n"));
         }
+        let key = self.p.keys.iter().find(|k| k.0 == c && k.1 == args).map(|k| (k.2, k.3));
+        let compare = match key {
+            None => format!("rt::reference!({name}, {name}Data);"),
+            Some((h, e)) => {
+                let (h, eq) = (self.target(h).name, self.target(e).name);
+                let to = self.p.insts[e].args[0].clone().unwrap();
+                let me = if self.p.is_poly(c) { Ty::Exact(c, args.to_vec()) } else { Ty::Con(c, args.to_vec()) };
+                let body = self.p.insts[e].body.as_ref().unwrap();
+                let other = BodyGen::new(self, body, None, "()".into()).convert("other.clone()".into(), &me, &to, true);
+                format!("rt::reference!({name}, {name}Data, |this, other| this.{eq}({other}), |this| this.{h}());")
+            }
+        };
         self.types_out[slot] = format!(
-            "#[derive(Clone)]\npub struct {name}(Rc<{name}Data>);\n\npub struct {name}Data {{\n{fields}}}\n\nrt::reference!({name}, {name}Data);\n\nimpl {name} {{\nfn alloc() -> {name} {{\n{name}(Rc::new({name}Data {{\n{init}}}))\n}}\n}}\n"
+            "#[derive(Clone)]\npub struct {name}(Rc<{name}Data>);\n\npub struct {name}Data {{\n{fields}}}\n\n{compare}\n\nimpl {name} {{\nfn alloc() -> {name} {{\n{name}(Rc::new({name}Data {{\n{init}}}))\n}}\n}}\n"
         );
         name
     }

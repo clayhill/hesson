@@ -1,0 +1,7 @@
+class Account
+  def initialize(@balance = 5); end
+
+  protected def balance = @balance
+end
+
+puts Account.new.balance

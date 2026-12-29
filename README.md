@@ -136,7 +136,11 @@ end
 ## Differences from Ruby
 
 - `list[9]` raises when missing; `list[9]?` returns nil.
-- Arrays hold one type. For a fixed mix, use a tuple: `{1, "a"}`.
+- `hash[key]` raises on a missing key, unless the code around it deals with nil:
+  `hash[key] || 0`, `if hash[key]`, `hash[key].nil?`.
+- Arrays hold one type. A list that mixes types, such as `[1, "a"]`, is a tuple:
+  it can be read, passed on and taken apart, but not changed.
+- Both branches of an `if` that is used as a value must have the same type, or nil.
 - Strings are immutable: `s += "x"`, not `s << "x"`.
 - Integers are 64-bit and raise on overflow.
 - There is no `eval`, `send` or global variable.
@@ -145,8 +149,9 @@ end
 
 ## Not there yet
 
+- Union types other than `T?`, so also hashes with mixed values
 - Threads or async
-- Union types other than `T?`
+- `**options`, nested targets such as `(a, b), c = ...`, and lazy enumerators
 - Built-in regular expressions (use the `regex` crate as above)
 - An editor language server
 - Incremental checking: the whole program is checked on every run
@@ -161,6 +166,6 @@ cargo test
 
 This compiles and runs every program in `tests/run`, `tests/errors` and
 `examples`, and compares the output with the `.out` file beside it.
-`tests/run/ruby*.hsn` are also valid Ruby and print what Ruby prints, except for
-two float details in `ruby3`. [docs/DESIGN.md](docs/DESIGN.md) explains how the
+About half of the programs in `tests/run` were also run with Ruby and print the
+same there (hashes in the style of Ruby 3.4: `{a: 1}`). [docs/DESIGN.md](docs/DESIGN.md) explains how the
 compiler works and why.

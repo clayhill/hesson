@@ -1,0 +1,173 @@
+# Observer, command/undo, iterator protocol, builder, simple VM, JSON-like writer
+class Command
+  attr_reader :name
+  def initialize(name, run, undo)
+    @name, @run, @undo = name, run, undo
+  end
+  def execute; @run.call; end
+  def revert; @undo.call; end
+end
+class Editor
+  attr_reader :text
+  def initialize; @text = ""; @done = []; @undone = []; end
+  def type(s)
+    before = @text
+    perform(Command.new("type #{s}", -> { @text += s }, -> { @text = before }))
+  end
+  def erase(n)
+    before = @text
+    perform(Command.new("erase", -> { @text = @text[0...-n] }, -> { @text = before }))
+  end
+  def undo
+    c = @done.pop
+    return false unless c
+    c.revert
+    @undone.push(c)
+    true
+  end
+  def redo!
+    if (c = @undone.pop)
+      c.execute
+      @done << c
+    end
+    self
+  end
+  def history; @done.map(&:name); end
+  private
+  def perform(c)
+    c.execute
+    @done << c
+    @undone.clear
+    self
+  end
+end
+e = Editor.new
+e.type("hello").type(" world").erase(3)
+puts e.text
+e.undo; puts e.text
+e.undo; e.redo!; puts e.text, e.history.inspect
+puts e.undo, e.undo, e.undo, e.text.inspect
+class VM
+  class Error < StandardError
+    attr_reader :pc
+    def initialize(msg, pc)
+      super("#{msg} at #{pc}")
+      @pc = pc
+    end
+  end
+  OPS = {
+    add: ->(a, b) { a + b },
+    sub: ->(a, b) { a - b },
+    mul: ->(a, b) { a * b },
+  }
+  def initialize(code); @code = code; @stack = []; @pc = 0; @vars = {}; end
+  def run
+    while @pc < @code.size
+      op, arg = @code[@pc]
+      @pc += 1
+      case op
+      when :push then @stack.push(arg)
+      when :add, :sub, :mul
+        b, a = pop, pop
+        @stack.push(OPS[op].call(a, b))
+      when :jnz then @pc = arg if pop != 0
+      when :dup then @stack.push(@stack.last)
+      when :store then @vars[arg] = pop
+      when :load then @stack.push(@vars.fetch(arg) { raise Error.new("no var", @pc) })
+      else raise Error.new("bad op #{op}", @pc)
+      end
+    end
+    @stack.last
+  end
+  private
+  def pop
+    raise Error.new("empty stack", @pc) if @stack.empty?
+    @stack.pop
+  end
+end
+puts VM.new([[:push, 2], [:push, 3], [:add, 0], [:push, 4], [:mul, 0]]).run
+puts VM.new([[:push, 5], [:store, 0], [:push, 1], [:store, 1], [:load, 0], [:load, 1], [:mul, 0], [:store, 1], [:load, 0], [:push, 1], [:sub, 0], [:dup, 0], [:store, 0], [:jnz, 4], [:load, 1]]).run
+begin
+  VM.new([[:pop, 0]]).run
+rescue VM::Error => x
+  puts x.message, x.pc
+end
+begin
+  VM.new([[:add, 0]]).run
+rescue => x
+  puts x.message
+end
+class Fib2
+  include Enumerable
+  def initialize(n); @n = n; end
+  def each
+    a, b = 0, 1
+    @n.times do
+      yield a
+      a, b = b, a + b
+    end
+  end
+end
+f = Fib2.new(10)
+p f.to_a, f.select(&:even?), f.each_slice(3).to_a, f.each_with_index.map { |x, i| x * i }.last, f.first(9).zip(f.drop(1)).first(2), f.min_by { |x| -x }, f.inject(:+), f.sort_by { |x| -x }.first, f.partition(&:odd?).map(&:size), f.reject(&:zero?).first, f.include?(21), f.count, f.first(3), f.each_cons(2).count, f.to_set.size, f.group_by { |x| x % 3 }.keys.sort, f.reduce { |a, b| [a, b].max }, f.sum
+class Query
+  def initialize(table); @table = table; @wheres = []; @order = nil; @limit = nil; end
+  def where(c); @wheres << c; self; end
+  def order(o); @order = o; self; end
+  def limit(n); @limit = n; self; end
+  def to_sql
+    sql = "SELECT * FROM #{@table}"
+    sql += " WHERE #{@wheres.join(" AND ")}" unless @wheres.empty?
+    sql += " ORDER BY #{@order}" if @order
+    sql += " LIMIT #{@limit}" if @limit
+    sql
+  end
+end
+puts Query.new("users").to_sql, Query.new("t").where("a = 1").where("b > 2").order("a").limit(5).to_sql
+class Tree
+  attr_reader :label, :kids
+  def initialize(label, kids = []); @label, @kids = label, kids; end
+  def depth; 1 + (kids.map(&:depth).max || 0); end
+  def render(indent = 0)
+    ([" " * indent + label] + kids.flat_map { |k| k.render(indent + 2) })
+  end
+  def each(&block)
+    block.call(self)
+    kids.each { |k| k.each(&block) }
+  end
+  def find(name)
+    return self if label == name
+    kids.each do |k|
+      hit = k.find(name)
+      return hit if hit
+    end
+    nil
+  end
+end
+t = Tree.new("root", [Tree.new("a", [Tree.new("a1")]), Tree.new("b")])
+puts t.render, t.depth, t.find("a1")&.label, t.find("zz").inspect
+names = []
+t.each { |n| names << n.label }
+p names
+def retrying(times)
+  tries = 0
+  begin
+    tries += 1
+    yield tries
+  rescue RuntimeError => e
+    retry if tries < times
+    "gave up: #{e.message}"
+  else
+    "fine after #{tries}"
+  ensure
+    puts "cleanup"
+  end
+end
+puts retrying(3) { |n| raise "no" if n < 3 }, retrying(2) { |n| raise "never" }
+def compose(f, g); ->(x) { g.call(f.call(x)) }; end
+puts compose(->(x) { x + 1 }, ->(x) { x * 10 }).call(1)
+adders = (1..3).map { |i| ->(x) { x + i } }
+p adders.map { |f| f.call(10) }
+curry = ->(a) { ->(b) { a * b } }
+puts curry.(3).(4), curry[3][5]
+puts [1, 2, 3].each_with_index.map { |x, i| [i, x] }.to_h.inspect

@@ -1,0 +1,9 @@
+P = Struct.new(:x, :f)
+a = P.new(1.5, nil)
+p a == P.new(1.5, nil), a.hash == P.new(1.5, nil).hash
+h = { a => 1 }
+p h[P.new(1.5, nil)], h.key?(P.new(2.5, nil))
+Q = Struct.new(:n, :act)
+f = ->(x) { x + 1 }
+q = Q.new("a", f)
+p q == Q.new("a", f), q.act.call(1), { q => 1 }[Q.new("a", f)]

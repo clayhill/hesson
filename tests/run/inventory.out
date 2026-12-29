@@ -1,0 +1,22 @@
+closed ann: 2160
+closed bob: 750
+OutOfStock: MUG: wanted 3, only 2 left (short 1)
+tried MUG
+UnknownProduct: no such product: XXX [XXX]
+tried XXX
+OutOfStock: LMP: wanted 5, only 1 left (short 4)
+tried LMP
+closed ann: 4599
+add(LMP)
+none
+closed
+1
+["ann", "bob", "ann"]
+7509
+ann: 6759
+bob: 750
+cat: 0
+Lamp            $45.99 x0
+Mug             $12.50 x2
+[["office", 2], ["small", 2], ["kitchen", 1]]
+office=2,small=2,kitchen=1

@@ -1,0 +1,115 @@
+# Things Rubyists do without thinking
+def fizz(n)
+  return "FizzBuzz" if n % 15 == 0
+  return "Fizz" if (n % 3).zero?
+  return "Buzz" if (n % 5).zero?
+  n.to_s
+end
+puts (1..15).map { |n| fizz(n) }.join(",")
+class Account
+  attr_reader :balance
+  def initialize(balance = 0); @balance = balance; end
+  def deposit(n)
+    raise ArgumentError unless n.positive?
+    @balance += n
+  end
+  def withdraw(n)
+    raise ArgumentError, "amount must be positive" unless n.positive?
+    raise "insufficient funds" if n > balance
+    @balance -= n
+  end
+end
+acc = Account.new
+acc.deposit(50)
+[-1, 70, 20].each do |n|
+  begin
+    acc.withdraw(n)
+    puts "ok #{acc.balance}"
+  rescue ArgumentError => e
+    puts "arg: #{e.message}"
+  rescue => e
+    puts "err: #{e.message} (#{e.class})"
+  end
+end
+begin
+  acc.deposit(0)
+rescue => e
+  puts e.message
+end
+memo = {}
+fib = ->(n) { n < 2 ? n : memo[n] ||= fib.(n - 1) + fib.(n - 2) }
+puts fib.(40)
+def fact(n); n <= 1 ? 1 : n * fact(n - 1); end
+puts fact(15)
+grid = Array.new(3) { Array.new(4, ".") }
+grid[1][2] = "#"
+grid[0][0] = "@"
+puts grid.map(&:join)
+grid.each_with_index do |row, y|
+  row.each_with_index do |c, x|
+    print x, ":", y, " " if c != "."
+  end
+end
+puts
+DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]].freeze
+def neighbours(x, y, w, h)
+  DIRS.map { |dx, dy| [x + dx, y + dy] }.select { |a, b| a >= 0 && b >= 0 && a < w && b < h }
+end
+p neighbours(0, 0, 3, 3), neighbours(1, 1, 3, 3).size
+def flood(grid, x, y, seen = {})
+  return 0 if seen[[x, y]] || grid[y][x] != "."
+  seen[[x, y]] = true
+  1 + neighbours(x, y, grid[0].size, grid.size).sum { |a, b| flood(grid, a, b, seen) }
+end
+puts flood(grid, 1, 0)
+scores = { "ann" => [90, 80], "bob" => [70] }
+scores.each { |name, list| puts "#{name.capitalize.ljust(5)} #{(list.sum / list.size.to_f).round(1)}" }
+best, _ = scores.max_by { |_, l| l.sum }
+puts best
+top = scores.sort_by { |n, l| -l.max }.first
+puts top[0], top[1].inspect
+word = "level"
+puts word == word.reverse ? "pal" : "no", "listen".chars.sort == "silent".chars.sort
+puts "the quick brown the lazy the end".split.each_with_object(Hash.new(0)) { |w, h| h[w] += 1 }.sort_by { |w, c| [-c, w] }.first(3).map { |w, c| "#{w}:#{c}" }.join(" ")
+primes = (2..50).select { |n| (2..Math.sqrt(n)).none? { |d| (n % d).zero? } }
+p primes
+sieve = Array.new(31, true)
+sieve[0] = sieve[1] = false
+(2..5).each { |i| (i * i).step(30, i) { |j| sieve[j] = false } if sieve[i] }
+p sieve.each_index.select { |i| sieve[i] }
+a, b = 0, 1
+a, b = b, a + b while b < 100
+p a, b
+x = if a > 50 then "big" else "small" end
+puts x
+y = while true do break "out" end
+puts y
+puts [3, 1, 2].max(2).inspect, [1, 2, 3, 4].min_by { |v| (v - 3).abs }
+v = [1, 2, 3, 4, 5]
+puts v[1..-1].sum, v[0..1].inspect, v.first, v.sum.fdiv(v.size), v.each_slice(2).to_a.length
+s = +""
+s += "a" * 3
+puts s, s.empty?, s.nil?
+puts 1_000_000.to_s.size, 0x1f, 0b101, 1e3.to_i, 5.0 / 2, 7 / 2, 7 % 3, -7.abs, 10.pow(3), 3.14.to_i, 3.99.floor, 3.01.ceil, 1.5.round, 2.5.round, 1234.567.round(2), 15.round(-1)
+i = 10
+i -= 3 until i < 0
+puts i
+puts (i < 0 and not i.zero?)
+case [1, 2]
+when [1, 2] then puts "pair"
+end
+case 5
+when 1..3 then puts "low"
+when 4..6 then puts "mid"
+end
+t = 15
+msg = case
+      when t < 10 then "cold"
+      when t < 20 then "mild"
+      else "hot"
+      end
+puts msg
+puts [1, 2, 3].include?(2) && !([] == [1])
+str = "a-b_c d"
+puts "%s and %s" % %w[x y], "%-10s|" % "hi", "%05d" % 42, "%.2f" % 2.0
+puts "done"

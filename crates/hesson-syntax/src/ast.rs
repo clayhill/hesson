@@ -102,6 +102,16 @@ pub struct BlockParam {
     pub captured: bool,
 }
 
+/// Who may call a method.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Vis {
+    Public,
+    /// Only on objects of the same class hierarchy, from inside its methods
+    Protected,
+    /// Only on `self`
+    Private,
+}
+
 #[derive(Clone, Debug)]
 pub struct Def {
     pub name: String,
@@ -114,7 +124,7 @@ pub struct Def {
     /// `extern def`: the Rust template.
     pub extern_: Option<String>,
     pub abstract_: bool,
-    pub private: bool,
+    pub vis: Vis,
     pub yields: bool,
 }
 
@@ -157,6 +167,8 @@ pub enum ExprKind {
     Sym(String),
     Array(Vec<Expr>, Option<TypeExpr>),
     Hash(Vec<(Expr, Expr)>, Option<(TypeExpr, TypeExpr)>),
+    /// `*list` inside an array literal
+    Splat(Box<Expr>),
     Tuple(Vec<Expr>),
     Range(Option<Box<Expr>>, Option<Box<Expr>>, bool),
     /// A local variable or a call without arguments.
@@ -232,7 +244,7 @@ impl Expr {
                 if let Some(b) = &c.block { blk(b, f) }
             }
             Super(Some(a)) => a.iter().for_each(|a| f(&a.value)),
-            Not(a) | IsA(a, _) | As(a, _) => f(a),
+            Not(a) | Splat(a) | IsA(a, _) | As(a, _) => f(a),
             If(c, a, b) => { f(c); all(a, f); all(b, f) }
             While { cond, body, .. } => { f(cond); all(body, f) }
             Case(s, w, e) => {
@@ -260,8 +272,14 @@ impl Expr {
 }
 
 /// Names of local variables assigned anywhere in `body`, one entry per assignment.
+/// Also lists `@name` for instance variables and `.name` for setters.
 pub fn assigned_names(body: &[Expr], out: &mut Vec<String>) {
-    let mut target = |e: &Expr| if let ExprKind::Ident(n) = &e.kind { out.push(n.clone()) };
+    let mut target = |e: &Expr| match &e.kind {
+        ExprKind::Ident(n) => out.push(n.clone()),
+        ExprKind::IVar(n) => out.push(format!("@{n}")),
+        ExprKind::Call(c) => out.push(format!(".{}", c.name)),
+        _ => {}
+    };
     for e in body {
         e.walk(&mut |e| match &e.kind {
             ExprKind::Assign(t, _) | ExprKind::OpAssign(t, _, _) | ExprKind::Declare(t, _, _) => target(t),

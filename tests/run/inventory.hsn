@@ -1,0 +1,203 @@
+# Inventory and orders
+class InventoryError < StandardError
+  attr_reader :sku
+  def initialize(sku, message)
+    super(message)
+    @sku = sku
+  end
+end
+class OutOfStock < InventoryError
+  def initialize(sku, wanted, available)
+    super(sku, "#{sku}: wanted #{wanted}, only #{available} left")
+    @wanted = wanted
+    @available = available
+  end
+  def shortfall
+    @wanted - @available
+  end
+end
+class UnknownProduct < InventoryError
+  def initialize(sku)
+    super(sku, "no such product: #{sku}")
+  end
+end
+class Product
+  attr_reader :sku, :name, :price, :tags
+  attr_accessor :stock
+  def initialize(sku, name, price, stock, tags = [])
+    @sku = sku
+    @name = name
+    @price = price
+    @stock = stock
+    @tags = tags
+  end
+  def in_stock?(quantity = 1)
+    stock >= quantity
+  end
+  def to_s
+    "#{name.ljust(12)} #{format_price(price).rjust(9)} x#{stock}"
+  end
+  def format_price(cents)
+    whole = cents / 100
+    rest = (cents % 100).to_s.rjust(2, "0")
+    "$#{whole}.#{rest}"
+  end
+end
+class Discount
+  attr_reader :name
+  def initialize(name)
+    @name = name
+  end
+  def amount(order)
+    0
+  end
+end
+class PercentOff < Discount
+  def initialize(percent)
+    super("#{percent}% off")
+    @percent = percent
+  end
+  def amount(order)
+    order.subtotal * @percent / 100
+  end
+end
+class BulkDiscount < Discount
+  def initialize(threshold, cents)
+    super("bulk")
+    @threshold = threshold
+    @cents = cents
+  end
+  def amount(order)
+    order.lines.select { |l| l.quantity >= @threshold }.map { |l| l.quantity * @cents }.sum
+  end
+end
+class Line
+  attr_reader :product, :quantity
+  def initialize(product, quantity)
+    @product = product
+    @quantity = quantity
+  end
+  def total
+    product.price * quantity
+  end
+end
+class Order
+  attr_reader :lines, :customer, :status
+  def initialize(customer)
+    @customer = customer
+    @lines = []
+    @discount = nil
+    @status = :open
+    @log = []
+  end
+  def add(product, quantity = 1)
+    raise OutOfStock.new(product.sku, quantity, product.stock) unless product.in_stock?(quantity)
+    existing = @lines.find { |l| l.product.sku == product.sku }
+    if existing
+      @lines.delete(existing)
+      @lines << Line.new(product, existing.quantity + quantity)
+    else
+      @lines << Line.new(product, quantity)
+    end
+    product.stock -= quantity
+    @log << [:add, product.sku]
+    self
+  end
+  def apply(discount)
+    @discount = discount
+    self
+  end
+  def subtotal
+    @lines.map(&:total).sum
+  end
+  def total
+    d = @discount
+    d ? subtotal - d.amount(self) : subtotal
+  end
+  def discount_name
+    @discount ? @discount.name : "none"
+  end
+  def close!
+    return false if @lines.empty?
+    @status = :closed
+    true
+  end
+  def history
+    @log.map { |kind, sku| "#{kind}(#{sku})" }.join(" > ")
+  end
+end
+class Store
+  def initialize
+    @products = {}
+    @orders = []
+    @listeners = Hash.new { |h, k| h[k] = [] }
+  end
+  def on(event, &block)
+    @listeners[event] << block
+  end
+  def emit(event, order)
+    @listeners[event].each { |l| l.call(order) }
+  end
+  def stock(*products)
+    products.each { |p| @products[p.sku] = p }
+  end
+  def find(sku)
+    @products.fetch(sku) { raise UnknownProduct.new(sku) }
+  end
+  def order(customer)
+    o = Order.new(customer)
+    yield o, self
+    @orders << o
+    emit(:closed, o) if o.close!
+    o
+  end
+  def revenue
+    @orders.reduce(0) { |sum, o| sum + o.total }
+  end
+  def by_customer
+    @orders.group_by(&:customer).map { |c, os| [c, os.map(&:total).sum] }.sort_by { |c, t| [-t, c] }
+  end
+  def low_stock(limit = 3)
+    @products.values.select { |p| p.stock < limit }.sort_by(&:name)
+  end
+  def tags
+    counts = Hash.new(0)
+    @products.each_value { |p| p.tags.each { |t| counts[t] += 1 } }
+    counts.sort_by { |t, n| [-n, t] }
+  end
+end
+store = Store.new
+store.stock(
+  Product.new("PEN", "Pen", 150, 20, %w[office small]),
+  Product.new("INK", "Ink", 899, 4, %w[office]),
+  Product.new("MUG", "Mug", 1250, 2, ["kitchen", "small"]),
+  Product.new("LMP", "Lamp", 4599, 1)
+)
+closed = []
+store.on(:closed) { |o| closed << o.customer }
+store.on(:closed) { |o| puts "closed #{o.customer}: #{o.total}" }
+store.order("ann") { |o, s| o.add(s.find("PEN"), 10).add(s.find("INK")).apply(PercentOff.new(10)) }
+store.order("bob") do |o, s|
+  o.add(s.find("PEN"), 5)
+  o.add(s.find("PEN"), 1)
+  o.apply(BulkDiscount.new(6, 25))
+end
+store.order("cat") { |o, s| }
+["MUG", "XXX", "LMP"].each_with_index do |sku, i|
+  begin
+    store.order("dan") { |o, s| o.add(s.find(sku), i + 3) }
+  rescue OutOfStock => e
+    puts "#{e.class}: #{e.message} (short #{e.shortfall})"
+  rescue InventoryError => e
+    puts "#{e.class}: #{e.message} [#{e.sku}]"
+  ensure
+    puts "tried #{sku}"
+  end
+end
+o = store.order("ann") { |x, s| x.add(s.find("LMP")) }
+puts o.history, o.discount_name, o.status, o.lines.length
+puts closed.inspect, store.revenue
+store.by_customer.each { |name, total| puts "#{name}: #{total}" }
+puts store.low_stock.map(&:to_s)
+puts store.tags.inspect
+puts store.tags.map { |t, n| "#{t}=#{n}" }.join(",")

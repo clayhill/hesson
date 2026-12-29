@@ -1,0 +1,45 @@
+class Maybe
+  def self.of(v); v.nil? ? Nothing.new : Some.new(v); end
+end
+class Some < Maybe
+  def initialize(v); @v = v; end
+  def map; Maybe.of(yield(@v)); end
+  def or(_); @v; end
+end
+class Nothing < Maybe
+  def map; self; end
+  def or(x); x; end
+end
+puts Maybe.of(5).map { |x| x + 1 }.or(0)
+puts Maybe.of(5).map { |x| x > 9 ? x : nil }.or(-1)
+# the block sees a wider or narrower result than another call of the same method
+class Box2
+  def initialize(v); @v = v; end
+  def pick; yield(@v); end
+end
+b = Box2.new(3)
+p b.pick { |x| x }, b.pick { |x| x > 5 ? x : nil }, b.pick { |x| x.to_s }
+p Maybe.of(nil).or(4)
+def run(line)
+  op, a, b = line.split
+  return "bad" if a.nil?
+  b ||= "0"
+  case op
+  when "add" then a.to_i + b.to_i
+  else 0
+  end.to_s
+end
+p run("add 1 2"), run("add 1"), run("add")
+class Acct
+  def initialize(n); @n = n; end
+  def >(o); n > o.n; end
+  protected def n; @n; end
+end
+module Conv
+  module_function def twice(x); x * 2; end
+end
+class Fac
+  def self.build; secret + 1; end
+  private_class_method def self.secret; 41; end
+end
+p Acct.new(3) > Acct.new(2), Conv.twice(4), Fac.build

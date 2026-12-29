@@ -1,0 +1,22 @@
+["fetch", "lint", "build", "test"]
++fetch -fetch[done] +lint -lint[done] +build -build[done] +test -test[done]
+stuck with a, b
+ok,ok,no,ok,ok
+21
+9
+63
+11
+3.0
+0-4: ##############
+5-9: ######
+10-14: #
+1. apple 3
+2. pear  sold out
+3. fig   7
+apple/fig
+10
+fig
+{apple: 2, fig: 7, kiwi: 2}
+false
+3
+11

@@ -45,14 +45,26 @@ pick a default among overloads. An unknown type is never assumed to be nil,
 because that would compile to a wrong answer instead of an error. What remains
 is reported, with a request to annotate.
 
+Two last resorts keep small programs free of annotations. A recursive method whose
+result depends only on itself goes by the rest of the expression
+(`1 + (kids.map(&:depth).max || 0)` is an Int), and a literal `[]` that nothing is
+ever added to stays empty. If such a guess leads to an error, the original problem
+is reported instead.
+
 Cost: a changed method can change types anywhere, so checking is not incremental.
 Annotating instance variables and method signatures is the escape hatch.
 
 ### Nil is a type
 `T?` is `Option<T>`. Calling a method on a `T?` is a compile error. `if x`,
 `unless x`, `x.nil?`, `return unless x`, `&&` and `case/when` narrow local
-variables. Instance variables are not narrowed, because any call could change
-them; bind one to a local: `if name = @name`.
+variables for good. They also narrow things that give the same value each time,
+such as `@name`, `node.left` and `@cells[i]`, until something assigns to them. A
+method called in between could still change those, so the generated code checks
+again and raises, where Ruby would raise a `NoMethodError` for nil.
+
+Where the code deals with nil anyway (`stack.pop || 0`, `if seen[key]`,
+`while job = queue.shift`), methods that would raise on a missing item return nil,
+as in Ruby.
 
 A variable that receives both `nil` and a `T` becomes `T?` automatically. So does
 one that is read where it might not have been assigned.
@@ -88,6 +100,10 @@ Other blocks become non-escaping closures. `next`, `break` and `return` have Rub
 semantics everywhere; from inside a closure, `break` and `return` unwind to the
 call, so they are slower there than in a loop.
 
+A block that is stored (`@listeners << block`, `->(x) { ... }`) keeps one type,
+which may become known only when it is called. Stored blocks whose results are
+never used may each return something else.
+
 Collection methods are eager, as in Ruby: `map` allocates an array.
 
 ### The core library is written in Hesson
@@ -110,9 +126,13 @@ templates that is a compiler bug, and it is reported as one.
 
 ## Where Hesson differs from Ruby
 
-- `array[i]` and `hash[k]` raise when missing; `array[i]?` and `hash[k]?` return `T?`.
+- `array[i]` and `hash[k]` raise when missing, unless nil is dealt with on the spot;
+  `array[i]?` and `hash[k]?` return `T?`.
 - No `eval`, `send` or `define_method`. Macros cover those uses.
-- Strings are immutable.
-- `{1, "a"}` is a tuple.
+- Strings are immutable, so `freeze` does nothing.
+- `[1, "a"]` and `{1, "a"}` are tuples, printed as `[1, "a"]`.
+- `a.zip(b)` raises when `b` is shorter, instead of filling up with nil.
+- `value.class` gives a `Class` with `name`, `superclass` and `==`, not a full object.
+- Plain values (numbers, booleans, symbols) have no `object_id` or `equal?`.
 - Integers are 64-bit and raise `OverflowError`.
 - Any parameter can be passed by name.

@@ -20,6 +20,8 @@ pub enum Ty {
     Tuple(Vec<Ty>),
     Proc(Vec<Ty>, Box<Ty>),
     Nil,
+    /// The result of a stored block when several blocks give different types. It cannot be used.
+    Void,
     /// The type of `raise` and `return`
     Never,
     /// A class used as a value
@@ -65,6 +67,8 @@ pub struct Class {
     pub superclass: Option<TypeExpr>,
     pub parent: Option<ClassId>,
     pub includes: Vec<(ClassId, TypeExpr)>,
+    /// `extend self`: every method is also a class method
+    pub extend_self: bool,
     pub module: bool,
     pub abstract_: bool,
     pub extern_: Option<String>,
@@ -229,7 +233,10 @@ pub struct Program {
     /// The program's top-level code
     pub main: InstId,
     /// Objects created: class, arguments, instance variables
+    #[allow(clippy::type_complexity)]
     pub objects: Vec<(ClassId, Vec<Ty>, Vec<(String, Ty)>)>,
+    /// Classes with their own `hash`: their `hash` and `==` decide about hash keys
+    pub keys: Vec<(ClassId, Vec<Ty>, InstId, InstId)>,
     /// Turns a runtime error into an exception object
     pub wrap_error: Option<InstId>,
     /// Formats an uncaught exception

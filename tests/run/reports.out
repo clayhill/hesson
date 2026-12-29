@@ -1,0 +1,58 @@
+6 entries, 1 bad
+INFO     3  50.0%
+ERROR    2  33.3%
+WARN     1  16.7%
+40.25
+28.5
+38.402
+0.0
+path   | status | ms
+-------+--------+----
+/login | 500    | 101
+/login | 200    | 45
+/index | 200    | 12
+/about | 404    | 3
+2024-01-03: IE db/web
+2024-01-04: IW cache/web
+2024-01-05: IE web
+2
+["/index", "/about"]
+12
+[2, 3, 4]
+7
+xy
+{"web" => {"INFO" => 3, "ERROR" => 1}, "db" => {"ERROR" => 1}, "cache" => {"WARN" => 1}}
+cache:1 db:1 web:4
+the quick
+brown fox
+jumps over the
+lazy dog again
+["MCMXCIV", "MMXXIV", "IV"]
+khoor, zruog
+abc xyz
+1,234,567
+ 0  1  2
+ 3  4  5
+ 6  7  8
+true
+[3, 12, 21]
+[0, 2, 4, 6, 8]
+[["it", 2], ["of", 2], ["the", 2]]
+7
+"times"
+8
+[:a, 1]
+[[:b, 2], [:a, 1]]
+{2 => :b, 1 => :a}
+{b: 4, a: 2}
+{b: 2, a: 1, c: 3}
+true
+3
+{b: "2", a: "1"}
+{b: 2}
+{a: 1}
+[:a, 1]
+[:a, 1]
+2
+:b
+03.14|+5|ff|end

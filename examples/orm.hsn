@@ -34,7 +34,7 @@ class Record
       names << "{{v.name}}"
       values << quote(@{{v.name}})
     {% end %}
-    "INSERT INTO #{self.class.downcase}s (#{names.join(", ")}) VALUES (#{values.join(", ")})"
+    "INSERT INTO #{self.class.name.downcase}s (#{names.join(", ")}) VALUES (#{values.join(", ")})"
   end
 end
 

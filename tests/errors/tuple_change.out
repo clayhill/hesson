@@ -1,0 +1,6 @@
+error: undefined method `<<` for {Int, String}
+ --> tests/errors/tuple_change.hsn:2:3
+  |
+2 | t << 2
+  |   ^^ 
+  help: a tuple cannot be changed; make a new one, or give the items the same type to get an array

@@ -1,0 +1,151 @@
+# mixed bag: string scanning, dates by hand, recursion with accumulators, sorting with multiple keys, memoised methods
+class Date2
+  include Comparable
+  attr_reader :y, :m, :d
+  MONTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  NAMES = %w[Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec]
+  def self.leap?(y); (y % 4 == 0 && y % 100 != 0) || y % 400 == 0; end
+  def self.parse(s)
+    y, m, d = s.split("-").map(&:to_i)
+    new(y, m, d)
+  end
+  def initialize(y, m, d)
+    raise ArgumentError, "invalid date" unless m.between?(1, 12) && d.between?(1, Date2.days_in(y, m))
+    @y, @m, @d = y, m, d
+  end
+  def self.days_in(y, m)
+    m == 2 && leap?(y) ? 29 : MONTHS[m - 1]
+  end
+  def succ
+    if d < Date2.days_in(y, m) then Date2.new(y, m, d + 1)
+    elsif m < 12 then Date2.new(y, m + 1, 1)
+    else Date2.new(y + 1, 1, 1)
+    end
+  end
+  def +(n)
+    r = self
+    n.times { r = r.succ }
+    r
+  end
+  def <=>(o)
+    [y, m, d] <=> [o.y, o.m, o.d]
+  end
+  def to_s; "%04d-%02d-%02d" % [y, m, d]; end
+  def pretty; "#{NAMES[m - 1]} #{d}, #{y}"; end
+  def wday
+    t = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4]
+    yy = m < 3 ? y - 1 : y
+    (yy + yy / 4 - yy / 100 + yy / 400 + t[m - 1] + d) % 7
+  end
+end
+d = Date2.parse("2024-02-28")
+puts d, d + 2, (d + 366).pretty, d.wday, d < d + 1, [d + 1, d].min, Date2.leap?(1900)
+begin
+  Date2.parse("2023-02-29")
+rescue ArgumentError => e
+  puts e.message
+end
+def roman(n)
+  { 1000 => "M", 900 => "CM", 500 => "D", 400 => "CD", 100 => "C", 90 => "XC", 50 => "L", 40 => "XL", 10 => "X", 9 => "IX", 5 => "V", 4 => "IV", 1 => "I" }.reduce("") do |s, (v, r)|
+    s += r * (n / v)
+    n %= v
+    s
+  end
+end
+puts roman(1994), roman(2024)
+def words(n)
+  ones = %w[zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen]
+  tens = %w[_ _ twenty thirty forty fifty sixty seventy eighty ninety]
+  case n
+  when 0..19 then ones[n]
+  when 20..99
+    n % 10 == 0 ? tens[n / 10] : "#{tens[n / 10]}-#{ones[n % 10]}"
+  when 100..999
+    rest = n % 100
+    ones[n / 100] + " hundred" + (rest > 0 ? " and #{words(rest)}" : "")
+  else
+    "#{words(n / 1000)} thousand" + (n % 1000 > 0 ? " #{words(n % 1000)}" : "")
+  end
+end
+puts words(7), words(42), words(342), words(12_345)
+def balanced?(s)
+  pairs = { ")" => "(", "]" => "[", "}" => "{" }
+  stack = []
+  s.each_char do |c|
+    if pairs.value?(c)
+      stack.push(c)
+    elsif pairs.key?(c)
+      return false if stack.pop != pairs[c]
+    end
+  end
+  stack.empty?
+end
+p balanced?("a(b[c]{d})"), balanced?("(]"), balanced?(")"), balanced?("((")
+def lev(a, b)
+  dp = Array.new(a.size + 1) { |i| [i] + [0] * b.size }
+  (0..b.size).each { |j| dp[0][j] = j }
+  (1..a.size).each do |i|
+    (1..b.size).each do |j|
+      cost = a[i - 1] == b[j - 1] ? 0 : 1
+      dp[i][j] = [dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost].min
+    end
+  end
+  dp[a.size][b.size]
+end
+p lev("kitten", "sitting"), lev("", "abc")
+class Poly
+  attr_reader :c
+  def initialize(*c); @c = c; end
+  def call(x); c.reverse.reduce(0) { |a, b| a * x + b }; end
+  def +(o)
+    n = [c.size, o.c.size].max
+    Poly.new(*(0...n).map { |i| (c[i] || 0) + (o.c[i] || 0) })
+  end
+  def to_s
+    terms = c.each_with_index.reject { |k, _| k == 0 }.map { |k, i| i == 0 ? k.to_s : i == 1 ? "#{k}x" : "#{k}x^#{i}" }
+    terms.empty? ? "0" : terms.reverse.join(" + ")
+  end
+end
+q = Poly.new(1, 2, 3)
+puts q, q.call(2), q + Poly.new(0, 0, 0, 5), Poly.new(0)
+Emp = Struct.new(:name, :dept, :pay)
+emps = [Emp.new("A", "x", 3), Emp.new("B", "y", 5), Emp.new("C", "x", 5)]
+puts emps.sort_by { |e| [-e.pay, e.name] }.map(&:name).join, emps.group_by(&:dept).map { |k, v| [k, v.sum(&:pay)] }.to_h.inspect
+emps.each { |e| e.pay += 1 if e.dept == "x" }
+p emps.first, emps.map(&:pay), emps.first.to_a, emps.first == Emp.new("A", "x", 4)
+h = Hash.new { |hash, k| hash[k] = "v#{k}" }
+h[1]; h[2]
+p h, h.size, h.fetch(1), h.select { |k, v| k > 1 }, h.map { |k, v| v }.first
+a = [1, 2, 3, 4, 5, 6]
+evens, odds = a.partition(&:even?)
+p evens, odds, a.each_slice(2).to_h { |x, y| [x, y] }, a.inject { |s, x| s + x }, a.each_with_index.map { |x, i| x * i }.sum
+def gcd(a, b) b == 0 ? a : gcd(b, a % b) end
+p gcd(48, 18)
+def pascal(n)
+  rows = [[1]]
+  (n - 1).times { rows << [1, *rows.last.each_cons(2).map(&:sum), 1] }
+  rows
+end
+pascal(5).each { |r| puts r.join(" ").center(12) }
+def deep(x)
+  x.map { |v| v * 2 }.select { |v| v > 2 }.reject { |v| v == 6 }.then { |r| r.empty? ? nil : r.sum }
+end
+p deep([1, 2, 3]), deep([1])
+text = "one two three two one two"
+freq = Hash.new(0)
+text.split.each { |w| freq[w] += 1 }
+freq.sort_by { |w, n| [-n, w] }.each { |w, n| puts "#{w.ljust(6, ".")}#{n.to_s.rjust(3)} #{"*" * n}" }
+puts freq.values.max, freq.key(3), freq.min_by { |_, n| n }.first
+puts text.split.uniq.map(&:capitalize).join(" "), text.split.each_with_index.group_by { |w, _| w }.map { |w, l| "#{w}@#{l.map(&:last).join(",")}" }.join(" ")
+i = 0
+loop do
+  i += 1
+  next if i.odd?
+  break if i > 6
+  print i, " "
+end
+puts
+res = [3, 5, 8].each_with_index.find { |x, i| x.even? }
+p res
+puts [0.1 + 0.2, 1e20, 1e-5, 100.0, 1.0e10, 123456789.123, 1e16, -0.0].map(&:to_s).join(" ")
+puts 10.0.to_s, 1e2.to_i, (0.1 * 3).round(2), 5.fdiv(3).round(3), 1.23456e-7

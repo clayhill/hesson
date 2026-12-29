@@ -60,6 +60,10 @@ macro record(name, *fields)
       {{fields.empty? ? "true".id : fields.map { |f| "@#{f.name} == other.#{f.name}".id }.join(" && ")}}
     end
 
+    {% unless fields.empty? %}
+      def hash : Int = {{ ("{" + fields.map { |f| "@#{f.name}" }.join(", ") + "}.hash").id }}
+    {% end %}
+
     def to_s : String
       parts = [] of String
       {% for f in fields %}
@@ -74,9 +78,41 @@ macro record(name, *fields)
   end
 end
 
+# What `Struct.new(:x, :y)` expands to
+macro __struct(*fields)
+  attr_accessor {{fields.map { |f| ":#{f.id}".id }.join(", ")}}
+
+  def initialize({{fields.map { |f| "@#{f.id}".id }.join(", ")}})
+  end
+
+  def ==(other : {{@type.name}}) : Bool
+    {{fields.map { |f| "@#{f.id} == other.#{f.id}".id }.join(" && ")}}
+  end
+
+  def to_a = {{ ("{" + fields.map { |f| "@#{f.id}" }.join(", ") + "}").id }}
+  def members : Array(Symbol) = [{{fields.map { |f| ":#{f.id}".id }.join(", ")}}]
+
+  def hash : Int = {{ ("{" + fields.map { |f| "@#{f.id}" }.join(", ") + "}.hash").id }}
+
+  def inspect : String
+    parts = [] of String
+    {% for f in fields %}
+      parts << "{{f.id}}=" + @{{f.id}}.inspect
+    {% end %}
+    "#<struct #{self.class} " + parts.join(", ") + ">"
+  end
+end
+
 macro assert(cond)
   __assert({{cond}}, {{cond.stringify}})
 end
+
+# Strict conversions: they raise where `to_i` and `to_f` give 0
+def Integer(text : String) : Int = text.strip.to_i? || raise ArgumentError.new("invalid value for Integer(): #{text.inspect}")
+def Integer(x) : Int = x.to_i
+def Float(text : String) : Float = text.strip.to_f? || raise ArgumentError.new("invalid value for Float(): #{text.inspect}")
+def Float(x) : Float = x.to_f
+def String(x) : String = x.to_s
 
 def __assert(ok, text : String)
   raise AssertionError.new("assertion failed: #{text}") unless ok
@@ -94,6 +130,9 @@ class Object
     yield self
   end
 
+  # Hesson does not track freezing; this only keeps Ruby code working
+  def freeze = self
+
   def itself
     self
   end
@@ -102,6 +141,9 @@ class Object
     inspect
   end
 
+  def eql?(other) : Bool = self == other
+  # The same object, not just an equal one
+  def equal?(other) : Bool = object_id == other.object_id
   extern def object_id : Int = "(Rc::as_ptr(&{&self}.0) as *const () as i64)"
 
   def inspect : String
@@ -182,6 +224,15 @@ class Int
   def to_i : Int = self
   def inspect : String = to_s
   def abs : Int = self < 0 ? -self : self
+  def round : Int = self
+
+  # `15.round(-1)` is 20
+  def round(digits : Int) : Int
+    return self if digits >= 0
+    unit = 10 ** -digits
+    n = (abs + unit / 2) / unit * unit
+    self < 0 ? -n : n
+  end
   def succ : Int = self + 1
   def pred : Int = self - 1
   def even? : Bool = self % 2 == 0
@@ -258,6 +309,10 @@ end
 class Float
   include Comparable
 
+  INFINITY = 1.0 / 0.0
+  NAN = 0.0 / 0.0
+  EPSILON = 2.220446049250313e-16
+
   extern def +(other : Float) : Float = "{self} + {other}"
   extern def +(other : Int) : Float = "{self} + ({other} as f64)"
   extern def -(other : Float) : Float = "{self} - {other}"
@@ -286,7 +341,12 @@ class Float
   extern def to_s : String = "rt::float_to_s({self})"
   extern def to_i : Int = "rt::to_int({self})"
   extern def round : Int = "rt::to_int({self}.round())"
-  extern def round(digits : Int) : Float = "rt::round_to({self}, {digits})"
+  extern def __round(digits : Int) : Float = "rt::round_to({self}, {digits})"
+
+  def round(digits : Int) : Float
+    raise ArgumentError.new("round(#{digits}) would give an Int; use round.round(#{digits})") if digits < 1
+    __round(digits)
+  end
   extern def floor : Int = "rt::to_int({self}.floor())"
   extern def ceil : Int = "rt::to_int({self}.ceil())"
   extern def abs : Float = "{self}.abs()"
@@ -349,9 +409,6 @@ class String
 
   extern def +(other : String) : String = "rt::Str::from(format!(\"{}{}\", {self}, {other}))"
   extern def *(times : Int) : String = "{&self}.times({times})"
-  extern def %(value : Float) : String = "rt::sprintf({&self}, rt::Value::Float({value}))"
-  extern def %(value : Int) : String = "rt::sprintf({&self}, rt::Value::Int({value}))"
-  extern def %(value : String) : String = "rt::sprintf({&self}, rt::Value::Str({value}))"
   extern def ==(other : String) : Bool = "{&self}.as_str() == {&other}.as_str()"
   extern def <=>(other : String) : Int = "rt::cmp({&self}.as_str(), {&other}.as_str())"
   extern def [](index : Int) : String = "{&self}.index({index})"
@@ -384,16 +441,22 @@ class String
   extern def gsub(from : String, to : String) : String = "rt::Str::from({&self}.replace({&from}.as_str(), {&to}))"
   extern def tr(from : String, to : String) : String = "{&self}.tr({&from}, {&to})"
   extern def delete(chars : String) : String = "{&self}.tr({&chars}, \"\")"
+  # The next string: "a" -> "b", "az" -> "ba", "a9" -> "b0"
+  extern def succ : String = "{&self}.succ()"
+  def next : String = succ
   extern def squeeze : String = "{&self}.squeeze()"
   extern def count(text : String) : Int = "({&self}.matches({&text}.as_str()).count() as i64)"
   extern def split : Array(String) = "{&self}.words()"
   extern def split(by : String) : Array(String) = "{&self}.split_a({&by})"
+  # At most `limit` parts; the last one keeps the rest
+  extern def split(by : String, limit : Int) : Array(String) = "{&self}.split_n({&by}, {limit})"
   extern def chars : Array(String) = "{&self}.chars_a()"
   extern def lines : Array(String) = "{&self}.lines_a()"
   extern def ljust(width : Int, with : String = " ") : String = "{&self}.pad({width}, {&with}, -1)"
   extern def rjust(width : Int, with : String = " ") : String = "{&self}.pad({width}, {&with}, 1)"
   extern def center(width : Int, with : String = " ") : String = "{&self}.pad({width}, {&with}, 0)"
   extern def to_i : Int = "{&self}.to_i()"
+  extern def to_i(base : Int) : Int = "{&self}.to_i_base({base})"
   extern def to_f : Float = "{&self}.to_f()"
   # nil unless the whole string is a number
   extern def to_i? : Int? = "{&self}.parse_i()"
@@ -413,6 +476,35 @@ class String
   end
 
   def each_char : Array(String) = chars
+  def each_line : Array(String) = lines
+  def dup : String = self
+  def chop : String = size == 0 ? self : self[0, size - 1]
+  extern def rindex(text : String) : Int? = "{&self}.find_last({&text})"
+
+  # The text before, the separator and the text after it
+  def partition(by : String) : {String, String, String}
+    i = index(by)
+    i ? {self[0, i], by, self[(i + by.size)..]} : {self, "", ""}
+  end
+
+  def rpartition(by : String) : {String, String, String}
+    i = rindex(by)
+    i ? {self[0, i], by, self[(i + by.size)..]} : {"", "", self}
+  end
+
+  # A copy with `text` put in before position `at`; -1 adds it at the end
+  def insert(at : Int, text : String) : String
+    at += size + 1 if at < 0
+    raise IndexError.new("index #{at} is outside a string of size #{size}") if at < 0 || at > size
+    self[0, at] + text + self[at..]
+  end
+
+  def upto(last : String) : Array(String) = StringRange.new(self, last, false).to_a
+
+  def upto(last : String, &)
+    StringRange.new(self, last, false).each { |s| yield s }
+    self
+  end
   def slice(start : Int, size : Int) : String = self[start, size]
 
   def bytes : Array(Int)
@@ -606,6 +698,15 @@ module Enumerable
     true
   end
 
+  def entries = to_a
+
+  def reverse_each(&)
+    to_a.reverse.each { |x| yield x }
+    self
+  end
+
+  def reverse_each = to_a.reverse
+
   def none?(&) : Bool
     each { |x| return false if yield x }
     true
@@ -620,6 +721,12 @@ module Enumerable
   def count : Int
     n = 0
     each { |x| n += 1 }
+    n
+  end
+
+  def count(item) : Int
+    n = 0
+    each { |x| n += 1 if x == item }
     n
   end
 
@@ -655,17 +762,27 @@ module Enumerable
 
   def sum
     total = 0
-    each { |x| total += x }
-    total
+    lost = 0.0
+    each do |x|
+      lost += __lost(total, x)
+      total += x
+    end
+    __restore(total, lost)
   end
 
   def sum(&)
     total = 0
-    each { |x| total += yield x }
-    total
+    lost = 0.0
+    each do |x|
+      y = yield x
+      lost += __lost(total, y)
+      total += y
+    end
+    __restore(total, lost)
   end
 
   def first? = take(1)[0]?
+  def first(n : Int) = take(n)
   def first = first? || __empty("first")
 
   # Like `first` and `[]`, these raise when there is nothing to return. The
@@ -692,6 +809,12 @@ module Enumerable
   def max_by(&)
     max_by? { |x| yield x } || __empty("max_by")
   end
+
+  # The `n` smallest, smallest first
+  def min(n : Int) = sort.first(n)
+  def max(n : Int) = sort { |a, b| b <=> a }.first(n)
+  def min_by(n : Int, &) = sort_by { |x| yield x }.first(n)
+  def max_by(n : Int, &) = sort_by { |x| yield x }.reverse.first(n)
 
   def min_by?(&)
     best = nil
@@ -769,11 +892,19 @@ module Enumerable
     out
   end
 
+  # Raises if `other` is shorter, where Ruby would fill in nil
   def zip(other)
     out = []
-    items = other.to_a
-    each_with_index { |x, i| out << {x, items[i]} if i < items.size }
+    zip(other) { |x, y| out << {x, y} }
     out
+  end
+
+  def zip(other, &)
+    items = other.to_a
+    each_with_index do |x, i|
+      raise IndexError.new("zip: the other list has only #{items.size} items") if i >= items.size
+      yield x, items[i]
+    end
   end
 
   def uniq
@@ -812,6 +943,12 @@ module Enumerable
   end
 end
 
+# Ruby's `sum` corrects the rounding of floats: `[0.1, 0.2, 0.3].sum` is 0.6
+extern def __lost(total : Float, x : Float) : Float = "rt::sum_error({total}, {x})"
+def __lost(total, x) : Float = 0.0
+def __restore(total : Float, lost : Float) : Float = total + lost
+def __restore(total, lost : Float) = total
+
 def __empty(what : String) : Never
   raise EmptyError.new("#{what} of an empty collection")
 end
@@ -842,7 +979,12 @@ class Array(T)
   extern def shift? : T? = "{&self}.shift()"
   extern def insert(index : Int, value : T) : Nil = "{&self}.insert({index}, {value})"
   extern def delete_at(index : Int) : T? = "{&self}.remove({index})"
-  extern def clear : Nil = "{&self}.clear()"
+  extern def __clear : Nil = "{&self}.clear()"
+
+  def clear : Array(T)
+    __clear
+    self
+  end
   extern def replace(other : Array(T)) : Nil = "{&self}.replace({&other})"
   extern def +(other : Array(T)) : Array(T) = "{&self}.plus({&other})"
   extern def reverse : Array(T) = "{&self}.reverse()"
@@ -866,6 +1008,8 @@ class Array(T)
       i -= 1
     end
   end
+
+  def each_index : Array(Int) = (0...size).to_a
 
   def each_index(&)
     size.times { |i| yield i }
@@ -913,13 +1057,59 @@ class Array(T)
   def first(n : Int) : Array(T) = self[0, n]
   def last(n : Int) : Array(T) = n >= size ? dup : self[size - n, n]
   def take(n : Int) : Array(T) = self[0, n]
+  # Items at these positions; raises if one does not exist
+  def values_at(*at : Int) : Array(T) = at.map { |i| self[i] }
+
+  # Every pair of an item from here and one from `other`
+  def product(other)
+    out = []
+    each { |a| other.each { |b| out << {a, b} } }
+    out
+  end
+
+  def fill(value : T) : Array(T) = fill(value, 0, size)
+
+  def fill(value : T, start : Int, count : Int) : Array(T)
+    count.times do |i|
+      if start + i < size
+        self[start + i] = value
+      else
+        self << value
+      end
+    end
+    self
+  end
+
+  # Remove and return `count` items from `start`
+  def slice!(start : Int, count : Int) : Array(T)
+    start += size if start < 0
+    out = self[start, count]
+    out.size.times { delete_at(start) }
+    out
+  end
+
+  def dig(i : Int) = self[i]?
+  def dig(i : Int, a) = self[i]?&.dig(a)
+  def dig(i : Int, a, b) = self[i]?&.dig(a, b)
+
   def sample : T = size == 0 ? __empty("sample") : self[rand(size)]
   def empty? : Bool = size == 0
   def any? : Bool = size > 0
   def none? : Bool = size == 0
   def count : Int = size
 
+  def fetch(index : Int) : T = self[index]
+
+  def fetch(index : Int, &)
+    index < size && index >= -size ? self[index] : yield(index)
+  end
+
   def fetch(index : Int, default : T) : T
+    index < size && index >= -size ? self[index] : default
+  end
+
+  # A default of another type, such as nil
+  def fetch(index : Int, default)
     index < size && index >= -size ? self[index] : default
   end
 
@@ -1097,11 +1287,18 @@ class Hash(K, V)
 
   extern def [](key : K) : V = "{&self}.index({key})"
   extern def []?(key : K) : V? = "{&self}.at({&key})"
+  # `hash[key]` where nil is expected: the default counts, a missing key gives nil
+  extern def __get(key : K) : V? = "{&self}.get({key})"
   extern def []=(key : K, value : V) : Nil = "{&self}.set({key}, {value})"
   extern def size : Int = "{&self}.size()"
   extern def key?(key : K) : Bool = "{&self}.has({&key})"
   extern def delete(key : K) : V? = "{&self}.delete({&key})"
-  extern def clear : Nil = "{&self}.clear()"
+  extern def __clear : Nil = "{&self}.clear()"
+
+  def clear : Hash(K, V)
+    __clear
+    self
+  end
   extern def dup : Hash(K, V) = "{&self}.dup()"
   extern def object_id : Int = "({&self}.id() as i64)"
   extern def to_a : Array({K, V}) = "rt::Array::from({&self}.iter().collect::<Vec<_>>())"
@@ -1130,13 +1327,23 @@ class Hash(K, V)
   def any? : Bool = size > 0
   def has_key?(key : K) : Bool = key?(key)
   def include?(key : K) : Bool = key?(key)
+  def dig(key : K) = self[key]?
+  def dig(key : K, a) = self[key]?&.dig(a)
+  def dig(key : K, a, b) = self[key]?&.dig(a, b)
+  def dig(key : K, a, b, c) = self[key]?&.dig(a, b, c)
   def value?(value : V) : Bool = values.include?(value)
   def fetch(key : K) : V = key?(key) ? self[key] : raise KeyError.new("key not found: #{key.inspect}")
   def fetch(key : K, default : V) : V = key?(key) ? self[key] : default
+  def fetch(key : K, default) = key?(key) ? self[key] : default
 
   def fetch(key : K, &)
     key?(key) ? self[key] : yield(key)
   end
+
+  # Pairs in the order of their keys. No two keys are equal, so the values do not matter.
+  def sort = sort_by { |pair| pair[0] }
+
+  def sort(&) = to_a.sort { |a, b| yield a, b }
 
   def key(value : V) : K?
     each { |k, v| return k if v == value }
@@ -1274,10 +1481,96 @@ class Range
   def inspect : String = to_s
 end
 
+# What `value.class` returns. `path` lists the class and the ones above it: "Circle<Shape<Object"
+class Class
+  def initialize(@path : String)
+  end
+
+  def name : String = @path.split("<").first
+  def to_s : String = name
+  def inspect : String = name
+  def ==(other : Class) : Bool = name == other.name
+  def hash : Int = name.hash
+  def <=>(other : Class) : Int = name <=> other.name
+  def superclass : Class? = @path.include?("<") ? Class.new(@path.split("<", 2)[1]) : nil
+end
+
+# `"a".."z"`
+class StringRange
+  include Enumerable
+  attr_reader :first, :last
+
+  def initialize(@first : String, @last : String, @exclusive : Bool)
+  end
+
+  # Like Ruby, `include?` compares; `each` goes through the successors
+  def include?(s : String) : Bool = s >= @first && (@exclusive ? s < @last : s <= @last)
+  def includes?(s : String) : Bool = include?(s)
+  def cover?(s : String) : Bool = include?(s)
+  def ===(s : String) : Bool = include?(s)
+
+  def each(&)
+    return if @first > @last
+    s = @first
+    while s.size <= @last.size
+      break if @exclusive && s == @last
+      yield s
+      break if s == @last
+      s = s.succ
+    end
+  end
+
+  def to_s : String = @first + (@exclusive ? "..." : "..") + @last
+  def inspect : String = @first.inspect + (@exclusive ? "..." : "..") + @last.inspect
+end
+
+# `2..Math.sqrt(n)`: goes through the whole numbers
+class MixedRange
+  include Enumerable
+  attr_reader :first, :last
+
+  def initialize(@first : Int, @last : Float, @exclusive : Bool)
+  end
+
+  def include?(x) : Bool = x >= @first && (@exclusive ? x < @last : x <= @last)
+  def includes?(x) : Bool = include?(x)
+  def cover?(x) : Bool = include?(x)
+  def ===(x) : Bool = include?(x)
+
+  def each(&)
+    i = @first
+    while @exclusive ? i < @last : i <= @last
+      yield i
+      i += 1
+    end
+  end
+
+  def to_s : String = @first.to_s + (@exclusive ? "..." : "..") + @last.to_s
+  def inspect : String = to_s
+end
+
+# `0.0..1.0`
+class FloatRange
+  attr_reader :first, :last
+
+  def initialize(first, last, @exclusive : Bool)
+    @first = first.to_f
+    @last = last.to_f
+  end
+
+  def include?(x) : Bool = x >= @first && (@exclusive ? x < @last : x <= @last)
+  def includes?(x) : Bool = include?(x)
+  def cover?(x) : Bool = include?(x)
+  def ===(x) : Bool = include?(x)
+  def to_s : String = @first.to_s + (@exclusive ? "..." : "..") + @last.to_s
+  def inspect : String = to_s
+end
+
 class Set(T)
   include Enumerable
 
   def self.new : Set(T) = Set(T).new([] of T)
+  def self.[](*items : T) : Set(T) = Set(T).new(items)
 
   def initialize(items : Array(T))
     @items = {} of T => Bool
@@ -1334,7 +1627,7 @@ class Exception
   end
 
   def message : String
-    @message.empty? ? self.class : @message
+    @message.empty? ? self.class.name : @message
   end
 
   def to_s : String = message
@@ -1355,6 +1648,15 @@ class TypeError < StandardError
 end
 class NilError < StandardError
 end
+class NameError < StandardError
+end
+
+class RangeError < StandardError
+end
+
+class StopIteration < StandardError
+end
+
 class IndexError < StandardError
 end
 class KeyError < IndexError

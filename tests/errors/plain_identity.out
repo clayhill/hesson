@@ -1,0 +1,6 @@
+error: Int is a plain value: two equal ones are the same
+ --> tests/errors/plain_identity.hsn:1:5
+  |
+1 | p 5.object_id
+  |     ^^^^^^^^^ 
+  help: compare with `==`

@@ -1,0 +1,29 @@
+module Util
+  module_function
+  def twice(x); x * 2; end
+  def quad(x); twice(twice(x)); end
+end
+module Names
+  extend self
+  def shout(s); clean(s).upcase + "!"; end
+  def clean(s); s.strip; end
+end
+module Counted
+  def zero; 0; end
+end
+class A
+  extend Counted
+  def initialize(n); @n = n; end
+  def >(o); n > o.n; end
+  def hid; secret + 1; end
+  def secret; @n; end
+  private :secret
+  protected
+  def n; @n; end
+  public
+  def open; n; end
+  def self.make; new(zero); end
+  def self.raw; 1; end
+  private_class_method :raw
+end
+puts Util.quad(3), Names.shout(" a "), A.new(2) > A.new(1), A.new(4).hid, A.make.open, A.zero

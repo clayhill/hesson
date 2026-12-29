@@ -66,6 +66,17 @@ pub fn round_to(f: f64, digits: i64) -> f64 {
 pub fn cmp<T: PartialOrd>(a: T, b: T) -> i64 {
     if a < b { -1 } else if a > b { 1 } else { 0 }
 }
+/// One step of a sum that keeps the rounding error apart (Kahan-Babuska), as Ruby's `sum` does.
+pub fn sum_error(total: f64, x: f64) -> f64 {
+    let t = total + x;
+    if !t.is_finite() {
+        0.0
+    } else if total.abs() >= x.abs() {
+        (total - t) + x
+    } else {
+        (x - t) + total
+    }
+}
 pub fn float_to_s(f: f64) -> Str {
     if f.is_nan() {
         return Str::lit("NaN");
@@ -74,7 +85,7 @@ pub fn float_to_s(f: f64) -> Str {
         return Str::lit(if f > 0.0 { "Infinity" } else { "-Infinity" });
     }
     let a = f.abs();
-    if a != 0.0 && !(1e-4..1e16).contains(&a) {
+    if a != 0.0 && !(1e-4..1e15).contains(&a) {
         let s = format!("{f:e}");
         let (m, e) = s.split_once('e').unwrap();
         let e: i32 = e.parse().unwrap();

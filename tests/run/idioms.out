@@ -1,0 +1,65 @@
+1,2,Fizz,4,Buzz,Fizz,7,8,Fizz,Buzz,11,Fizz,13,14,FizzBuzz
+arg: amount must be positive
+err: insufficient funds (RuntimeError)
+ok 30
+ArgumentError
+102334155
+1307674368000
+@...
+..#.
+....
+0:0 2:1 
+[[0, 1], [1, 0]]
+4
+10
+Ann   85.0
+Bob   70.0
+ann
+ann
+[90, 80]
+pal
+true
+the:3 brown:1 end:1
+[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47]
+[2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+89
+144
+big
+out
+[3, 2]
+3
+14
+[1, 2]
+1
+3.0
+3
+aaa
+false
+false
+7
+31
+5
+1000
+2.5
+3
+1
+7
+1000
+3
+3
+4
+2
+3
+1234.57
+20
+-2
+true
+pair
+mid
+mild
+true
+x and y
+hi        |
+00042
+2.00
+done

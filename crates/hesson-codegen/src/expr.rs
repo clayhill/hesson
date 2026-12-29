@@ -32,7 +32,7 @@ pub struct BodyGen<'g, 'a> {
 }
 
 fn atomic(s: &str) -> bool {
-    if s.starts_with(['-', '!', '&', '*', '|']) {
+    if s.starts_with(['-', '!', '&', '*', '|', '{']) {
         return false;
     }
     let mut depth = 0;
@@ -131,7 +131,10 @@ impl<'g, 'a> BodyGen<'g, 'a> {
     }
     fn name(&mut self, l: LocalId) -> String {
         if self.names[l].is_none() {
-            let base = ident(&self.body.locals[l].name);
+            let mut base = ident(&self.body.locals[l].name);
+            if self.g.fn_bases.contains(&base) {
+                base.push_str("_v");
+            }
             self.names[l] = Some(self.pool.pick(&base));
         }
         self.names[l].clone().unwrap()
@@ -556,7 +559,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
     }
 
     /// Convert between a class and its sub- or superclasses, inside options too.
-    fn convert(&mut self, v: String, from: &Ty, to: &Ty, safe: bool) -> String {
+    pub(crate) fn convert(&mut self, v: String, from: &Ty, to: &Ty, safe: bool) -> String {
         match (from, to) {
             _ if from == to => v,
             (Ty::Opt(a), Ty::Opt(b)) => {
@@ -631,7 +634,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         let ret = self.g.ty(&b.ret);
         self.frames.push(Frame::Closure { id, ret: ret.clone(), returns: false, breaks: false });
         let (ps, pre) = self.block_params(b, true);
-        let body = if b.ret == Ty::Nil { self.void(&b.body) } else { self.inner(&b.body) };
+        let body = if matches!(b.ret, Ty::Nil | Ty::Void) { self.void(&b.body) } else { self.inner(&b.body) };
         let body = pre + &self.hoist(b.scope, body);
         let Some(Frame::Closure { returns, breaks, .. }) = self.frames.pop() else { unreachable!() };
         let arrow = if ret == "()" { String::new() } else { format!(" -> {ret}") };
@@ -712,9 +715,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         for l in captures {
             let v = self.local(*l);
             let n = self.name(*l);
-            if v.slot && v.hoisted && !v.init_nil && !v.boxed {
-                pre.push_str(&format!("let {n} = {n}.clone();\n"));
-            } else if v.boxed || !self.g.copy(&v.ty) {
+            if v.boxed || (v.slot && v.hoisted && !v.init_nil) || !self.g.copy(&v.ty) {
                 pre.push_str(&format!("let {n} = {n}.clone();\n"));
             }
         }
@@ -722,7 +723,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         let ty = self.g.ty(&Ty::Proc(b.ptys.clone(), Box::new(b.ret.clone())));
         let frames = std::mem::replace(&mut self.frames, vec![Frame::Lambda { ret: ret.clone() }]);
         let (ps, bind) = self.block_params(b, true);
-        let body = if b.ret == Ty::Nil { self.void(&b.body) } else { self.inner(&b.body) };
+        let body = if matches!(b.ret, Ty::Nil | Ty::Void) { self.void(&b.body) } else { self.inner(&b.body) };
         let body = bind + &self.hoist(b.scope, body);
         self.frames = frames;
         self.me = old;

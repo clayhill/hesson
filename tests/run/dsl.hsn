@@ -1,0 +1,132 @@
+# Text adventure / parser / DSL / event queue
+class Config
+  def initialize
+    @values = {}
+    @hooks = []
+  end
+  def set(key, value)
+    @values[key] = value.to_s
+  end
+  def on_change(&block)
+    @hooks << block
+  end
+  def update(key, value)
+    old = @values.key?(key) ? @values[key] : nil
+    set(key, value)
+    @hooks.each { |h| h.call(key, old, value.to_s) }
+  end
+  def get(key, default = "?")
+    @values.fetch(key, default)
+  end
+  def to_h; @values.dup; end
+  def self.build
+    c = new
+    yield c
+    c
+  end
+end
+cfg = Config.build do |c|
+  c.set :port, 80
+  c.set :host, "local"
+end
+cfg.on_change { |k, old, new| puts "#{k}: #{old.inspect} -> #{new}" }
+cfg.update(:port, 8080)
+cfg.update(:mode, "dev")
+puts cfg.get(:port), cfg.get(:nope), cfg.get(:nope, "dflt")
+p cfg.to_h
+class HTML
+  def initialize; @out = []; @depth = 0; end
+  def tag(name, attrs = {}, text = nil)
+    list = attrs.map { |k, v| " #{k}=\"#{v}\"" }.join
+    if block_given?
+      line "<#{name}#{list}>"
+      @depth += 1
+      yield self
+      @depth -= 1
+      line "</#{name}>"
+    elsif text
+      line "<#{name}#{list}>#{text}</#{name}>"
+    else
+      line "<#{name}#{list}/>"
+    end
+    self
+  end
+  def result; @out.join("\n"); end
+  private
+  def line(s); @out << "  " * @depth + s; end
+end
+html = HTML.new
+html.tag("ul", { "class" => "nav" }) do |h|
+  %w[Home About].each_with_index do |t, i|
+    h.tag("li", { "id" => "n#{i}" }, t)
+  end
+  h.tag("br")
+end
+puts html.result
+class EventQueue
+  Event = Struct.new(:time, :name, :action)
+  def initialize; @events = []; @now = 0; end
+  attr_reader :now
+  def at(delay, name, &action)
+    @events << Event.new(@now + delay, name, action)
+    @events.sort_by! { |e| [e.time, e.name] }
+  end
+  def run(limit = 100)
+    count = 0
+    while (e = @events.shift) && count < limit
+      @now = e.time
+      e.action.call(self)
+      count += 1
+    end
+    count
+  end
+end
+q = EventQueue.new
+q.at(5, "b") { |s| puts "b at #{s.now}" }
+q.at(2, "a") do |s|
+  puts "a at #{s.now}"
+  s.at(1, "c") { |x| puts "c at #{x.now}" }
+end
+puts q.run
+class Vec
+  attr_reader :x, :y
+  def initialize(x, y); @x, @y = x, y; end
+  def +(o); Vec.new(x + o.x, y + o.y); end
+  def -(o); Vec.new(x - o.x, y - o.y); end
+  def *(k); Vec.new(x * k, y * k); end
+  def -@; Vec.new(-x, -y); end
+  def [](i); i == 0 ? x : y; end
+  def ==(o); o.is_a?(Vec) && x == o.x && y == o.y; end
+  def <=>(o); len2 <=> o.len2; end
+  include Comparable
+  def len2; x * x + y * y; end
+  def to_s; "(#{x}, #{y})"; end
+  def coerce(n); [self, n]; end
+  def each; yield x; yield y; end
+end
+a, b = Vec.new(1, 2), Vec.new(3, 4)
+puts a + b, a - b, a * 3, -a, a[0], a == Vec.new(1, 2), a != b, a < b, [b, a].min, [a, b].max, a.clamp(a, b)
+b.each { |c| print c, " " }
+puts
+def parse_kv(text)
+  text.lines.map(&:chomp).reject(&:empty?).map { |l|
+    k, v = l.split("=", 2)
+    [k.strip, v.to_s.strip]
+  }.to_h
+end
+p parse_kv("a = 1\n\nb=x=y\nc=")
+text = <<~TXT
+  The quick brown fox
+    jumps over
+  the lazy dog
+TXT
+puts text
+words = text.downcase.split
+p words.group_by(&:size).transform_values(&:count), words.each_cons(2).first
+p words.partition { |w| w.size > 4 }, words.each_with_object({}) { |w, h| h[w[0]] = w }
+p text.gsub("o", "0").count("0"), text.index("fox"), text.sub("quick", "slow").lines.first.strip, text.tr("a-y", "b-z")[0, 9]
+puts "Title Case Me".swapcase, "snake_case_word".split("_").map(&:capitalize).join
+printf("%-5s|%5.2f|%03d\n", "ab", 3.14159, 7)
+puts [1, 2, 3, 4].each_slice(2).map(&:sum).inspect, (1..10).step(3).to_a.inspect, 10.downto(7).to_a.inspect, 1.step(10, 4).to_a.inspect
+puts 17.divmod(5).inspect, -7 / 2, -7 % 3, 2**10, 10.0 / 3, 7.fdiv(2), 3.7.round, 3.14159.round(2)
+puts 255.to_s(2), "ff".to_i(16), 65.chr, "A".ord, 10.gcd(4), 10.lcm(4), 5.pred, 3.zero?, 5.between?(1, 10), 10.digits.inspect

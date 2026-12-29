@@ -1,0 +1,195 @@
+# Text adventure / state machine / modules / events
+module Observable
+  def observers
+    @observers ||= []
+  end
+  def subscribe(&block)
+    observers << block
+    self
+  end
+  def notify(event)
+    observers.each { |o| o.call(event) }
+  end
+end
+module Named
+  def title
+    name.split(" ").map(&:capitalize).join(" ")
+  end
+  def <=>(other)
+    name <=> other.name
+  end
+end
+Position = Struct.new(:x, :y) do
+  def +(other)
+    Position.new(x + other.x, y + other.y)
+  end
+  def distance(other)
+    (x - other.x).abs + (y - other.y).abs
+  end
+  def to_s
+    "(#{x},#{y})"
+  end
+end
+class Entity
+  include Named
+  include Comparable
+  attr_reader :name, :hp
+  attr_accessor :pos
+  @@count = 0
+  def self.count
+    @@count
+  end
+  def initialize(name, hp, pos)
+    @name = name
+    @hp = hp
+    @max = hp
+    @pos = pos
+    @@count += 1
+  end
+  def alive?; hp > 0; end
+  def damage(n)
+    @hp = [@hp - n, 0].max
+    alive?
+  end
+  def heal(n)
+    @hp = (@hp + n).clamp(0, @max)
+  end
+  def turn(world)
+    raise NotImplementedError, "#{self.class} must act"
+  end
+  def to_s
+    "#{title}[#{hp}/#{@max}]@#{pos}"
+  end
+end
+class Hero < Entity
+  include Observable
+  attr_reader :bag
+  def initialize(name)
+    super(name, 30, Position.new(0, 0))
+    @bag = Hash.new(0)
+    @plan = []
+  end
+  def plan(*steps)
+    @plan.concat(steps)
+    self
+  end
+  def pick(item, n = 1)
+    @bag[item] += n
+    notify("picked #{n} #{item}")
+  end
+  def turn(world)
+    step = @plan.shift
+    case step
+    when nil
+      notify("waits")
+    when :attack
+      foe = world.nearest(self)
+      if foe && foe.pos.distance(pos) <= 2
+        notify("hits #{foe.name}")
+        notify("#{foe.name} dies") unless foe.damage(7)
+      else
+        notify("swings at air")
+      end
+    when :potion
+      if bag[:potion] > 0
+        bag[:potion] -= 1
+        heal(10)
+        notify("drinks, now #{hp}")
+      end
+    else
+      self.pos = pos + World::MOVES[step]
+      notify("moves #{step} to #{pos}")
+      world.items_at(pos).each { |i| pick(i) }
+    end
+  end
+end
+class Monster < Entity
+  def initialize(name, hp, pos, strength: 3, greedy: false)
+    super(name, hp, pos)
+    @strength = strength
+    @greedy = greedy
+  end
+  def turn(world)
+    hero = world.hero
+    return unless hero.pos.distance(pos) <= (@greedy ? 3 : 1)
+    hero.damage(@strength)
+    world.log "#{name} bites for #{@strength}"
+  end
+end
+class World
+  MOVES = { north: Position.new(0, 1), south: Position.new(0, -1), east: Position.new(1, 0), west: Position.new(-1, 0) }
+  attr_reader :hero, :monsters, :lines
+  def initialize(hero)
+    @hero = hero
+    @monsters = []
+    @items = {}
+    @lines = []
+    @tick = 0
+    hero.subscribe { |e| log "hero #{e}" }
+  end
+  def spawn(monster)
+    @monsters << monster
+    monster
+  end
+  def drop(pos, *items)
+    (@items[pos] ||= []).concat(items)
+  end
+  def items_at(pos)
+    @items.delete(pos) || []
+  end
+  def nearest(who)
+    @monsters.select(&:alive?).min_by { |m| m.pos.distance(who.pos) }
+  end
+  def log(text)
+    @lines << "#{@tick.to_s.rjust(2)}: #{text}"
+  end
+  def run(turns)
+    turns.times do
+      @tick += 1
+      [hero, *@monsters].each { |e| e.turn(self) if e.alive? }
+      @monsters.reject! { |m| !m.alive? }
+      break unless hero.alive?
+    end
+    self
+  end
+end
+hero = Hero.new("sir robin")
+world = World.new(hero)
+world.spawn(Monster.new("grey rat", 5, Position.new(2, 0)))
+world.spawn(Monster.new("old troll", 14, Position.new(3, 1), strength: 9, greedy: true))
+world.drop(Position.new(1, 0), :potion, :key)
+world.drop(Position.new(1, 0), :potion)
+hero.plan(:east, :attack, :east).plan(:potion, :attack, :attack, :attack)
+world.run(8)
+puts world.lines
+puts hero, world.monsters.size, Entity.count
+p hero.bag, hero.pos == Position.new(2, 0), hero.pos
+puts [Monster.new("zed", 1, Position.new(0, 0)), Monster.new("abe", 1, Position.new(0, 0))].min.title
+begin
+  Entity.new("thing", 1, Position.new(0, 0)).turn(world)
+rescue NotImplementedError => e
+  puts e.message
+end
+class Machine
+  TABLE = {
+    idle: { start: :running },
+    running: { pause: :paused, stop: :idle },
+    paused: { resume: :running, stop: :idle }
+  }
+  attr_reader :state
+  def initialize
+    @state = :idle
+    @trace = [@state]
+  end
+  def fire(event)
+    to = TABLE[@state].fetch(event, nil)
+    return false unless to
+    @state = to
+    @trace << to
+    true
+  end
+  def trace; @trace.join("->"); end
+end
+m = Machine.new
+p [:start, :pause, :start, :resume, :stop].map { |ev| m.fire(ev) }
+puts m.trace

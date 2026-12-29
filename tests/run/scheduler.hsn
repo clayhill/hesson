@@ -1,0 +1,112 @@
+# Scheduler, bank queue simulation, rate limiter, pub/sub with priorities
+class Task
+  attr_reader :id, :priority, :deps
+  attr_accessor :status
+  def initialize(id, priority: 0, deps: [])
+    @id = id
+    @priority = priority
+    @deps = deps
+    @status = :pending
+  end
+  def ready?(done)
+    status == :pending && deps.all? { |d| done.include?(d) }
+  end
+  def to_s
+    "#{id}[#{status}]"
+  end
+end
+class Scheduler
+  class Deadlock < StandardError; end
+  def initialize
+    @tasks = {}
+    @listeners = Hash.new { |h, k| h[k] = [] }
+  end
+  def add(id, priority: 0, deps: [])
+    @tasks[id] = Task.new(id, priority: priority, deps: deps)
+    self
+  end
+  def on(event, &handler)
+    @listeners[event] << handler
+    self
+  end
+  def run
+    order = []
+    until order.size == @tasks.size
+      ready = @tasks.values.select { |t| t.ready?(order) }
+      raise Deadlock, "stuck with #{(@tasks.keys - order).join(", ")}" if ready.empty?
+      task = ready.max_by(&:priority)
+      emit(:start, task)
+      task.status = :done
+      order << task.id
+      emit(:finish, task)
+    end
+    order
+  end
+  private
+  def emit(event, task)
+    @listeners[event].each { |l| l.call(task) }
+  end
+end
+s = Scheduler.new
+s.add("build", deps: ["fetch"]).add("fetch", priority: 5).add("lint", priority: 1).add("test", deps: %w[build lint])
+log = []
+s.on(:start) { |t| log << "+#{t.id}" }
+s.on(:finish) { |t| log << "-#{t}" }
+p s.run
+puts log.join(" ")
+begin
+  Scheduler.new.add("a", deps: ["b"]).add("b", deps: ["a"]).run
+rescue Scheduler::Deadlock => e
+  puts e.message
+end
+class Limiter
+  def initialize(max, window)
+    @max, @window = max, window
+    @hits = Hash.new { |h, k| h[k] = [] }
+  end
+  def allow?(key, now)
+    q = @hits[key]
+    q.shift while q.any? && q.first <= now - @window
+    return false if q.size >= @max
+    q << now
+    true
+  end
+end
+l = Limiter.new(2, 10)
+puts [[0, "a"], [1, "a"], [2, "a"], [2, "b"], [11, "a"]].map { |t, k| l.allow?(k, t) ? "ok" : "no" }.join(",")
+class Rng
+  def initialize(seed); @s = seed; end
+  def next_int(n)
+    @s = (@s * 1103515245 + 12345) % 2147483648
+    @s % n
+  end
+end
+rng = Rng.new(42)
+clock = 0
+queue = []
+served = 0
+waits = []
+busy_until = 0
+30.times do
+  clock += rng.next_int(5)
+  queue << clock
+  while !queue.empty? && busy_until <= clock
+    arrived = queue.shift
+    waits << [busy_until - arrived, 0].max
+    busy_until = [busy_until, arrived].max + 1 + rng.next_int(4)
+    served += 1
+  end
+end
+puts served, queue.length, waits.sum, waits.max, (waits.sum / waits.size.to_f).round(3)
+hist = waits.group_by { |w| w / 5 }.sort.map { |b, ws| "#{b * 5}-#{b * 5 + 4}: #{"#" * ws.size}" }
+puts hist
+inventory = { apple: 3, pear: 0, fig: 7 }
+inventory.each_with_index { |(name, n), i| puts "#{i + 1}. #{name.to_s.ljust(6)}#{n.zero? ? "sold out" : n}" }
+puts inventory.reject { |_, n| n.zero? }.keys.map(&:to_s).sort.join("/"), inventory.sum { |_, n| n }, inventory.max_by { |_, n| n }[0]
+inventory[:apple] -= 1
+inventory[:kiwi] = (inventory[:kiwi] || 0) + 2
+inventory.delete(:pear)
+p inventory, inventory.key?(:pear), inventory.length
+total = 0
+inventory.each_value { |v| total += v }
+puts total

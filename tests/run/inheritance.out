@@ -1,0 +1,114 @@
+Manager Mo (5000) manages Ed & Em & Li
+Engineer Ed (4000)
+Engineer Em (4500)
+Lead Lead Li (4600)
+Mo
+["Ed", "Em", "Li", "Mo"]
+[300, 50, 0, 101]
+18551
+false
+true
+4
+Engineer Ed (4400)
+false
+false
+true
+false
+Lead
+Engineer
+unknown kind: boss
+Manager=1 Engineer=2 Lead=1
+EdEmLi
+mgr of 3
+eng
+eng
+lead
+100.0°C
+true
+1
+101.0°C
+HELLO, AL!
+AHOY, BO!
+Host
+true
+3
+[10, 20]
+true
+[2, 1]
+3
+[1, 2]
+1
+[[1, 0], [2, 1]]
+1
+2
+stack is empty
+true
+[1, 2, 0, 4, 5]
+[1, 2, 2, 0, 9]
+a
+B
+-C
+abc
+abcd
+mut
+mutable
+true
+false
+5
+3
+123
+[3, 2, 1]
+[0, 1, 2]
+{0 => 3, 1 => 4}
+abb
+[1]
+200
+[3, 7]
+10
+true
+1
+HÉLLO
+本日
+"a\tb"
+sq #{x}
+"q\"q"
+1.235e+04
+ff
+0003.142
++5
+["line1", "line2"]
+["a", "b", "c"]
+294
+Hello world
+a b c
+hi
+a
+abd
+ell
+llo
+e
+hihihi
+-1
+true
+true
+["a", ",", "b"]
+HeLlo
+x|
+120
+true
+true
+nil
+abcde
+["hello", "world foo"]
+aZbc
+true
+2
+2
+3
+ab!
+ab
+ab
+4.7
+12
+0
+2

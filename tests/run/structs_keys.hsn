@@ -1,0 +1,44 @@
+P = Struct.new(:x, :y)
+class Q < Struct.new(:a, :b)
+  def total
+    a + b
+  end
+  def initialize(a, b = 5)
+    super(a, b)
+  end
+end
+class Key
+  attr_reader :n
+  def initialize(n); @n = n; end
+  def ==(o); n == o.n; end
+  alias eql? ==
+  def hash; n.hash; end
+end
+class Plain
+  def initialize(n); @n = n; end
+end
+h = { P.new(1, 2) => "a" }
+puts h[P.new(1, 2)], h.key?(P.new(2, 1)), Q.new(3).total, P.new(4, 5).inspect
+p Q.new(1, 2), Q.new(1) == Q.new(1, 5)
+puts [Key.new(1), Key.new(2), Key.new(1)].uniq.size, [Plain.new(1), Plain.new(1)].uniq.size
+puts [P.new(1, 2)] == [P.new(1, 2)], [P.new(1, 2)].include?(P.new(1, 2)), [Key.new(1)] == [Key.new(1)]
+puts [[P.new(1, 2), 1]].uniq.size, 5.hash == 5.hash, "a".hash == "b".hash, [1, 2].hash == [1, 2].hash
+puts ([1, 2, 3, 4] - [2, 3]).inspect, ([1, 2] & [2, 5]).inspect, ([1, 2] | [2, 5]).inspect
+puts [[1, "a"], [2, "b"]].inspect, [1, "a"].join("-"), [[2, "b"], [1, "z"]].sort.inspect, [1, "a", nil].inspect
+cbs = Hash.new { |hh, k| hh[k] = [] }
+class Bus
+  def initialize; @subs = []; end
+  def on(&b); @subs << b; self; end
+  def fire(x); @subs.each { |s| s.call(x) }; end
+end
+log = []
+Bus.new.on { |x| log << x }.on { |x| puts x }.on { |x| x.size }.fire("hey")
+p log
+def each_twice
+  yield 1
+  yield 2
+  nil
+end
+n = 0
+each_twice { |x| if x > 1 then log << "z" else n += 1 end }
+p log, n

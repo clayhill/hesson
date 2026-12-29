@@ -1,0 +1,171 @@
+# Inheritance, super, protected, method_missing-free OOP, comparisons, to_s/inspect, class-level state
+class Employee
+  include Comparable
+  attr_reader :name, :salary
+  @@count = 0
+  RAISE = 1.1
+  def self.count; @@count; end
+  def self.create(kind, *args)
+    case kind
+    when :manager then Manager.new(*args)
+    when :engineer then Engineer.new(*args)
+    else raise ArgumentError, "unknown kind: #{kind}"
+    end
+  end
+  def initialize(name, salary)
+    @name = name
+    @salary = salary
+    @@count += 1
+  end
+  def <=>(other); salary <=> other.salary; end
+  def raise_salary!(by = RAISE)
+    @salary = (@salary * by).round
+    self
+  end
+  def title; self.class.name; end
+  def to_s; "#{title} #{name} (#{salary})"; end
+  def same_team?(o); team == o.team; end
+  def bonus; 0; end
+  def total; salary + bonus; end
+  protected
+  def team; "none"; end
+end
+class Manager < Employee
+  attr_reader :reports
+  def initialize(name, salary)
+    super
+    @reports = []
+  end
+  def <<(e)
+    @reports << e
+    self
+  end
+  def bonus; reports.size * 100; end
+  def to_s; super + " manages #{reports.map(&:name).join(" & ")}"; end
+  protected
+  def team; "mgmt"; end
+end
+class Engineer < Employee
+  def initialize(name, salary, lang = "ruby")
+    super(name, salary)
+    @lang = lang
+  end
+  def bonus; @lang == "ruby" ? 50 : super; end
+end
+class Lead < Engineer
+  def bonus; super * 2 + 1; end
+  def title; "Lead " + super; end
+end
+m = Manager.new("Mo", 5000)
+e1 = Engineer.new("Ed", 4000)
+e2 = Engineer.new("Em", 4500, "c")
+ld = Lead.new("Li", 4600)
+m << e1 << e2 << ld
+staff = [m, e1, e2, ld]
+puts staff, staff.max.name, staff.sort.map(&:name).inspect, staff.map(&:bonus).inspect, staff.sum(&:total)
+puts m.same_team?(e1), e1.same_team?(e2), Employee.count, e1.raise_salary!, e1 > e2, e1.between?(e2, m), m.is_a?(Employee), e1.is_a?(Manager), ld.class, ld.class.superclass
+begin
+  Employee.create(:boss, "x", 1)
+rescue ArgumentError => e
+  puts e.message
+end
+puts staff.group_by(&:class).map { |k, v| "#{k}=#{v.size}" }.join(" "), staff.select { |s| s.is_a?(Engineer) }.map { |s| s.name }.join
+staff.each do |s|
+  desc = case s
+         when Lead then "lead"
+         when Engineer then "eng"
+         when Manager then "mgr of #{s.reports.size}"
+         end
+  puts desc
+end
+class Temperature
+  attr_reader :deg
+  def initialize(d); @deg = d; end
+  def self.from_f(f); new(((f - 32) * 5.0 / 9).round(1)); end
+  def to_s; format("%.1f°C", deg); end
+  def ==(o); o.class == self.class && deg == o.deg; end
+  alias eql? ==
+  def hash; deg.hash; end
+  def coerce(o); [Temperature.new(o), self]; end
+  def succ; Temperature.new(deg + 1); end
+end
+t = Temperature.from_f(212)
+puts t, t == Temperature.new(100.0), [t, Temperature.new(100.0)].uniq.size, t.succ
+module Greeting
+  def greet; "#{greeting}, #{name}!"; end
+  def greeting; "Hello"; end
+end
+module Loud
+  def greet; super.upcase; end
+end
+class Host
+  include Greeting
+  include Loud
+  attr_reader :name
+  def initialize(n); @name = n; end
+end
+class Pirate < Host
+  def greeting; "Ahoy"; end
+end
+puts Host.new("Al").greet, Pirate.new("Bo").greet, Pirate.superclass, Pirate.new("x").respond_to?(:greet)
+class Stack2
+  class Empty < StandardError
+    def message; "stack is empty"; end
+  end
+  def initialize(*xs); @xs = xs; end
+  def pop; @xs.empty? ? raise(Empty) : @xs.pop; end
+  def push(x); @xs.push(x); self; end
+  alias << push
+  def size; @xs.size; end
+  def empty?; size.zero?; end
+  def each(&b); @xs.each(&b); self; end
+  include Enumerable
+end
+s = Stack2.new(1, 2)
+s << 3
+puts s.pop, s.map { |x| x * 10 }.inspect, s.include?(2), s.sort_by { |x| -x }.inspect, s.reduce(:+), s.to_a.inspect, s.first, s.each_with_index.to_a.inspect, s.min, s.entries.size
+begin
+  5.times { s.pop }
+rescue Stack2::Empty => e
+  puts e.message, e.is_a?(StandardError)
+end
+def kw(a, b = a * 2, *c, d:, e: d + 1)
+  [a, b, c.size, d, e].inspect
+end
+puts kw(1, d: 4), kw(1, 2, 3, 4, d: 0, e: 9)
+def opt(x, verbose: false, prefix: nil)
+  s = prefix ? prefix + x : x
+  verbose ? s.upcase : s
+end
+puts opt("a"), opt("b", verbose: true), opt("c", prefix: "-", verbose: true)
+a = "abc"
+b = a
+b += "d"
+puts a, b
+x = "mut"
+y = x.dup
+y += "able"
+puts x, y, e1.equal?(e1), e1.equal?(e2)
+i = 10
+i -= 1 while i > 5
+puts i
+j = 0
+begin
+  j += 1
+end while j < 3
+puts j
+for q in 1..3 do print q; end
+puts
+puts (1..3).reverse_each.to_a.inspect, 3.times.to_a.inspect, [3, 4].each_with_index.to_h { |v, i| [i, v] }.inspect, %w[a b].each_with_index.map { |s, i| s * (i + 1) }.join
+puts [1, 2, 3, 4, 5].each_cons(2).map { |a, b| b - a }.uniq.inspect
+outer = [1, 2, 3].each do |v|
+  next if v == 1
+  break v * 100 if v == 2
+end
+p outer
+r = [[1, 2], [3, 4]].map do |(a, b)|
+  a + b
+end
+p r, (r.sum if r.any?), !r.empty? && r.all? { |v| v > 2 }
+puts "é".length, "héllo".upcase, "日本".reverse, "a\tb".inspect, 'sq #{x}', "q\"q".inspect, "%.3e" % 12345.678, "%x" % 255, "%08.3f" % 3.14159, "%+d" % 5
+puts "line1\nline2".each_line.map(&:chomp).inspect, "abc".each_char.to_a.inspect, "abc".bytes.sum, "hello world".capitalize, "a-b_c".tr("-_", "  "), "xxhixx".delete("x"), "aaa".squeeze, "abc".succ, "hello"[1..3], "hello"[-3..], "hello"[1], "hi" * 3, "abc" <=> "abd", "abc".start_with?("ab"), "abc".end_with?("bc"), "a,b".partition(",").inspect, "Hello".sub("l", "L"), "  x ".strip + "|", "x".ord, "abc".hash == "abc".hash, "ab".eql?("ab"), "%s" % nil.inspect, "a".upto("e").to_a.join, "hello world foo".split(" ", 2).inspect, "abc".insert(1, "Z"), "abc".include?("b"), "hello".count("l"), "hello".index("l"), "hello".rindex("l"), "ab\n".chomp + "!", "abc".chop, "abc".slice(0, 2), "3.7".to_f + 1, "12abc".to_i, "abc".to_i, "a b".split.length

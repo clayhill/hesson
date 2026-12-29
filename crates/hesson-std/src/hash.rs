@@ -83,6 +83,10 @@ impl<K: Clone + Eq + std::hash::Hash, V: Clone> Hash<K, V> {
             }
         }
     }
+    /// The value or the default; None if there is neither.
+    pub fn get(&self, k: K) -> Option<V> {
+        self.at(&k).or_else(|| self.0.default.as_ref().map(|f| f(self.clone(), k)))
+    }
     pub fn set(&self, k: K, v: V) {
         let mut d = self.0.data.borrow_mut();
         let _old = match d.index.get(&k).copied() {

@@ -1,0 +1,64 @@
+port: "80" -> 8080
+mode: nil -> dev
+8080
+?
+dflt
+{port: "8080", host: "local", mode: "dev"}
+<ul class="nav">
+  <li id="n0">Home</li>
+  <li id="n1">About</li>
+  <br/>
+</ul>
+a at 2
+c at 3
+b at 5
+3
+(4, 6)
+(-2, -2)
+(3, 6)
+(-1, -2)
+1
+true
+true
+true
+(1, 2)
+(3, 4)
+(1, 2)
+3 4 
+{"a" => "1", "b" => "x=y", "c" => ""}
+The quick brown fox
+  jumps over
+the lazy dog
+{3 => 4, 5 => 3, 4 => 2}
+["the", "quick"]
+[["quick", "brown", "jumps"], ["the", "fox", "over", "the", "lazy", "dog"]]
+{"t" => "the", "q" => "quick", "b" => "brown", "f" => "fox", "j" => "jumps", "o" => "over", "l" => "lazy", "d" => "dog"}
+4
+16
+"The slow brown fox"
+"Tif rvjdl"
+tITLE cASE mE
+SnakeCaseWord
+ab   | 3.14|007
+[3, 7]
+[1, 4, 7, 10]
+[10, 9, 8, 7]
+[1, 5, 9]
+[3, 2]
+-4
+2
+1024
+3.3333333333333335
+3.5
+4
+3.14
+11111111
+255
+A
+65
+2
+20
+4
+false
+true
+[0, 1]

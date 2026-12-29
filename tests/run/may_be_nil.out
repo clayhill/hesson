@@ -1,0 +1,36 @@
+false
+1
+true
+"a"
+nil
+nil
+2
+nil
+2
+nil
+2
+nil
+1
+2
+nil
+1
+1
+1
+"one"
+"two"
+"many"
+"2"
+nil
+"1!"
+"failed"
+["a", "b=c"]
+["a", ""]
+["a"]
+["a", "", ""]
+["a", "bc"]
+[]
+["x"]
+["a", "b"]
+["c"]
+nil
+4

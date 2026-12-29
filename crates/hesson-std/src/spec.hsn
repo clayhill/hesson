@@ -48,7 +48,7 @@ def it(what : String, &)
     yield
     Spec.pass(what)
   rescue => e
-    Spec.fail(what, e.class == "ExpectationError" || e.class == "AssertionError" ? e.message : e.inspect)
+    Spec.fail(what, e.is_a?(ExpectationError) || e.is_a?(AssertionError) ? e.message : e.inspect)
   end
 end
 

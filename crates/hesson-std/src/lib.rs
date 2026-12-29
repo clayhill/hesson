@@ -108,6 +108,10 @@ impl<T: Clone> Shared<T> {
 #[macro_export]
 macro_rules! reference {
     ($name:ident, $data:ident) => {
+        $crate::reference!($name, $data, |this, other| std::rc::Rc::ptr_eq(&this.0, &other.0), |this| std::rc::Rc::as_ptr(&this.0) as usize);
+    };
+    // With its own `==` and `hash`, for classes that define them
+    ($name:ident, $data:ident, |$a:ident, $b:ident| $eq:expr, |$h:ident| $hash:expr) => {
         impl std::ops::Deref for $name {
             type Target = $data;
             #[inline]
@@ -117,16 +121,31 @@ macro_rules! reference {
         }
         impl PartialEq for $name {
             fn eq(&self, other: &Self) -> bool {
-                std::rc::Rc::ptr_eq(&self.0, &other.0)
+                let ($a, $b) = (self, other);
+                $eq
             }
         }
         impl Eq for $name {}
         impl std::hash::Hash for $name {
             fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
-                (std::rc::Rc::as_ptr(&self.0) as usize).hash(h)
+                let $h = self;
+                ($hash).hash(h)
             }
         }
     };
+}
+
+/// What `value.hash` returns. The same for equal values within one run.
+pub fn hash_of<T: std::hash::Hash>(v: &T) -> i64 {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    v.hash(&mut h);
+    h.finish() as i64
+}
+
+pub fn hash_float(x: f64) -> i64 {
+    // 0.0 and -0.0 are equal
+    hash_of(&(x + 0.0).to_bits())
 }
 
 thread_local!(static INSPECTING: RefCell<Vec<usize>> = const { RefCell::new(vec![]) });

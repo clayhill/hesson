@@ -1,0 +1,26 @@
+c = [[true, false], [false, true]]
+n = 2
+p c[0][1] && n == 2, c[0][0] && n == 2, c[0][0] && n == 3
+seen = { "a" => true, "b" => false }
+p seen["a"] && n == 2, seen["b"] && n == 2, seen["z"] && n == 2
+p seen["b"] || n == 2, seen["z"] || n == 3, seen["b"] || nil, seen["z"] || false
+p seen["b"] ? 1 : 2, seen["z"] ? 1 : 2, !seen["b"], !seen["z"]
+def flag(k); h = { 1 => true, 2 => false }; h.key?(k) ? h[k] : nil; end
+p flag(1), flag(2), flag(3), flag(2).nil?, flag(3).nil?
+x = flag(2) && true
+p x
+y = flag(1) && false
+p y
+puts "t" if seen["a"] && !seen["b"]
+if (v = seen["b"]) || n == 2
+  p v
+end
+z = seen["b"]
+z ||= true
+p z
+w = c.map { |r| r.find { |q| !q } }
+p w, c.flatten.find { |q| !q }, [false].first || true
+until seen["b"]
+  seen["b"] = true
+end
+p seen

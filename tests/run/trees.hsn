@@ -1,0 +1,197 @@
+# Trees and iterators: BST, trie, linked list, visitor, memo, each/Enumerable
+class BST
+  include Enumerable
+  class Node
+    attr_accessor :key, :value, :left, :right
+    def initialize(key, value)
+      @key = key
+      @value = value
+    end
+  end
+  attr_reader :size
+  def initialize
+    @root = nil
+    @size = 0
+  end
+  def []=(key, value)
+    if @root.nil?
+      @root = Node.new(key, value)
+      @size += 1
+      return
+    end
+    node = @root
+    while node
+      if key == node.key
+        node.value = value
+        return
+      elsif key < node.key
+        if node.left
+          node = node.left
+        else
+          node.left = Node.new(key, value)
+          @size += 1
+          return
+        end
+      else
+        if node.right
+          node = node.right
+        else
+          node.right = Node.new(key, value)
+          @size += 1
+          return
+        end
+      end
+    end
+  end
+  def [](key)
+    node = @root
+    while node
+      return node.value if node.key == key
+      node = key < node.key ? node.left : node.right
+    end
+    nil
+  end
+  def each(&block)
+    walk(@root, &block)
+    self
+  end
+  def height(node = @root)
+    return 0 unless node
+    1 + [height(node.left), height(node.right)].max
+  end
+  private
+  def walk(node, &block)
+    return unless node
+    walk(node.left, &block)
+    block.call([node.key, node.value])
+    walk(node.right, &block)
+  end
+end
+t = BST.new
+%w[m c x a e z].each_with_index { |k, i| t[k] = i }
+t["c"] = 42
+p t.to_a, t.size, t.height, t["c"], t["nope"]
+p t.map { |k, v| "#{k}#{v}" }.join(","), t.select { |k, v| v > 3 }.size, t.first
+puts t.min_by { |k, v| -v }.first
+class Trie
+  def initialize
+    @children = {}
+    @word = false
+  end
+  attr_accessor :word
+  attr_reader :children
+  def insert(text)
+    node = self
+    text.each_char { |c| node = (node.children[c] ||= Trie.new) }
+    node.word = true
+    self
+  end
+  def search(prefix)
+    node = self
+    prefix.each_char do |c|
+      return [] unless node.children.key?(c)
+      node = node.children[c]
+    end
+    node.collect_words(prefix)
+  end
+  def collect_words(prefix)
+    found = word ? [prefix] : []
+    @children.sort.each { |c, n| found.concat(n.collect_words(prefix + c)) }
+    found
+  end
+end
+trie = Trie.new
+%w[car card care cat dog do].each { |w| trie.insert(w) }
+p trie.search("car"), trie.search("do"), trie.search("x")
+class Stack
+  include Enumerable
+  Cell = Struct.new(:value, :rest)
+  def initialize; @top = nil; end
+  def push(v)
+    @top = Cell.new(v, @top)
+    self
+  end
+  def pop
+    return nil unless @top
+    v = @top.value
+    @top = @top.rest
+    v
+  end
+  def peek; @top && @top.value; end
+  def each
+    c = @top
+    while c
+      yield c.value
+      c = c.rest
+    end
+  end
+  def reverse
+    r = Stack.new
+    each { |v| r.push(v) }
+    r
+  end
+end
+s = Stack.new.push(1).push(2).push(3)
+p s.to_a, s.reverse.to_a, s.pop, s.peek, s.include?(1), s.sum, s.inject(:+)
+class Shape
+  def accept(v); raise NotImplementedError; end
+end
+class Circle < Shape
+  attr_reader :r
+  def initialize(r); @r = r; end
+  def accept(v); v.visit_circle(self); end
+end
+class Rect < Shape
+  attr_reader :w, :h
+  def initialize(w, h); @w, @h = w, h; end
+  def accept(v); v.visit_rect(self); end
+end
+class Group < Shape
+  attr_reader :items
+  def initialize(*items); @items = items; end
+  def accept(v); v.visit_group(self); end
+end
+class Area
+  def visit_circle(c); 3 * c.r * c.r; end
+  def visit_rect(r); r.w * r.h; end
+  def visit_group(g); g.items.map { |i| i.accept(self) }.sum; end
+end
+class Describe
+  def visit_circle(c); "circle(#{c.r})"; end
+  def visit_rect(r); "rect(#{r.w}x#{r.h})"; end
+  def visit_group(g); "[" + g.items.map { |i| i.accept(self) }.join(" ") + "]"; end
+end
+g = Group.new(Circle.new(2), Rect.new(3, 4), Group.new(Rect.new(1, 1)))
+puts g.accept(Area.new), g.accept(Describe.new)
+class Matrix
+  attr_reader :rows
+  def initialize(rows); @rows = rows; end
+  def self.identity(n)
+    new(Array.new(n) { |i| Array.new(n) { |j| i == j ? 1 : 0 } })
+  end
+  def *(o)
+    cols = o.rows.transpose
+    Matrix.new(rows.map { |r| cols.map { |c| r.zip(c).map { |a, b| a * b }.sum } })
+  end
+  def **(n)
+    return Matrix.identity(rows.size) if n == 0
+    half = self ** (n / 2)
+    n.even? ? half * half : half * half * self
+  end
+  def ==(o); rows == o.rows; end
+  def to_s; rows.map { |r| r.join(" ") }.join("\n"); end
+end
+m = Matrix.new([[1, 1], [1, 0]])
+puts m ** 10, m ** 0 == Matrix.identity(2)
+fib = Hash.new { |h, n| h[n] = n < 2 ? n : h[n - 1] + h[n - 2] }
+puts fib[50]
+def collatz(n)
+  steps = 0
+  until n == 1
+    n = n.even? ? n / 2 : 3 * n + 1
+    steps += 1
+  end
+  steps
+end
+best = (1..1000).max_by { |n| collatz(n) }
+puts "#{best} #{collatz(best)}"

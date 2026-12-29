@@ -1,0 +1,151 @@
+# Bank with module functions, constants, class methods, errors, retry, formatting
+module Money
+  CENTS = 100
+  def self.format(cents)
+    sign = cents < 0 ? "-" : ""
+    "#{sign}#{cents.abs / CENTS}.#{(cents.abs % CENTS).to_s.rjust(2, "0")}"
+  end
+  def self.parse(text)
+    whole, part = text.split(".")
+    raise ArgumentError, "bad amount: #{text}" if whole.empty?
+    whole.to_i * CENTS + part.to_i
+  end
+end
+class Ledger
+  class Entry
+    attr_reader :kind, :amount, :at
+    def initialize(kind, amount, at)
+      @kind, @amount, @at = kind, amount, at
+    end
+    def signed
+      kind == :debit ? -amount : amount
+    end
+  end
+  @@next_id = 1
+  class << self
+    def next_id
+      id = @@next_id
+      @@next_id += 1
+      id
+    end
+  end
+  attr_reader :id, :owner, :entries
+  def initialize(owner)
+    @id = Ledger.next_id
+    @owner = owner
+    @entries = []
+    @clock = 0
+  end
+  def balance
+    entries.sum(&:signed)
+  end
+  def record(kind, amount)
+    @clock += 1
+    @entries.push(Entry.new(kind, amount, @clock))
+    self
+  end
+  def to_s
+    format("%-6s %8s (%d)", owner, Money.format(balance), entries.length)
+  end
+end
+class Bank
+  class InsufficientFunds < StandardError
+    attr_reader :needed
+    def initialize(needed)
+      @needed = needed
+      super("needs #{Money.format(needed)} more")
+    end
+  end
+  class NoAccount < StandardError; end
+  def initialize
+    @accounts = {}
+    @failures = Hash.new(0)
+    @audit = []
+  end
+  def open(owner, cents = 0)
+    account = Ledger.new(owner)
+    account.record(:credit, cents) if cents > 0
+    @accounts[account.id] = account
+    audit "open #{owner}"
+    account.id
+  end
+  def [](id)
+    @accounts[id] or raise NoAccount, "no account #{id}"
+  end
+  def transfer(from:, to:, amount:, memo: nil)
+    src, dst = self[from], self[to]
+    missing = amount - src.balance
+    raise InsufficientFunds.new(missing) if missing > 0
+    src.record(:debit, amount)
+    dst.record(:credit, amount)
+    audit(memo ? "transfer #{memo}" : "transfer")
+    :ok
+  rescue InsufficientFunds => e
+    @failures[self[from].owner] += 1
+    audit "failed: #{e.message}"
+    :failed
+  end
+  def report
+    lines = @accounts.values.sort_by { |a| [-a.balance, a.owner] }.map(&:to_s)
+    lines << "-" * 20
+    lines << "total #{Money.format(@accounts.values.map(&:balance).sum)}"
+    lines.join("\n")
+  end
+  def failures; @failures; end
+  def trail; @audit.each_with_index.map { |a, i| "#{i + 1}. #{a}" }; end
+  private
+  def audit(text)
+    @audit << text
+  end
+end
+bank = Bank.new
+a = bank.open("ann", 10_000)
+b = bank.open("bob")
+c = bank.open("cy", 250)
+p bank.transfer(from: a, to: b, amount: 2_550, memo: "rent")
+p bank.transfer(from: b, to: c, amount: 9_999)
+p bank.transfer(to: a, from: c, amount: 250)
+begin
+  bank.transfer(from: 1, to: 99, amount: 1)
+rescue Bank::NoAccount => e
+  puts "#{e.class}: #{e.message}"
+end
+puts bank.report, bank.trail
+p bank.failures, bank.failures["zed"]
+attempts = 0
+begin
+  attempts += 1
+  raise IOError, "flaky" if attempts < 3
+  puts "worked after #{attempts}"
+rescue IOError
+  retry if attempts < 3
+end
+def risky(n)
+  return "zero" if n == 0
+  Integer("12x") if n == 1
+  [1, 2].fetch(10) if n == 2
+  { "a" => 1 }.fetch("b") if n == 3
+  "fine"
+rescue ArgumentError => e
+  "arg"
+rescue KeyError => e
+  "key #{e.message}"
+rescue IndexError
+  "index"
+ensure
+  puts "checked #{n}"
+end
+5.times { |i| puts risky(i) }
+x = Money.parse("12.34") rescue 0
+puts x, Money.format(-5), Money.format(x)
+def with_log(name)
+  puts "> #{name}"
+  result = yield
+  puts "< #{name}"
+  result
+end
+puts with_log("outer") { with_log("inner") { 21 } * 2 }
+catch_all = [1, 0, 2].map { |d| 10 / d rescue -1 }
+p catch_all.size
+puts [3, 1, 2].sort { |p1, p2| p2 <=> p1 }.inspect, [1, 2, 3].each_slice(2).to_a.inspect
+puts "%s has %05.1f%%" % ["x", 12.345], "abc".center(9, "*")

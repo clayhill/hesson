@@ -1,0 +1,10 @@
+class Bus
+  def initialize = @all = []
+  def on(&b) = @all << b
+  def sum = @all.map { |b| b.call }.sum
+end
+
+bus = Bus.new
+bus.on { 1 }
+bus.on { "x" }
+p bus.sum

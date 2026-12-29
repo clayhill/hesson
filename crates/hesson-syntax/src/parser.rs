@@ -216,6 +216,20 @@ impl<'a> Parser<'a> {
     /// `a, b = 1, 2`, `x : Int = 1`, or an ordinary expression statement
     fn stmt_base(&mut self) -> R<Expr> {
         let lo = self.span();
+        if let (Tok::Const(n), Tok::Op("="), true) = (self.tok().clone(), &self.peek(1).tok, self.is_struct_new(2)) {
+            self.next();
+            self.next();
+            let (mut body, block) = self.struct_new(lo)?;
+            body.extend(block);
+            return Ok(self.mk(lo, class_of(n, lo, None, body)));
+        }
+        if matches!(self.tok(), Tok::Ident(n) if n == "alias") && !self.peek(1).tok.eq(&Tok::Op("=")) && !self.is_local("alias") {
+            self.next();
+            let (new, old) = (self.alias_name()?, self.alias_name()?);
+            let arg = |n| Arg { name: None, splat: false, value: Expr::new(K::Sym(n), lo) };
+            let call = Call { recv: None, name: "alias_method".into(), name_span: lo, args: vec![arg(new), arg(old)], block: None, safe: false };
+            return Ok(self.mk(lo, K::Call(Box::new(call))));
+        }
         if matches!(self.tok(), Tok::Ident(_) | Tok::IVar(_) | Tok::CVar(_)) && self.peek(1).tok == Tok::Op(":") && self.peek(1).sp {
             let t = match self.next() {
                 Tok::Ident(n) => {
@@ -257,6 +271,52 @@ impl<'a> Parser<'a> {
             }
         }
         self.expr_stmt()
+    }
+
+    fn alias_name(&mut self) -> R<String> {
+        let mut name = match self.next() {
+            Tok::Ident(n) | Tok::Sym(n) => n,
+            Tok::Kw(k) => k.to_string(),
+            Tok::Op("[") => {
+                self.expect("]")?;
+                "[]".into()
+            }
+            Tok::Op(o) => o.to_string(),
+            _ => return Err(Diag::new(self.prev_span(), "expected a method name")),
+        };
+        if self.is_op("=") && !self.sp() {
+            self.next();
+            name.push('=');
+        }
+        Ok(name)
+    }
+
+    /// Does `Struct.new(` start at token `at`?
+    fn is_struct_new(&self, at: usize) -> bool {
+        matches!(&self.peek(at).tok, Tok::Const(n) if n == "Struct")
+            && self.peek(at + 1).tok == Tok::Op(".")
+            && matches!(&self.peek(at + 2).tok, Tok::Ident(n) if n == "new")
+            && self.peek(at + 3).tok == Tok::Op("(")
+    }
+
+    /// `Struct.new(:a, :b) do ... end`: the macro call that defines the fields, and the block
+    fn struct_new(&mut self, lo: Span) -> R<(Vec<Expr>, Vec<Expr>)> {
+        for _ in 0..4 {
+            self.next();
+        }
+        // Any parameter can be passed by name, so `keyword_init: true` needs nothing
+        let args = self.args(")")?.into_iter().filter(|a| a.name.as_deref() != Some("keyword_init")).collect();
+        let call = Call { recv: None, name: "__struct".into(), name_span: lo, args, block: None, safe: false };
+        let fields = self.mk(lo, K::Call(Box::new(call)));
+        let mut body = vec![];
+        if self.kw("do") {
+            self.locals.push(HashSet::new());
+            let b = self.fresh(false, |p| p.stmts(&["end"]));
+            self.locals.pop();
+            body = b?;
+            self.expect_end(lo, "do")?;
+        }
+        Ok((vec![fields], body))
     }
 
     /// `first, *rest = list` becomes `tmp = list; first = tmp[0]; rest = tmp.drop(1)`
@@ -398,6 +458,38 @@ impl<'a> Parser<'a> {
             }
             _ => return Ok(lhs),
         };
+        // `n < 2 ? n : memo[n] ||= 5` and `a && b = 5` assign to the last operand
+        if let K::If(..) | K::And(..) | K::Or(..) = &lhs.kind {
+            fn last(e: &mut Expr) -> &mut Expr {
+                if !matches!(&e.kind, K::If(_, _, b) if b.len() == 1) && !matches!(e.kind, K::And(..) | K::Or(..)) {
+                    return e;
+                }
+                match &mut e.kind {
+                    K::If(_, _, b) => last(&mut b[0]),
+                    K::And(_, b) | K::Or(_, b) => last(b),
+                    _ => unreachable!(),
+                }
+            }
+            let mut whole = lhs;
+            let target = last(&mut whole);
+            if matches!(&target.kind, K::Ident(_) | K::IVar(_) | K::CVar(_)) || matches!(&target.kind, K::Call(c) if c.recv.is_some() && c.block.is_none() && (c.args.is_empty() || c.name == "[]")) {
+                if let K::Ident(n) = &target.kind {
+                    self.declare(n);
+                }
+                self.next();
+                self.skip_nl();
+                let rhs = self.expr()?;
+                let t = target.clone();
+                target.span = t.span.to(self.prev_span());
+                target.kind = match op {
+                    None => K::Assign(Box::new(t), Box::new(rhs)),
+                    Some(o) => K::OpAssign(Box::new(t), o, Box::new(rhs)),
+                };
+                whole.span = lo.to(self.prev_span());
+                return Ok(whole);
+            }
+            return Err(Diag::new(whole.span, "cannot assign to this expression"));
+        }
         match &lhs.kind {
             K::Ident(_) | K::IVar(_) | K::CVar(_) | K::Const(_) => {}
             K::Call(c) if c.recv.is_some() && c.block.is_none() && (c.args.is_empty() || c.name == "[]") => {}
@@ -626,6 +718,14 @@ impl<'a> Parser<'a> {
     }
 
     /// Arguments and block after a method name.
+    /// `lambda { |x| ... }` is `->(x) { ... }`.
+    fn call_kind(&self, mut c: Call) -> ExprKind {
+        if c.recv.is_none() && matches!(c.name.as_str(), "lambda" | "proc") && c.args.is_empty() && c.block.as_ref().is_some_and(|b| b.forward.is_none()) {
+            return K::Lambda(c.block.take().unwrap());
+        }
+        K::Call(Box::new(c))
+    }
+
     fn call_rest(&mut self, c: &mut Call, has_recv: bool) -> R<()> {
         if self.is_op("(") && !self.sp() {
             self.next();
@@ -711,7 +811,27 @@ impl<'a> Parser<'a> {
             return Ok(Arg { name: None, splat: false, value: self.stmt_base()? });
         }
         let splat = self.op("*");
-        Ok(Arg { name: None, splat, value: self.not_expr()? })
+        let lo = self.span();
+        let value = self.not_expr()?;
+        if splat || !self.is_op("=>") {
+            return Ok(Arg { name: None, splat, value });
+        }
+        // `render("name" => "Bo", "age" => "5")`: a hash without braces, always last
+        let mut items = vec![];
+        let mut key = value;
+        loop {
+            self.expect("=>")?;
+            self.skip_nl();
+            let v = self.not_expr()?;
+            items.push((key, v));
+            if !self.is_op(",") || self.peek(1).tok == Tok::Op("&") {
+                break;
+            }
+            self.next();
+            self.skip_nl();
+            key = self.not_expr()?;
+        }
+        Ok(Arg { name: None, splat: false, value: self.mk(lo, K::Hash(items, None)) })
     }
 
     /// `{ |a, (b, c)| ... }` or `do |a| ... end`
@@ -932,7 +1052,13 @@ impl<'a> Parser<'a> {
             Tok::CVar(n) => K::CVar(n),
             Tok::MacroCode => K::MacroCode(lo),
             Tok::Const(n) => {
-                if self.is_op("(") && !self.sp() {
+                if self.is_op("(") && !self.sp() && matches!(n.as_str(), "Integer" | "Float" | "String") {
+                    // `Integer("12")` converts
+                    let at = self.prev_span();
+                    self.next();
+                    let args = self.fresh(false, |p| p.args(")"))?;
+                    K::Call(Box::new(Call { recv: None, name: n, name_span: at, args, block: None, safe: false }))
+                } else if self.is_op("(") && !self.sp() {
                     self.pos -= 1;
                     K::Generic(self.type_atom()?)
                 } else {
@@ -950,11 +1076,17 @@ impl<'a> Parser<'a> {
                     }
                     let mut c = Call { recv: None, name: n.clone(), name_span: lo, args: vec![], block: None, safe: false };
                     let parens = self.is_op("(") && !self.sp();
-                    self.call_rest(&mut c, false)?;
+                    // `protected def balance`
+                    if self.is_kw("def") && matches!(c.name.as_str(), "public" | "protected" | "module_function" | "private_class_method") {
+                        self.next();
+                        c.args.push(Arg { name: None, splat: false, value: self.keyword("def", lo)? });
+                    } else {
+                        self.call_rest(&mut c, false)?;
+                    }
                     if c.args.is_empty() && c.block.is_none() && !parens {
                         K::Ident(n)
                     } else {
-                        K::Call(Box::new(c))
+                        self.call_kind(c)
                     }
                 }
             }
@@ -969,7 +1101,7 @@ impl<'a> Parser<'a> {
             }
             Tok::Op("[") => {
                 let v = self.fresh(false, |p| p.args("]"))?;
-                if let Some(a) = v.iter().find(|a| a.name.is_some() || a.splat) {
+                if let Some(a) = v.iter().find(|a| a.name.is_some()) {
                     return Err(Diag::new(a.value.span, "only plain values are allowed in an array literal"));
                 }
                 let of = if matches!(self.tok(), Tok::Ident(n) if n == "of") {
@@ -978,7 +1110,8 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                K::Array(v.into_iter().map(|a| a.value).collect(), of)
+                let item = |a: Arg| if a.splat { let sp = a.value.span; Expr::new(K::Splat(Box::new(a.value)), sp) } else { a.value };
+                K::Array(v.into_iter().map(item).collect(), of)
             }
             Tok::Op("{") => self.fresh(false, |p| p.brace_literal())?,
             Tok::Op("->") => {
@@ -1170,6 +1303,20 @@ impl<'a> Parser<'a> {
                 if self.is_kw("def") {
                     self.next();
                     K::Private(Some(Box::new(self.keyword("def", lo)?)))
+                } else if let Tok::Sym(_) = self.tok() {
+                    // `private :a, :b`
+                    let mut args = vec![];
+                    while let Tok::Sym(n) = self.tok().clone() {
+                        self.next();
+                        args.push(Arg { name: None, splat: false, value: self.mk(lo, K::Sym(n)) });
+                        if !self.op(",") {
+                            break;
+                        }
+                    }
+                    K::Call(Box::new(Call { recv: None, name: "private".into(), name_span: lo, args, block: None, safe: false }))
+                } else if let Tok::Ident(_) = self.tok() {
+                    // `private attr_reader :a`
+                    K::Private(Some(Box::new(self.expr_stmt()?)))
                 } else {
                     K::Private(None)
                 }
@@ -1202,6 +1349,34 @@ impl<'a> Parser<'a> {
                 Tok::Kw("def") => return self.def(lo, false, true),
                 _ => return Err(Diag::new(lo, "expected `def` or `class` after `extern`")),
             },
+            // `class << self`: every method in it belongs to the class
+            "class" if self.is_op("<<") => {
+                self.next();
+                if !self.kw("self") {
+                    return self.unexpected("`self`");
+                }
+                self.locals.push(HashSet::new());
+                let body = self.fresh(false, |p| p.stmts(&["end"]));
+                self.locals.pop();
+                self.expect_end(lo, "class")?;
+                let mut private = false;
+                let mut out = vec![];
+                for e in body? {
+                    let (d, hide) = match e.kind {
+                        K::Private(None) => {
+                            private = true;
+                            continue;
+                        }
+                        K::Private(Some(d)) => (*d, true),
+                        kind => (Expr { kind, span: e.span }, private),
+                    };
+                    let K::Def(d) = d.kind else {
+                        return Err(Diag::new(e.span, "only methods can be defined in `class << self`"));
+                    };
+                    out.push(Expr::new(K::Def(Rc::new(Def { on_self: true, vis: if hide { Vis::Private } else { Vis::Public }, ..(*d).clone() })), e.span));
+                }
+                K::Block(out)
+            }
             "class" => return self.class(lo, false, false, false),
             "module" => return self.class(lo, true, false, false),
             "def" => return self.def(lo, false, false),
@@ -1304,7 +1479,17 @@ impl<'a> Parser<'a> {
                 self.op(",");
             }
         }
-        let superclass = if self.op("<") { Some(self.type_expr()?) } else { None };
+        // `class Point < Struct.new(:x, :y)` gets a parent class with the fields
+        let mut base = None;
+        let superclass = if self.is_op("<") && self.is_struct_new(1) {
+            self.next();
+            let at = self.span();
+            let (mut fields, block) = self.struct_new(at)?;
+            fields.extend(block);
+            let n = format!("{name}Struct");
+            base = Some(self.mk(at, class_of(n.clone(), at, None, fields)));
+            Some(TypeExpr { kind: TypeExprKind::Named(n, vec![]), span: at })
+        } else if self.op("<") { Some(self.type_expr()?) } else { None };
         let mut extern_ = None;
         if ext {
             self.expect("=")?;
@@ -1314,7 +1499,11 @@ impl<'a> Parser<'a> {
         let body = self.fresh(false, |p| p.stmts(&["end"]));
         self.locals.pop();
         self.expect_end(lo, if module { "module" } else { "class" })?;
-        Ok(self.mk(lo, K::Class(Rc::new(ClassDecl { name, span: sp, params, superclass, body: body?, module, abstract_, extern_ }))))
+        let class = self.mk(lo, K::Class(Rc::new(ClassDecl { name, span: sp, params, superclass, body: body?, module, abstract_, extern_ })));
+        Ok(match base {
+            Some(b) => self.mk(lo, K::Block(vec![b, class])),
+            None => class,
+        })
     }
 
     fn template(&mut self) -> R<String> {
@@ -1436,7 +1625,7 @@ impl<'a> Parser<'a> {
             b.captured = !b.name.is_empty() && body.iter().any(|e| block_escapes(e, &b.name));
         }
         yields |= block.is_some();
-        let d = Def { name, span: sp, on_self, params, block, ret, body, extern_, abstract_, private: false, yields };
+        let d = Def { name, span: sp, on_self, params, block, ret, body, extern_, abstract_, vis: Vis::Public, yields };
         Ok(self.mk(lo, K::Def(Rc::new(d))))
     }
 
@@ -1593,4 +1782,8 @@ fn uses_it(body: &[Expr]) -> bool {
         }
     }
     body.iter().any(go)
+}
+
+fn class_of(name: String, span: Span, superclass: Option<TypeExpr>, body: Vec<Expr>) -> ExprKind {
+    K::Class(Rc::new(ClassDecl { name, span, params: vec![], superclass, body, module: false, abstract_: false, extern_: None }))
 }

@@ -1,0 +1,133 @@
+# Reports: text parsing, formatting, statistics, functional helpers
+LOG = <<~TXT
+  2024-01-03 INFO  web   GET /index 200 12
+  2024-01-03 ERROR db    timeout after 30s
+  2024-01-04 INFO  web   GET /about 404 3
+  2024-01-04 WARN  cache evicted 17 keys
+
+  2024-01-05 INFO  web   POST /login 200 45
+  garbage line
+  2024-01-05 ERROR web   POST /login 500 101
+TXT
+class Entry
+  attr_reader :date, :level, :source, :words
+  def initialize(date, level, source, words)
+    @date, @level, @source, @words = date, level, source, words
+  end
+  def self.parse(line)
+    return nil if line.split.size < 3
+    date, level, source, *words = line.split
+    new(date, level, source, words)
+  end
+  def request?
+    source == "web" && words.size == 4
+  end
+  def status; words[2].to_i; end
+  def ms; words.last.to_i; end
+end
+module Stats
+  def self.mean(xs)
+    return 0.0 if xs.empty?
+    xs.sum.to_f / xs.size
+  end
+  def self.median(xs)
+    s = xs.sort
+    mid = s.size / 2
+    s.size.odd? ? s[mid].to_f : (s[mid - 1] + s[mid]) / 2.0
+  end
+  def self.stddev(xs)
+    m = mean(xs)
+    Math.sqrt(xs.map { |x| (x - m)**2 }.sum / xs.size)
+  end
+end
+class Table
+  def initialize(*headers)
+    @headers = headers
+    @rows = []
+  end
+  def row(*cells)
+    @rows << cells.map(&:to_s)
+    self
+  end
+  def widths
+    ([@headers] + @rows).transpose.map { |col| col.map(&:length).max }
+  end
+  def render
+    ws = widths
+    line = ->(cells) { cells.each_with_index.map { |c, i| c.ljust(ws[i]) }.join(" | ").rstrip }
+    [line.call(@headers), ws.map { |w| "-" * w }.join("-+-"), *@rows.map { |r| line.call(r) }].join("\n")
+  end
+end
+entries = []
+bad = 0
+LOG.each_line do |l|
+  l = l.strip
+  next if l.empty?
+  e = Entry.parse(l)
+  if e
+    entries << e
+  else
+    bad += 1
+  end
+end
+puts "#{entries.size} entries, #{bad} bad"
+levels = entries.each_with_object(Hash.new(0)) { |e, h| h[e.level] += 1 }
+levels.sort_by { |k, v| [-v, k] }.each { |k, v| puts "%-6s %3d %5.1f%%" % [k, v, 100.0 * v / entries.size] }
+requests = entries.select(&:request?)
+times = requests.map(&:ms)
+puts Stats.mean(times).round(2), Stats.median(times), Stats.stddev(times).round(3), Stats.mean([])
+t = Table.new("path", "status", "ms")
+requests.sort_by { |r| -r.ms }.each { |r| t.row(r.words[1], r.status.to_s, r.ms.to_s) }
+puts t.render
+by_day = entries.group_by(&:date)
+by_day.each do |day, es|
+  puts "#{day}: " + es.map { |e| e.level[0] }.join + " " + es.map(&:source).uniq.sort.join("/")
+end
+slow, fast = requests.partition { |r| r.ms > 20 }
+puts slow.size, fast.map { |r| r.words[1] }.inspect
+compose = ->(f, g) { ->(x) { g.call(f.call(x)) } }
+inc = ->(x) { x + 1 }
+dbl = ->(x) { x * 2 }
+puts compose.call(inc, dbl).call(5), [1, 2, 3].map(&inc).inspect
+def curry_add(a)
+  ->(b) { a + b }
+end
+puts curry_add(3).call(4), curry_add("x")["y"]
+counter = Hash.new { |h, k| h[k] = Hash.new(0) }
+entries.each { |e| counter[e.source][e.level] += 1 }
+p counter
+puts counter.map { |s, c| "#{s}:#{c.values.sum}" }.sort.join(" ")
+def word_wrap(text, width)
+  lines = [""]
+  text.split(" ").each do |w|
+    if (lines.last + " " + w).strip.length > width
+      lines << w
+    else
+      lines[-1] = (lines.last + " " + w).strip
+    end
+  end
+  lines
+end
+puts word_wrap("the quick brown fox jumps over the lazy dog again", 14)
+def roman(n)
+  { 1000 => "M", 900 => "CM", 500 => "D", 400 => "CD", 100 => "C", 90 => "XC", 50 => "L", 40 => "XL", 10 => "X", 9 => "IX", 5 => "V", 4 => "IV", 1 => "I" }.reduce("") do |s, (v, r)|
+    count, n = n.divmod(v)
+    s + r * count
+  end
+end
+puts [1994, 2024, 4].map { |n| roman(n) }.inspect
+def caesar(s, k)
+  s.each_char.map { |c| ("a".."z").include?(c) ? ((c.ord - 97 + k) % 26 + 97).chr : c }.join
+end
+puts caesar("hello, world", 3), caesar(caesar("abc xyz", 5), -5)
+puts 1234567.to_s.chars.reverse.each_slice(3).map(&:join).join(",").reverse
+matrix = Array.new(3) { |r| Array.new(3) { |c| r * 3 + c } }
+puts matrix.map { |r| r.map { |v| v.to_s.rjust(2) }.join(" ") }
+p matrix.flatten.each_cons(2).all? { |a, b| b == a + 1 }, matrix.map(&:sum), matrix.flat_map { |r| r.select(&:even?) }
+words = "it was the best of times it was the worst of times".split
+freq = words.group_by { |w| w }.map { |w, ws| [w, ws.size] }.sort_by { |w, n| [-n, w] }.first(3)
+p freq, words.uniq.size, words.max_by(&:length), words.each_cons(2).to_a.uniq.length
+h = { b: 2, a: 1 }
+p h.min_by { |k, v| v }, h.to_a, h.invert, h.map { |k, v| [k, v * 2] }.to_h, h.merge({ c: 3 }) { |k, a, b| a + b }, h.any? { |k, v| v > 1 }, h.sum { |k, v| v }
+p h.transform_values { |v| v.to_s }, h.select { |k, v| v > 1 }, h.reject { |k, v| v > 1 }, h.find { |k, v| v == 1 }, h.sort.first, h.count, h.key(2)
+printf("%05.2f|%+d|%x|%s\n", 3.14159, 5, 255, "end")

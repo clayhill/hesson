@@ -1,0 +1,41 @@
+:ok
+:failed
+:ok
+Bank::NoAccount: no account 99
+ann       77.00 (3)
+bob       25.50 (1)
+cy         0.00 (2)
+--------------------
+total 102.50
+1. open ann
+2. open bob
+3. open cy
+4. transfer rent
+5. failed: needs 74.49 more
+6. transfer
+{"bob" => 1}
+0
+worked after 3
+checked 0
+zero
+checked 1
+arg
+checked 2
+index
+checked 3
+key key not found: "b"
+checked 4
+fine
+1234
+-0.05
+12.34
+> outer
+> inner
+< inner
+< outer
+42
+3
+[3, 2, 1]
+[[1, 2], [3]]
+x has 012.3%
+***abc***

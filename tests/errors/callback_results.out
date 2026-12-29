@@ -1,0 +1,6 @@
+error: expected () -> Int, found () -> String
+ --> tests/errors/callback_results.hsn:3:24
+  |
+3 |   def on(&b) = @all << b
+  |                        ^ this is () -> String
+  = in `on`, called from tests/errors/callback_results.hsn:9:1

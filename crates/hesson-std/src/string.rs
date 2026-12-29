@@ -69,6 +69,18 @@ impl Str {
         }
         Array::from(v)
     }
+    pub fn split_n(&self, sep: &str, limit: i64) -> Array<Str> {
+        if limit == 0 || self.is_empty() {
+            return self.split_a(sep);
+        }
+        let n = usize::try_from(limit).unwrap_or(usize::MAX);
+        if sep.is_empty() {
+            let mut v: Vec<Str> = self.chars().take(n - 1).map(|c| Str::from(c.to_string())).collect();
+            v.push(Str::from(self.chars().skip(n - 1).collect::<String>()));
+            return Array::from(v);
+        }
+        Array::from(self.as_str().splitn(n, sep).map(Str::from).collect::<Vec<_>>())
+    }
     pub fn words(&self) -> Array<Str> {
         Array::from(self.split_whitespace().map(Str::from).collect::<Vec<_>>())
     }
@@ -105,6 +117,9 @@ impl Str {
     pub fn find_at(&self, s: &str) -> Option<i64> {
         self.find(s).map(|b| self[..b].chars().count() as i64)
     }
+    pub fn find_last(&self, s: &str) -> Option<i64> {
+        self.rfind(s).map(|b| self[..b].chars().count() as i64)
+    }
     fn number_prefix(&self, float: bool) -> String {
         let t = self.trim().replace('_', "");
         let mut out = String::new();
@@ -128,6 +143,28 @@ impl Str {
     /// Leading digits, or 0, as in Ruby.
     pub fn to_i(&self) -> i64 {
         self.number_prefix(false).parse().unwrap_or(0)
+    }
+    /// As much of a number in this base as the text starts with, or 0
+    pub fn to_i_base(&self, base: i64) -> i64 {
+        if !(2..=36).contains(&base) {
+            error("ArgumentError", format!("invalid radix {base}"));
+        }
+        let s = self.trim_start().to_ascii_lowercase();
+        let (neg, s) = match s.strip_prefix('-') {
+            Some(r) => (true, r),
+            None => (false, s.strip_prefix('+').unwrap_or(&s)),
+        };
+        let prefix = match base {
+            2 => "0b",
+            8 => "0o",
+            16 => "0x",
+            _ => "",
+        };
+        let mut n = 0i64;
+        for d in s.strip_prefix(prefix).unwrap_or(s).chars().filter(|c| *c != '_').map_while(|c| c.to_digit(base as u32)) {
+            n = n.checked_mul(base).and_then(|n| n.checked_add(d as i64)).unwrap_or_else(|| error("OverflowError", "the number is too large for Int"));
+        }
+        if neg { -n } else { n }
     }
     pub fn to_f(&self) -> f64 {
         self.number_prefix(true).parse().unwrap_or(0.0)
@@ -248,6 +285,36 @@ impl Ord for Str {
         self.as_str().cmp(o.as_str())
     }
 }
+impl Str {
+    /// The successor: the last letter or digit goes up by one and carries to the left.
+    pub fn succ(&self) -> Str {
+        let mut c: Vec<char> = self.as_str().chars().collect();
+        let Some(mut i) = c.iter().rposition(|c| c.is_ascii_alphanumeric()) else {
+            if let Some(l) = c.last_mut() {
+                *l = char::from_u32(*l as u32 + 1).unwrap_or(*l);
+            }
+            return Str::from(c.into_iter().collect::<String>());
+        };
+        loop {
+            let (next, more) = match c[i] {
+                'z' => ('a', Some('a')),
+                'Z' => ('A', Some('A')),
+                '9' => ('0', Some('1')),
+                x => ((x as u8 + 1) as char, None),
+            };
+            c[i] = next;
+            let Some(more) = more else { break };
+            match c[..i].iter().rposition(|c| c.is_ascii_alphanumeric()) {
+                Some(j) => i = j,
+                None => {
+                    c.insert(i, more);
+                    break;
+                }
+            }
+        }
+        Str::from(c.into_iter().collect::<String>())
+    }
+}
 impl std::hash::Hash for Str {
     fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
         self.as_str().hash(h)
@@ -284,7 +351,7 @@ impl Sym {
     }
 }
 
-/// The argument of `"%05.2f" % value`.
+/// An argument of `"%05.2f" % value`.
 pub enum Value {
     Int(i64),
     Float(f64),
@@ -293,10 +360,10 @@ pub enum Value {
 
 /// Supports flags `-`, `0`, `+`, width, precision, and `d i f s x o b e %`.
 #[track_caller]
-pub fn sprintf(f: &str, v: Value) -> Str {
+pub fn sprintf(f: &str, v: Vec<Value>) -> Str {
     let mut out = String::new();
     let mut it = f.chars().peekable();
-    let mut v = Some(v);
+    let mut v = v.into_iter();
     while let Some(c) = it.next() {
         if c != '%' {
             out.push(c);
@@ -324,7 +391,7 @@ pub fn sprintf(f: &str, v: Value) -> Str {
         };
         let width = number(&mut it).unwrap_or(0);
         let prec = if it.next_if_eq(&'.').is_some() { Some(number(&mut it).unwrap_or(0)) } else { None };
-        let Some(arg) = v.take() else { error("ArgumentError", "too few values for this format") };
+        let Some(arg) = v.next() else { error("ArgumentError", "too few values for this format") };
         let kind = it.next().unwrap_or(' ');
         let (int, float) = match &arg {
             Value::Int(i) => (*i, *i as f64),
@@ -349,7 +416,17 @@ pub fn sprintf(f: &str, v: Value) -> Str {
             'o' => format!("{int:o}"),
             'b' => format!("{int:b}"),
             'f' => format!("{float:.*}", prec.unwrap_or(6)),
-            'e' => format!("{float:.*e}", prec.unwrap_or(6)),
+            'e' => {
+                // Rust writes 1.5e4, Ruby 1.5e+04
+                let s = format!("{float:.*e}", prec.unwrap_or(6));
+                match s.split_once('e') {
+                    Some((m, x)) => match x.strip_prefix('-') {
+                        Some(x) => format!("{m}e-{x:0>2}"),
+                        None => format!("{m}e+{x:0>2}"),
+                    },
+                    None => s,
+                }
+            }
             _ => error("ArgumentError", format!("unknown format %{kind}")),
         };
         if plus && kind != 's' && !s.starts_with('-') {

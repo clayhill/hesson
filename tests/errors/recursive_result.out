@@ -1,6 +1,6 @@
-error: cannot tell what `depth` returns, because that depends on its own result
-  --> tests/errors/recursive_result.hsn:10:7
-   |
-10 |   def depth = 1 + (@kids.map { |k| k.depth }.max? || 0)
-   |       ^^^^^ 
-  help: write the type down, for example `def depth() : Int`
+error: cannot tell what `best` returns, because that depends on its own result
+ --> tests/errors/recursive_result.hsn:5:7
+  |
+5 |   def best = @kids.map { |k| k.best }.max
+  |       ^^^^ 
+  help: write the type down, for example `def best() : Int`

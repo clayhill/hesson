@@ -1,0 +1,55 @@
+def t(n)
+  if n > 1
+    src = "a"
+  end
+  puts src.nil?
+  puts src.size if src
+  src
+end
+p t(2), t(1)
+def u(n)
+  x = 1 if n > 1
+  [1, 2].each do |i|
+    y = i if i > 1
+    p y
+    x = i if n > 5
+  end
+  x
+end
+p u(1), u(2), u(9)
+def v(n)
+  i = 0
+  while i < 3
+    seen = i if i == 1
+    p seen
+    i += 1
+  end
+  seen
+end
+p v(1)
+def w(n)
+  case n
+  when 1 then name = "one"
+  when 2 then name = "two"
+  end
+  name || "many"
+end
+p w(1), w(2), w(3)
+def t2(n)
+  src = n.to_s
+  raise "x" if n > 1
+  extra = src + "!"
+  extra
+rescue
+  p src, extra
+  "failed"
+end
+p t2(1), t2(2)
+p "a=b=c".split("=", 2), "a=".split("=", 2), "a==".split("="), "a==".split("=", -1), "abc".split("", 2), "".split("=", 2), "x".split("=", 1)
+def split(split); split.split(","); end
+split = split("a,b")
+p split, split("c")
+z = 5 if false
+p z
+z = 3
+p z + 1

@@ -1,0 +1,21 @@
+ 1: hero moves east to (1,0)
+ 1: hero picked 1 potion
+ 1: hero picked 1 key
+ 1: hero picked 1 potion
+ 1: grey rat bites for 3
+ 1: old troll bites for 9
+ 2: hero hits grey rat
+ 2: hero grey rat dies
+ 2: old troll bites for 9
+ 3: hero moves east to (2,0)
+ 3: old troll bites for 9
+Sir Robin[0/30]@(2,0)
+1
+3
+{potion: 2, key: 1}
+true
+#<struct Position x=2, y=0>
+Abe
+Entity must act
+[true, true, false, true, true]
+idle->running->paused->running->idle

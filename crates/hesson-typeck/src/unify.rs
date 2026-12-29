@@ -78,6 +78,7 @@ impl Checker {
             Ty::Tuple(a) => format!("{{{}}}", all(&a)),
             Ty::Proc(a, r) => if a.len() == 1 { format!("{} -> {}", all(&a), self.show(&r)) } else { format!("({}) -> {}", all(&a), self.show(&r)) },
             Ty::Nil => "Nil".into(),
+            Ty::Void => "Void".into(),
             Ty::Never => "Never".into(),
             Ty::Meta(a) => format!("{}.class", self.show(&a)),
         }
@@ -126,7 +127,7 @@ impl Checker {
             (Ty::Opt(x), Ty::Opt(y)) | (Ty::Meta(x), Ty::Meta(y)) => self.unify(x, y),
             (Ty::Tuple(x), Ty::Tuple(y)) => all(self, x, y),
             (Ty::Proc(x, r), Ty::Proc(y, s)) => all(self, x, y) && self.unify(r, s),
-            (Ty::Nil, Ty::Nil) | (Ty::Never, Ty::Never) => true,
+            (Ty::Nil, Ty::Nil) | (Ty::Never, Ty::Never) | (Ty::Void, Ty::Void) => true,
             _ => false,
         }
     }
@@ -141,7 +142,8 @@ impl Checker {
             out.extend(self.ancestors(p));
         }
         let mut seen = std::collections::HashSet::new();
-        out.retain(|c| seen.insert(*c));
+        out.retain(|c| *c != OBJECT && seen.insert(*c));
+        out.push(OBJECT);
         out
     }
 
@@ -196,10 +198,14 @@ impl Checker {
         } else if w.is(STR) && matches!(f, Ty::Con(..)) {
             d = d.help("convert it with `.to_s` or string interpolation");
         }
+        if f == Ty::Void {
+            d = d.help("the blocks passed here return different types, so their result cannot be used; end them with the same type or with `nil`");
+        }
         Stop::Err(d)
     }
 
     /// Convert `h` to `target`, or fail without a side effect worth keeping.
+    #[allow(clippy::result_large_err)]
     pub fn try_coerce(&mut self, mut h: HExpr, target: &Ty) -> Result<HExpr, HExpr> {
         let (src, dst) = (self.shallow(&h.ty), self.shallow(target));
         let wrap = |h: HExpr, ty: Ty, f: fn(Box<HExpr>) -> HKind| HExpr { span: h.span, kind: f(Box::new(h)), ty };
@@ -292,7 +298,7 @@ impl Checker {
             (_, Ty::Opt(b)) => !strict && self.fits(&s, b, false, lit),
             (Ty::Tuple(a), Ty::Tuple(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| self.fits(x, y, strict, false)),
             (Ty::Proc(a, r), Ty::Proc(b, q)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| self.fits(x, y, true, false)) && self.fits(r, q, true, false),
-            (Ty::Nil, Ty::Nil) => true,
+            (Ty::Nil, Ty::Nil) | (Ty::Void, Ty::Void) => true,
             (Ty::Meta(a), Ty::Meta(b)) => self.fits(a, b, true, false),
             _ => false,
         }
