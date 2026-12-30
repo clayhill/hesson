@@ -8,7 +8,7 @@ pub type ClassId = usize;
 pub type LocalId = usize;
 pub type InstId = usize;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Ty {
     /// Not known yet
     Var(u32),
@@ -17,6 +17,8 @@ pub enum Ty {
     /// Exactly this class; only used for `self`.
     Exact(ClassId, Vec<Ty>),
     Opt(Box<Ty>),
+    /// One of several types. Sorted, at least two, and never nil or another union: see `Ty::union`.
+    Union(Vec<Ty>),
     Tuple(Vec<Ty>),
     Proc(Vec<Ty>, Box<Ty>),
     Nil,
@@ -54,6 +56,34 @@ impl Ty {
             Ty::Nil => Ty::Nil,
             t => Ty::Opt(Box::new(t)),
         }
+    }
+    /// The type of a value that has one of these types.
+    pub fn union(ts: impl IntoIterator<Item = Ty>) -> Ty {
+        let (mut out, mut nil, mut todo) = (vec![], false, ts.into_iter().collect::<Vec<_>>());
+        while let Some(t) = todo.pop() {
+            match t {
+                Ty::Nil => nil = true,
+                Ty::Never => {}
+                Ty::Opt(t) => {
+                    nil = true;
+                    todo.push(*t);
+                }
+                Ty::Union(v) => todo.extend(v),
+                t => out.push(t),
+            }
+        }
+        out.sort();
+        out.dedup();
+        let t = match out.len() {
+            0 => return if nil { Ty::Nil } else { Ty::Never },
+            1 => out.pop().unwrap(),
+            _ => Ty::Union(out),
+        };
+        if nil { Ty::opt(t) } else { t }
+    }
+    /// The types a union consists of; any other type is on its own.
+    pub fn members(&self) -> Vec<Ty> {
+        if let Ty::Union(v) = self { v.clone() } else { vec![self.clone()] }
     }
     pub fn is(&self, c: ClassId) -> bool {
         matches!(self, Ty::Con(x, _) if *x == c)
@@ -145,10 +175,15 @@ pub enum HKind {
     /// `self` (absent for functions), arguments, block
     Call(InstId, Option<Box<HExpr>>, Vec<Option<HExpr>>, Option<HBlock>),
     /// Rust template with named arguments
-    Extern { tpl: String, args: Vec<(String, HExpr)>, block: Option<HBlock>, user: bool },
+    /// `item` is T when the template gives a `T?`
+    Extern { tpl: String, args: Vec<(String, HExpr)>, block: Option<HBlock>, user: bool, item: Option<Ty> },
     New(Option<InstId>, Vec<Option<HExpr>>, Option<HBlock>),
     /// Dispatch on the concrete class
     Match(Box<HExpr>, Vec<(ClassId, LocalId, HExpr)>),
+    /// Dispatch on the member of a union
+    Switch(Box<HExpr>, Vec<(Ty, LocalId, HExpr)>),
+    /// Neither nil nor false, for a union that includes Bool
+    Truthy(Box<HExpr>),
     If(Box<HExpr>, Box<HExpr>, Box<HExpr>),
     While { cond: Box<HExpr>, body: Box<HExpr>, do_while: bool, brk: bool },
     Each { kind: LoopKind, args: Vec<HExpr>, block: HBlock },

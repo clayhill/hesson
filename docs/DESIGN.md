@@ -69,6 +69,29 @@ as in Ruby.
 A variable that receives both `nil` and a `T` becomes `T?` automatically. So does
 one that is read where it might not have been assigned.
 
+### Unions
+Types with nothing in common join into a union, `Int | String`, wherever two values
+meet: branches, variables, items, results. Classes with a shared superclass still join
+into that class, and `Int` and `Float` into `Float`. A union is a sorted set without
+nil; `Int | String | Nil` is `(Int | String)?`.
+
+In Rust it is an enum with one variant per member. A method call is checked once per
+member and becomes a `match`, so different members may even return different types.
+If a union is passed where no version of a method takes all members, the call is
+split the same way. `case`, `is_a?` and `respond_to?` leave the members that match,
+and `else` the others.
+
+**Widening.** `list = [1]` followed, perhaps in another method, by `list << "x"` needs
+an item type that only the second line knows. Each literal owns the type variable for
+its items, and variables that must stay equal are linked. On a mismatch the checker
+follows the links back to the literals, gives those the wider type and starts over.
+A written type is never widened. If a widened list then breaks other code, the error
+names the line that added the second type.
+
+`[1, "a"]` starts as a tuple, because `pair[0] + 1` should work. Used as a list it
+acts as `Array(Int | String)`. If it is ever changed, its literal becomes a real array
+in the same way, so all names for it see the change.
+
 ### Reference semantics without borrow panics
 Objects, arrays and hashes are shared references, as in Ruby. Each instance
 variable is its own cell, and the runtime never holds a `RefCell` borrow while
@@ -130,7 +153,9 @@ templates that is a compiler bug, and it is reported as one.
   `array[i]?` and `hash[k]?` return `T?`.
 - No `eval`, `send` or `define_method`. Macros cover those uses.
 - Strings are immutable, so `freeze` does nothing.
-- `[1, "a"]` and `{1, "a"}` are tuples, printed as `[1, "a"]`.
+- `{1, "a"}` is a tuple, printed as `[1, "a"]`. `[1, "a"]` is one until it is changed.
+- Comparing types that can never be equal is an error, except for members of a union
+  and in `when` inside a method with untyped parameters, where it is false.
 - `a.zip(b)` raises when `b` is shorter, instead of filling up with nil.
 - `value.class` gives a `Class` with `name`, `superclass` and `==`, not a full object.
 - Plain values (numbers, booleans, symbols) have no `object_id` or `equal?`.

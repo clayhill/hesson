@@ -1,0 +1,5 @@
+error: expected Int | Float, found String
+ --> tests/errors/union_argument.hsn:4:11
+  |
+4 | puts half("3")
+  |           ^^^ this is String

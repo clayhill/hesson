@@ -1,6 +1,7 @@
-error: expected () -> Int, found () -> String
- --> tests/errors/callback_results.hsn:3:24
+error: no version of Int `+` accepts String
+ --> tests/errors/callback_results.hsn:4:13
   |
-3 |   def on(&b) = @all << b
-  |                        ^ this is () -> String
-  = in `on`, called from tests/errors/callback_results.hsn:9:1
+4 |   def sum = @all.map { |b| b.call }.sum
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is Int | String, so it can be String here
+  help: check the type first, for example with `if x.is_a?(String)` or `case x`
+  = in `sum`, called from tests/errors/callback_results.hsn:10:3

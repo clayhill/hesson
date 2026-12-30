@@ -202,6 +202,14 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 }
                 out + "}"
             }
+            HKind::Switch(s, arms) => {
+                let v = self.val(s);
+                let mut out = format!("{}match {v} {{\n", mark(e.span));
+                for (pat, body) in self.switch(&s.ty, arms) {
+                    out.push_str(&format!("{pat} => {{\n{}\n}}\n", self.void(body)));
+                }
+                out + "}"
+            }
             HKind::SetLocal(l, v) => format!("{}{}", mark(e.span), self.set(*l, v)),
             HKind::While { .. } | HKind::Each { .. } => format!("{}{}", mark(e.span), self.val(e)),
             HKind::Try { .. } => {
@@ -343,7 +351,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                     format!("{head}({})", a.join(", "))
                 })
             }
-            HKind::Extern { tpl, args, block, user } => {
+            HKind::Extern { tpl, args, block, user, item } => {
                 let mut vals: Vec<(String, String, String)> = self.extern_args(tpl, args, block);
                 if tpl.contains("{ret}") {
                     vals.push(("ret".into(), self.g.ty(&e.ty), String::new()));
@@ -356,7 +364,12 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                         _ if nil => format!("{{ rt::Outcome({{ {s} }}).take(); }}"),
                         Some(t) => format!("rt::ToHesson::<{t}>::to_hesson({s})"),
                         None if user => format!("rt::Outcome({s}).take()"),
-                        None => s,
+                        // An item that can be nil itself: one level is enough
+                        None => match item {
+                            Some(Ty::Opt(_)) => format!("{s}.flatten()"),
+                            Some(Ty::Nil) => format!("{s}.unwrap_or(())"),
+                            _ => s,
+                        },
                     }
                 })
             }
@@ -369,6 +382,34 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                     out.push_str(&if b.contains('\n') { format!("{pat} => {{\n{b}\n}}\n") } else { format!("{pat} => {b},\n") });
                 }
                 out + "}"
+            }
+            HKind::Switch(s, arms) => {
+                let v = self.val(s);
+                let mut out = format!("match {v} {{\n");
+                for (pat, body) in self.switch(&s.ty, arms) {
+                    let b = self.inner(body);
+                    out.push_str(&if b.contains('\n') { format!("{pat} => {{\n{b}\n}}\n") } else { format!("{pat} => {b},\n") });
+                }
+                out + "}"
+            }
+            HKind::Truthy(a) => {
+                let r = self.rf(a);
+                let (some, t) = if let Ty::Opt(t) = &a.ty { (true, &**t) } else { (false, &a.ty) };
+                let bool_ = match t {
+                    Ty::Union(ts) => {
+                        let (n, vs) = self.g.union(ts);
+                        ts.iter().zip(vs).find(|(t, _)| t.is(BOOL)).map(|(_, v)| format!("{n}::{v}(false)"))
+                    }
+                    t if t.is(BOOL) => Some("false".into()),
+                    _ => None,
+                };
+                let falsy = match (some, bool_) {
+                    (true, Some(b)) => format!("None | Some({b})"),
+                    (true, None) => "None".into(),
+                    (false, Some(b)) => b,
+                    (false, None) => return format!("{{ {r}; true }}"),
+                };
+                format!("!matches!({r}, {falsy})")
             }
             HKind::If(c, a, b) => {
                 let c = self.val(c);
@@ -397,6 +438,10 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             HKind::Block(_) => braces(&self.inner(e)),
             HKind::And(a, b) | HKind::Or(a, b) => {
                 let and = matches!(e.kind, HKind::And(..));
+                // The other side never runs, and may not even make sense for these types
+                if matches!(a.kind, HKind::Bool(v) if v != and) {
+                    return (!and).to_string();
+                }
                 let side = |s: &mut Self, x: &HExpr| {
                     let v = s.val(x);
                     // Comparisons bind tighter than `&&`, so only blocks and mixed logic need brackets
@@ -434,6 +479,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 self.convert(v, &a.ty, &e.ty, true)
             }
             HKind::Narrow(a, safe) => {
+                let safe = &(*safe && !self.shared(a));
                 let v = self.val(a);
                 self.convert(v, &a.ty, &e.ty, *safe)
             }
@@ -487,7 +533,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 if by_ref { n } else { format!("&{n}") }
             }
             HKind::TupleGet(a, i) => format!("&{}.{i}", recv(self.rf(a))),
-            HKind::Narrow(a, true) if matches!(&a.ty, Ty::Opt(t) if **t == e.ty) && !self.g.copy(&e.ty) => {
+            HKind::Narrow(a, true) if !self.shared(a) && matches!(&a.ty, Ty::Opt(t) if **t == e.ty) && !self.g.copy(&e.ty) => {
                 format!("{}.as_ref().unwrap()", recv(self.rf(a)))
             }
             _ => {
@@ -570,6 +616,32 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 let u = if safe { format!("{}.unwrap()", atom(v)) } else { format!("rt::not_nil({v})") };
                 self.convert(u, a, to, safe)
             }
+            (_, Ty::Opt(b)) if !matches!(from, Ty::Nil) => format!("Some({})", self.convert(v, from, b, safe)),
+            (Ty::Union(ts), _) => {
+                let (n, vs) = self.g.union(ts);
+                let mut arms = vec![];
+                for (t, x) in ts.iter().zip(vs) {
+                    if self.possible(t, to) {
+                        arms.push(format!("{n}::{x}(v) => {},", self.convert("v".into(), t, to, safe)));
+                    }
+                }
+                if arms.len() < ts.len() {
+                    arms.push(if safe { "_ => unreachable!(),".into() } else { format!("_ => rt::cast_failed({:?}),", self.g.type_name(to)) });
+                }
+                format!("match {v} {{ {} }}", arms.join(" "))
+            }
+            (_, Ty::Union(ts)) => {
+                let (n, vs) = self.g.union(ts);
+                let near = |t: &Ty| matches!((from, t), (Ty::Con(c, _) | Ty::Exact(c, _), Ty::Con(d, _)) if c == d);
+                let i = ts.iter().position(|t| t == from).or_else(|| ts.iter().position(near)).or_else(|| ts.iter().position(|t| self.possible(from, t)));
+                let Some(i) = i else { return v };
+                format!("{n}::{}({})", vs[i], self.convert(v, from, &ts[i], safe))
+            }
+            (Ty::Tuple(a), Ty::Tuple(b)) if a.len() == b.len() => {
+                let parts: Vec<String> = a.iter().zip(b).enumerate().map(|(i, (a, b))| self.convert(format!("v.{i}"), a, b, safe)).collect();
+                format!("{{ let v = {v}; ({}{}) }}", parts.join(", "), if parts.len() == 1 { "," } else { "" })
+            }
+            (Ty::Con(INT, _), Ty::Con(FLOAT, _)) => format!("({v} as f64)"),
             (Ty::Exact(c, _), Ty::Con(d, _)) => {
                 let t = self.g.ty(to);
                 if self.g.p.is_poly(*d) { format!("{t}::{}({v})", self.g.variant(*c)) } else { v }
@@ -594,6 +666,53 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             }
             _ => v,
         }
+    }
+
+    /// A variable that a stored block may change between the test and this use
+    fn shared(&self, e: &HExpr) -> bool {
+        matches!(e.kind, HKind::Local(l) if self.local(l).boxed)
+    }
+
+    /// Can a value of type `a` be one of type `b`?
+    fn possible(&self, a: &Ty, b: &Ty) -> bool {
+        match (a, b) {
+            _ if a == b => true,
+            (Ty::Opt(a), Ty::Opt(b)) => self.possible(a, b),
+            (_, Ty::Opt(b)) => self.possible(a, b),
+            (_, Ty::Union(ts)) => ts.iter().any(|t| self.possible(a, t)),
+            (Ty::Tuple(a), Ty::Tuple(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| self.possible(a, b)),
+            (Ty::Con(INT, _), Ty::Con(FLOAT, _)) => true,
+            (Ty::Con(c, x) | Ty::Exact(c, x), Ty::Con(d, y) | Ty::Exact(d, y)) => {
+                if c == d { x == y } else {
+                    *c >= EXCEPTION && *d >= EXCEPTION && {
+                        let to = self.g.p.concrete(*d);
+                        self.g.p.concrete(*c).iter().any(|c| to.contains(c))
+                    }
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// Patterns for the arms of a `Switch`.
+    fn switch<'h>(&mut self, on: &Ty, arms: &'h [(Ty, LocalId, HExpr)]) -> Vec<(String, &'h HExpr)> {
+        let mut out: Vec<(String, &HExpr)> = vec![];
+        let mut seen: Vec<&Ty> = vec![];
+        for (t, l, body) in arms {
+            // Two types that turned out to be the same
+            if seen.contains(&t) {
+                continue;
+            }
+            seen.push(t);
+            let n = self.name(*l);
+            self.declared.insert(*l);
+            let Ty::Union(ts) = on else { return vec![(n, body)] };
+            let (e, vs) = self.g.union(ts);
+            if let Some(i) = ts.iter().position(|u| u == t) {
+                out.push((format!("{e}::{}({n})", vs[i]), body));
+            }
+        }
+        out
     }
 
     fn pattern(&mut self, m: &HExpr, c: ClassId, l: LocalId) -> String {
@@ -964,7 +1083,7 @@ fn count(e: &HExpr, n: &mut HashMap<LocalId, usize>) {
             count(a, n);
             count(b, n)
         }
-        TupleGet(a, _) | SetLocal(_, a) | SetIVar(_, a) | SetGlobal(_, a) | Not(a) | IsSome(a) | IsA(a, _) | Some(a) | Upcast(a) | Narrow(a, _)
+        TupleGet(a, _) | SetLocal(_, a) | SetIVar(_, a) | SetGlobal(_, a) | Not(a) | IsSome(a) | Truthy(a) | IsA(a, _) | Some(a) | Upcast(a) | Narrow(a, _)
         | IntToFloat(a) | Return(a) | Break(a) | Next(a) | Raise(a) => count(a, n),
         Call(_, s, a, b) => {
             s.iter().for_each(|e| count(e, n));
@@ -985,6 +1104,10 @@ fn count(e: &HExpr, n: &mut HashMap<LocalId, usize>) {
             block.iter().for_each(|b| blk(b, n));
         }
         Match(s, arms) => {
+            count(s, n);
+            arms.iter().for_each(|(_, _, e)| count(e, n));
+        }
+        Switch(s, arms) => {
             count(s, n);
             arms.iter().for_each(|(_, _, e)| count(e, n));
         }

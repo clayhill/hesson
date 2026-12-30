@@ -1,0 +1,70 @@
+class Box
+  def initialize
+    @items = []
+    @opts = {}
+  end
+  def add(x)
+    @items << x
+    self
+  end
+  def set(k, v)
+    @opts[k] = v
+  end
+  def show
+    puts @items.map { |i| i.to_s }.join(",")
+    @opts.each { |k, v| puts "#{k}: #{v.inspect}" }
+  end
+  def ints
+    @items.select { |i| i.is_a?(Int) }.size
+  end
+end
+b = Box.new
+b.add(1).add("two").add(3.0)
+b.set(:a, 1)
+b.set(:b, "bee")
+b.set(:c, nil)
+b.show
+puts b.ints
+
+def describe(x)
+  case x
+  when Int
+    x > 10 ? "big" : "small"
+  when String
+    "str #{x.length}"
+  when Array
+    "list of #{x.size}"
+  when nil
+    "nothing"
+  else
+    "other"
+  end
+end
+[1, 50, "hey", [1, 2], nil, 2.5].each { |v| puts describe(v) }
+
+def sum_mixed(xs)
+  t = 0
+  xs.each do |x|
+    if x.is_a?(Int)
+      t += x
+    else
+      t += x.to_i
+    end
+  end
+  t
+end
+puts sum_mixed([1, "2", 3])
+data = {"id" => 7, "name" => "Ann", "tags" => ["a", "b"], "address" => {"city" => "X"}}
+data.each do |k, v|
+  if v.is_a?(Array)
+    puts "#{k} -> #{v.join("+")}"
+  elsif v.is_a?(Hash)
+    puts "#{k} -> #{v.keys.first}"
+  else
+    puts "#{k} -> #{v}"
+  end
+end
+p data
+puts data["name"]
+n = data["id"]
+puts n + 1 if n.is_a?(Int)

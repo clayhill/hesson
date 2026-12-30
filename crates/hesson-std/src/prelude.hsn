@@ -955,6 +955,13 @@ end
 
 extern def __join(parts : Array(String), sep : String) : String = "rt::join({&parts}, {&sep})"
 
+# `==` of lists whose items have different types
+def __same_items(a, b) : Bool
+  return false if a.size != b.size
+  a.each_with_index { |x, i| return false unless x == b[i] }
+  true
+end
+
 class Array(T)
   include Enumerable
 
@@ -987,6 +994,15 @@ class Array(T)
   end
   extern def replace(other : Array(T)) : Nil = "{&self}.replace({&other})"
   extern def +(other : Array(T)) : Array(T) = "{&self}.plus({&other})"
+
+  # Lists with other items
+  def +(other)
+    out = []
+    each { |x| out << x }
+    other.each { |x| out << x }
+    out
+  end
+
   extern def reverse : Array(T) = "{&self}.reverse()"
   extern def shuffle : Array(T) = "{&self}.shuffle()"
   extern def dup : Array(T) = "rt::Array::from({&self}.to_vec())"
@@ -1048,8 +1064,10 @@ class Array(T)
     self
   end
 
-  def pop : T = pop? || __empty("pop")
-  def shift : T = shift? || __empty("shift")
+  extern def __pop : T = "{&self}.pop().unwrap()"
+  extern def __shift : T = "{&self}.shift().unwrap()"
+  def pop : T = size == 0 ? __empty("pop") : __pop
+  def shift : T = size == 0 ? __empty("shift") : __shift
   def first? : T? = self[0]?
   def last? : T? = self[-1]?
   def first : T = size == 0 ? __empty("first") : self[0]
@@ -1094,8 +1112,19 @@ class Array(T)
 
   def sample : T = size == 0 ? __empty("sample") : self[rand(size)]
   def empty? : Bool = size == 0
-  def any? : Bool = size > 0
-  def none? : Bool = size == 0
+
+  # Without a block these look for items other than nil and false
+  def any? : Bool
+    each { |x| return true if x }
+    false
+  end
+
+  def all? : Bool
+    each { |x| return false unless x }
+    true
+  end
+
+  def none? : Bool = !any?
   def count : Int = size
 
   def fetch(index : Int) : T = self[index]
@@ -1385,6 +1414,14 @@ class Hash(K, V)
 
   def merge(other : Hash(K, V)) : Hash(K, V)
     out = dup
+    other.each { |k, v| out[k] = v }
+    out
+  end
+
+  # Other types of keys or values
+  def merge(other)
+    out = {}
+    each { |k, v| out[k] = v }
     other.each { |k, v| out[k] = v }
     out
   end

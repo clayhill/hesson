@@ -1,0 +1,54 @@
+def flag(n)
+  n > 1 && "yes"
+end
+p flag(1), flag(2)
+puts "ok" if flag(2)
+puts "no" unless flag(1)
+r = flag(1) || "default"
+puts r
+def find(n)
+  return nil if n == 0
+  return "s" if n == 1
+  n
+end
+p find(0), find(1), find(2)
+v = find(1)
+if v
+  puts v
+end
+puts v.nil?
+z = find(2) || "none"
+p z
+puts [1, "a"] == [1, "a"], [1, "a"] != ["a", 1]
+q = [3, "x", 3, "x", :b]
+p q.uniq
+p q.count("x")
+p q.group_by { |x| x.is_a?(String) }
+p q.map { |x| x.to_s }.sort
+p q.reverse
+p q.first, q.last
+p %w[x y].each_with_index.to_a.flatten
+p [1, [2, [3, "a"]]].flatten.size
+i, f, s = [1, 2.5, "a"]
+puts i + 1, f * 2, s + "b"
+x = 5
+x = "now a string"
+puts x.upcase
+y = 1
+y = "s" if y > 0
+p y
+puts "#{y}!"
+w = [1, "a", nil, 2]
+p w.compact
+w.each { |e| puts e.nil? ? "nil" : e }
+puts w.include?(nil)
+p w.reject(&:nil?).size
+st = [["a", 1], ["b", 2]]
+st.each { |name, num| puts name * num }
+p st.to_h
+ar = Array.new(2, 0)
+ar[0] = "z"
+p ar
+h = Hash.new(0)
+h[:b] = "bb"
+p h

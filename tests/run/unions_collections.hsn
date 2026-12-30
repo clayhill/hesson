@@ -1,0 +1,56 @@
+def kind(x)
+  case x
+  when 0..9 then "digit"
+  when 10 then "ten"
+  when "a", "b" then "ab"
+  when :s then "sym"
+  when Float then "float"
+  else "?"
+  end
+end
+[3, 10, "a", "z", :s, 2.5, 100, nil].each { |x| puts kind(x) }
+puts kind(4), kind("b")
+p [1] + ["a"], [1, 2] + [3], [] + [1]
+a = [1, 2]
+b = a + ["x"]
+p b, a.sum
+p({a: 1}.merge({b: "x"}))
+d = {a: 1}
+e = d.merge(c: 2)
+p e.values.size
+p [1, "a", 2] - [1]
+p [1, "a"] | ["a", 3]
+p [1, "a"] & ["a"]
+d.merge!(z: "q")
+p d
+x = [1, "a", 2.0]
+x.each_with_index { |v, i| puts "#{i}:#{v}" }
+x.map! { |v| v.to_s }
+p x
+s = 0
+[1, "2", 3.5].each { |v| s += v.to_i }
+p s
+g = Hash.new { |h, k| h[k] = [] }
+g[:a] << 1
+g[:a] << "one"
+p g
+memo = {}
+memo[1] = "x"
+memo["k"] = 2
+p memo, memo[1], memo["k"]
+memo.each { |k, v| puts "#{k.inspect} #{v}" }
+o = [1, "a"].each_with_object([]) { |v, acc| acc << v }
+p o
+q = [1, "a", nil].inject("") { |acc, v| acc + v.to_s }
+p q
+def opt(a, b = nil, *rest)
+  p a, b, rest
+end
+opt(1, "x", 2, :y)
+opt("s")
+c, *r = [1, "a", :b]
+p c, r
+puts [[1, "a"], ["b", 2]].map { |m, n| "#{m}#{n}" }.join(" ")
+v = [1, "x"].map { |z| z.is_a?(String) ? nil : z }
+p v
+p [[1, 2], "a"].map { |z| z.is_a?(Array) ? z.sum : z }

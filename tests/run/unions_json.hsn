@@ -1,0 +1,83 @@
+def parse(s)
+  case s
+  when "null" then nil
+  when "true" then true
+  when "false" then false
+  else
+    if s.to_i.to_s == s then s.to_i
+    elsif s.to_f.to_s == s then s.to_f
+    else s
+    end
+  end
+end
+vals = %w[null true false 12 1.5 hey].map { |s| parse(s) }
+p vals
+vals.each { |v| puts v ? "truthy" : "falsy" }
+puts vals.compact.size
+def json(v)
+  case v
+  when nil then "null"
+  when String then "\"#{v}\""
+  when Int, Float then v.to_s
+  when true, false then v.to_s
+  when Array then "[" + v.map { |x| json(x) }.join(",") + "]"
+  when Hash then "{" + v.map { |k, x| "\"#{k}\":#{json(x)}" }.join(",") + "}"
+  end
+end
+puts json([1, "a", nil, true, 2.5])
+puts json({"a" => 1, "b" => [1, 2], "c" => nil})
+class Stack
+  def initialize; @d = []; end
+  def push(x); @d.push(x); self; end
+  def pop; @d.pop; end
+  def size; @d.size; end
+  def peek; @d.last; end
+end
+s = Stack.new
+s.push(1).push("b")
+p s.peek
+p s.pop, s.size
+t = [5]
+
+puts t.pop + 1
+x = [1, "a"].sample
+puts x.is_a?(String) || x.is_a?(Int)
+def add(a, b)
+  if a.is_a?(Int) && b.is_a?(Int)
+    a + b
+  else
+    "#{a}#{b}"
+  end
+end
+puts add(1, 2), add("a", 2)
+[1, "q"].each { |e| puts add(e, 1) }
+cb = {inc: ->() { 7 }, name: "n"}
+f = cb[:inc]
+puts f.call if f.is_a?(Proc)
+m = 3
+m = m.to_s
+m += "4"
+puts m
+r = begin
+  Integer("zz")
+rescue ArgumentError
+  "bad"
+end
+p r
+k = if m == "34" then :yes else "no" end
+puts k
+puts k == :yes, k == "no", k.to_s.size
+e = [1, 2, 3].find { |q| q > 5 } || "none"
+puts e
+w = while true do break "out" end
+puts w
+u = [[1, "a"], [2, "b"]]
+u.each { |n, c| puts "#{n + 1}#{c.upcase}" }
+u << [3, "c"]
+p u, u.last[1]
+p u.map(&:first).sum
+z = [nil, 1, "a"]
+p z.map { |i| i.nil? ? 0 : i }
+p [1, :a, "b"].map { |i| i.is_a?(Symbol) ? i.to_s : i }
+puts [1, "a"].to_s + "x"
+puts [1, "b", 2.0].join("-")

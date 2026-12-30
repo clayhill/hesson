@@ -1,0 +1,33 @@
+[3, "a5"]
+<Book: SICP>
+<Disc: 33>
+["SICP", 33]
+1
+["SICP", 33]
+<Book: SICP>
+true
+1,2
+pt
+111
+44
+id    |1
+ok    |true
+tags  |[]
+score |1.5
+name  |nil
+4
+true
+1
+["id", 1]
+["id", 1]
+["id", "ok", "tags", "score"]
+["name", nil]
+["ok", true]
+{id: 1, ok: true, tags: [], score: 1.5, name: nil}
+3.0
+[2, 2]
+[1, 0]
+[0, 0]
+num text text none num
+"s"
+1

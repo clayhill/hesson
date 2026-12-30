@@ -1,0 +1,15 @@
+class HTML
+  attr_reader :source
+
+  def initialize(@source = "")
+  end
+
+  macro method_missing(tag)
+    {% unless %w[h3 p ul li strong].includes?(tag.name) %}
+      {% raise "HTML has no <#{tag.name}> tag" %}
+    {% end %}
+  end
+end
+
+page = HTML.new
+page.lu

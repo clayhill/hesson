@@ -406,7 +406,7 @@ fn eval(sm: &SourceMap, e: &Expr, env: &mut Env) -> R<Val> {
             let Some(r) = &c.recv else {
                 if c.name == "raise" {
                     let m = eval(sm, &c.args[0].value, env)?.id();
-                    return bad(m);
+                    return bad(m).map_err(|d| Diag { for_caller: true, ..d });
                 }
                 if c.name == "flag?" && c.args.len() == 1 {
                     let f = eval(sm, &c.args[0].value, env)?.id();

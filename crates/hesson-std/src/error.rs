@@ -60,7 +60,7 @@ pub fn not_nil<T>(v: Option<T>) -> T {
 #[cold]
 #[track_caller]
 pub fn cast_failed(want: &str) -> ! {
-    error("TypeError", format!("this value is not a {want}"))
+    error("TypeError", format!("this value is not {} {want}", if want.starts_with(['A', 'E', 'I', 'O']) { "an" } else { "a" }))
 }
 
 pub struct Caught(Payload);

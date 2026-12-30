@@ -1,6 +1,6 @@
-error: undefined method `<<` for {Int, String}
- --> tests/errors/tuple_change.hsn:2:3
+error: no version of Int `+` accepts String
+ --> tests/errors/tuple_change.hsn:3:6
   |
-2 | t << 2
-  |   ^^ 
-  help: a tuple cannot be changed; make a new one, or give the items the same type to get an array
+3 | puts t.sum
+  |      ^^^^^ this is Int | String, so it can be String here
+  help: check the type first, for example with `if x.is_a?(String)` or `case x`

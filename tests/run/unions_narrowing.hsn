@@ -1,0 +1,90 @@
+def inc(x)
+  return x + 1 if x.is_a?(Int)
+  return "nil!" if x.nil?
+  x + "1"
+end
+[1, "a", nil].each { |v| p inc(v) }
+def go(x)
+  return -1 unless x.is_a?(String)
+  x.size
+end
+p go("abc"), go(1), go(nil)
+x = [1, "abc", nil].last(2).first
+puts x.size if x.is_a?(String) && x.size > 2
+puts "neither" unless x.is_a?(Int) || x.nil?
+y = [nil, 2, "z"][1]
+y ||= 5
+p y
+w = nil
+w ||= "s"
+w = 4 if w == "s"
+p w
+z = {a: 1, b: nil, c: "x"}
+z.each { |k, v| puts "#{k} #{v&.to_s.inspect}" }
+z[:b] ||= 2.5
+p z
+class Animal; attr_reader :n; def initialize(n); @n = n; end; def ==(o); o.is_a?(Animal) && n == o.n; end; end
+class Dog < Animal; def bark; "woof"; end; end
+class Cow < Animal; def moo; "moo"; end; end
+xs = [Dog.new(1), "s", Cow.new(2), 3, nil]
+xs.each do |a|
+  case a
+  when Dog then puts a.bark
+  when Animal then puts a.n
+  when nil then puts "nil"
+  when 3 then puts "three"
+  else puts a
+  end
+end
+puts xs.include?(Dog.new(1)), xs.include?(3), xs.include?("t")
+puts xs.index(nil)
+fs = [->() { 1 }, "f", 2]
+fs.each { |f| puts f.is_a?(Proc) ? f.call : f }
+v = [1, "a"].each_with_index.to_a
+p v
+srt = [3, "b", 2, "a"].sort_by { |q| q.is_a?(String) ? q : q.to_s }
+p srt
+n = [3, "b", 2].sort { |a, b| a.to_s <=> b.to_s }
+p n
+t = 0
+[1, "a", 2.5].each { |q| t += 1 if q.is_a?(Int) or q.is_a?(Float) }
+p t
+val = [1, "9"].map { |q| q.is_a?(String) ? q.to_i : q }.sum
+p val
+def ident(x); x; end
+p ident([1, "a"].first), ident(z[:a])
+s = "v: "
+s += [1, "k"].last.to_s
+p s
+g = [1, "a", 1].group_by { |q| q }
+p g
+p g.map { |k, q| [k, q.size] }
+p [1, "a", 1].uniq.size, [[1, "a"], [1, "a"]].uniq
+b = [1, "a"].dup
+b.delete("a")
+p b
+b.push("c", 4)
+b.unshift(nil)
+p b, b.compact.size
+b.concat(["z"])
+p b
+b.insert(1, 9.5)
+p b
+p b.each_slice(2).map(&:size)
+p b.find { |q| q.is_a?(String) }
+p b.any? { |q| q.nil? }, b.all?, b.none?
+while (q = b.pop)
+  print q, " "
+end
+puts
+def multi(a)
+  if a.is_a?(Array) then a.map { |e| multi(e) } else a * 2 end
+end
+p multi([1, "a", [2, "b"]])
+def deep(a, d = 0)
+  case a
+  when Array then a.map { |e| deep(e, d + 1) }.max
+  else d
+  end
+end
+p deep([1, [2, [3]]])

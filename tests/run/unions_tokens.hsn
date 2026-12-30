@@ -1,0 +1,118 @@
+class Token
+  attr_reader :type, :value
+  def initialize(type, value)
+    @type = type
+    @value = value
+  end
+  def to_s; "#{type}(#{value.inspect})"; end
+end
+class Lexer
+  def initialize(src); @src = src; @pos = 0; end
+  def tokens
+    out = []
+    while @pos < @src.size
+      c = @src[@pos]
+      if c >= "0" && c <= "9"
+        n = 0
+        while @pos < @src.size && @src[@pos] >= "0" && @src[@pos] <= "9"
+          n = n * 10 + @src[@pos].to_i
+          @pos += 1
+        end
+        out << Token.new(:num, n)
+        next
+      end
+      out << Token.new(:op, c) unless c == " "
+      @pos += 1
+    end
+    out << Token.new(:eof, nil)
+    out
+  end
+end
+ts = Lexer.new("12 + 3*4").tokens
+puts ts.map(&:to_s).join(" ")
+puts ts.map(&:value).inspect
+class Num; attr_reader :v; def initialize(v); @v = v; end; end
+class Bin; attr_reader :op, :l, :r; def initialize(op, l, r); @op = op; @l = l; @r = r; end; end
+def ev(n)
+  case n
+  when Num then n.v
+  when Bin
+    a = ev(n.l)
+    b = ev(n.r)
+    case n.op
+    when "+" then a + b
+    when "*" then a * b
+    else 0
+    end
+  end
+end
+puts ev(Bin.new("+", Num.new(1), Bin.new("*", Num.new(2), Num.new(3))))
+class Config
+  def initialize; @data = {}; end
+  def []=(k, v); @data[k] = v; end
+  def [](k); @data[k]; end
+  def each; @data.each { |k, v| yield k, v }; end
+end
+c = Config.new
+c[:port] = 80
+c[:host] = "h"
+c[:debug] = false
+c.each { |k, v| puts "#{k}: #{v}" }
+puts c[:port]
+puts c[:debug] ? "on" : "off"
+port = c[:port]
+puts port + 1 if port.is_a?(Int)
+class Event
+  attr_accessor :payload
+  def initialize(p = nil); @payload = p; end
+end
+e = Event.new
+p e.payload
+e.payload = 5
+p e.payload
+e.payload = "five"
+p e.payload
+evs = [Event.new(1), Event.new("x"), Event.new([1, 2])]
+evs.each { |x| p x.payload }
+def total(items)
+  items.map { |i| i.is_a?(Hash) ? i[:n] : i }.sum
+end
+puts total([1, {n: 4}])
+results = []
+["1", "x", "3"].each do |s|
+  begin
+    results << Integer(s)
+  rescue ArgumentError => err
+    results << err.class
+  end
+end
+puts results.size
+msgs = []
+[1, 0].each do |d|
+  msgs << begin
+    10 / d
+  rescue ZeroDivisionError
+    "div"
+  end
+end
+p msgs
+i = 0
+last = nil
+while i < 3
+  last = i.even? ? i : "odd#{i}"
+  i += 1
+end
+p last
+acc = [0]
+acc = acc.map(&:to_s) if acc.size == 1
+p acc
+def mm(x); yield x; end
+p mm(1) { |x| x > 0 ? "pos" : x }
+p [1, "b"].each_with_index.map { |x, k| "#{x}#{k}" }
+l = ->() { rand(2) == 5 ? 1 : "s" }
+p l.call
+puts [1, "a"].hash == [1, "a"].hash
+st = { 1 => :a, "1" => :b }
+p st[1], st["1"], st.key(:b)
+p [[1, "a"], ["b", 2]].flatten.map(&:to_s)
+p [1, "a", :b, 2.5, nil, true].map { |x| x.inspect }

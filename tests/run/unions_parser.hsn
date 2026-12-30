@@ -1,0 +1,122 @@
+class JsonError < StandardError; end
+class Parser
+  def initialize(s); @s = s; @i = 0; end
+  def parse
+    v = value
+    skip
+    raise JsonError.new("trailing at #{@i}") if @i < @s.size
+    v
+  end
+  def skip
+    @i += 1 while @i < @s.size && (@s[@i] == " " || @s[@i] == "\n")
+  end
+  def value
+    skip
+    c = @s[@i]
+    case c
+    when "{" then object
+    when "[" then array
+    when "\"" then string
+    when "t"
+      @i += 4
+      true
+    when "f"
+      @i += 5
+      false
+    when "n"
+      @i += 4
+      nil
+    else number
+    end
+  end
+  def string
+    @i += 1
+    out = ""
+    while @s[@i] != "\""
+      out += @s[@i]
+      @i += 1
+    end
+    @i += 1
+    out
+  end
+  def number
+    st = @i
+    @i += 1 while @i < @s.size && "0123456789.-".include?(@s[@i])
+    t = @s[st, @i - st]
+    raise JsonError.new("bad at #{st}") if t.empty?
+    t.include?(".") ? t.to_f : t.to_i
+  end
+  def list_sep(close)
+    skip
+    if @s[@i] == ","
+      @i += 1
+      true
+    elsif @s[@i] == close
+      @i += 1
+      false
+    else
+      raise JsonError.new("expected , or #{close}")
+    end
+  end
+  def scalars
+    out = []
+    @i += 1
+    skip
+    if @s[@i] == "]"
+      @i += 1
+      return out
+    end
+    more = true
+    while more
+      skip
+      c = @s[@i]
+      if c == "\""
+        out << string
+      else
+        out << number
+      end
+      more = list_sep("]")
+    end
+    out
+  end
+  def array; scalars; end
+  def object
+    out = {}
+    @i += 1
+    more = true
+    while more
+      skip
+      k = string
+      skip
+      @i += 1
+      skip
+      if @s[@i] == "["
+        out[k] = scalars
+      elsif @s[@i] == "\""
+        out[k] = string
+      else
+        out[k] = number
+      end
+      more = list_sep("}")
+    end
+    out
+  end
+end
+p Parser.new("[1, 2.5, \"x\"]").parse
+p Parser.new("{\"a\": 1, \"b\": [1, \"z\"], \"c\": \"q\"}").parse
+p Parser.new("true").parse, Parser.new("null").parse, Parser.new("12").parse
+begin
+  Parser.new("[1 2]").parse
+rescue JsonError => e
+  puts e.message
+end
+doc = Parser.new("{\"a\": 1, \"b\": [1, \"z\"]}").parse
+if doc.is_a?(Hash)
+  doc.each do |k, v|
+    case v
+    when Array then puts "#{k}: #{v.size} items"
+    when Int, Float then puts "#{k}: #{v + 1}"
+    else puts "#{k}: #{v}"
+    end
+  end
+end

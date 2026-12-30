@@ -1,0 +1,6 @@
+error: undefined method `meow` for Dog
+  --> tests/errors/union_method.hsn:10:24
+   |
+10 | pets.each { |x| puts x.meow }
+   |                        ^^^^ this is Cat | Dog, so it can be Dog here
+  help: check the type first, for example with `if x.is_a?(Dog)` or `case x`

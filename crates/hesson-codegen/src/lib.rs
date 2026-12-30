@@ -52,6 +52,7 @@ pub(crate) struct Gen<'a> {
     method_names: HashMap<String, Names>,
     objects: HashMap<(ClassId, Vec<Ty>), String>,
     enums: HashMap<(ClassId, Vec<Ty>), String>,
+    unions: HashMap<Vec<Ty>, (String, Vec<String>)>,
     types_out: Vec<String>,
     impls: Vec<(String, Vec<String>)>,
     fns: Vec<String>,
@@ -75,6 +76,7 @@ pub fn generate(p: &Program) -> Output {
         method_names: HashMap::new(),
         objects: HashMap::new(),
         enums: HashMap::new(),
+        unions: HashMap::new(),
         types_out: vec![],
         impls: vec![],
         fns: vec![],
@@ -243,6 +245,7 @@ impl Gen<'_> {
                 },
             },
             Ty::Exact(c, a) => self.object(*c, a),
+            Ty::Union(v) => self.union(v).0,
         }
     }
 
@@ -319,6 +322,59 @@ impl Gen<'_> {
         name
     }
 
+    /// The enum for a union, and the names of its variants.
+    pub fn union(&mut self, ts: &[Ty]) -> (String, Vec<String>) {
+        if let Some(n) = self.unions.get(ts) {
+            return n.clone();
+        }
+        let short: Vec<String> = ts.iter().map(|t| self.short(t)).collect();
+        let mut names = Names::new(&[]);
+        let variants: Vec<String> = short.iter().map(|s| names.pick(s)).collect();
+        let name = if short.len() > 4 { format!("{}OrOther", short[..3].join("Or")) } else { short.join("Or") };
+        let name = self.type_names.pick(&name);
+        self.unions.insert(ts.to_vec(), (name.clone(), variants.clone()));
+        let slot = self.types_out.len();
+        self.types_out.push(String::new());
+        let body: String = ts.iter().zip(&variants).map(|(t, v)| format!("{v}({}),\n", self.ty(t))).collect();
+        let mut derive = "Clone".to_string();
+        if ts.iter().all(|t| holds(t, &|t| !matches!(t, Ty::Proc(..)))) {
+            derive += ", PartialEq";
+            if ts.iter().all(|t| holds(t, &|t| !t.is(FLOAT))) {
+                derive += ", Eq, Hash";
+            }
+        }
+        self.types_out[slot] = format!("#[derive({derive})]\npub enum {name} {{\n{body}}}\n");
+        (name, variants)
+    }
+
+    /// A type as the program would write it.
+    pub fn type_name(&self, t: &Ty) -> String {
+        let all = |v: &[Ty], sep: &str| v.iter().map(|t| self.type_name(t)).collect::<Vec<_>>().join(sep);
+        match t {
+            Ty::Con(c, a) | Ty::Exact(c, a) if a.is_empty() => self.p.classes[*c].name.clone(),
+            Ty::Con(c, a) | Ty::Exact(c, a) => format!("{}({})", self.p.classes[*c].name, all(a, ", ")),
+            Ty::Union(v) => all(v, " | "),
+            Ty::Tuple(v) => format!("{{{}}}", all(v, ", ")),
+            Ty::Opt(t) => format!("{}?", self.type_name(t)),
+            Ty::Proc(a, r) => format!("({}) -> {}", all(a, ", "), self.type_name(r)),
+            _ => "Nil".into(),
+        }
+    }
+
+    /// `IntArray` for `Array(Int)`: part of a name
+    fn short(&self, t: &Ty) -> String {
+        match t {
+            Ty::Con(ARRAY, a) => format!("{}Array", self.short(&a[0])),
+            Ty::Con(HASH, _) => "Hash".into(),
+            Ty::Con(c, _) | Ty::Exact(c, _) => self.variant(*c),
+            Ty::Tuple(_) => "Tuple".into(),
+            Ty::Proc(..) => "Proc".into(),
+            Ty::Opt(t) => format!("Maybe{}", self.short(t)),
+            Ty::Union(_) => "Mixed".into(),
+            _ => "Nil".into(),
+        }
+    }
+
     pub fn variant(&self, c: ClassId) -> String {
         self.p.classes[c].name.replace("::", "")
     }
@@ -339,4 +395,13 @@ impl Gen<'_> {
         name
     }
 
+}
+
+/// Does `f` hold for `t` and every built-in type inside it? Objects compare by themselves.
+fn holds(t: &Ty, f: &dyn Fn(&Ty) -> bool) -> bool {
+    f(t) && match t {
+        Ty::Con(ARRAY | HASH, a) | Ty::Tuple(a) | Ty::Union(a) => a.iter().all(|t| holds(t, f)),
+        Ty::Opt(t) => holds(t, f),
+        _ => true,
+    }
 }

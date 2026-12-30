@@ -1,0 +1,140 @@
+# Hesson
+
+> Hesson is a statically typed language with Ruby-like syntax that compiles to a native binary through Rust. Types are inferred across the whole program. Version 0.1. This file is a short guide for language models that write Hesson.
+
+Write it like Ruby, then run `hsn check file.hsn`. It reports type errors in milliseconds, with the place and usually a fix. Files end in `.hsn`; tests end in `_spec.hsn`.
+
+## Commands
+
+- `hsn check file.hsn`: type errors only
+- `hsn run file.hsn`: compile and run
+- `hsn test`: run the specs
+- `hsn build --release file.hsn -o app`: native binary
+
+## A program that shows the basics
+
+```ruby
+class Account
+  attr_reader :owner, :balance
+
+  # @name in a parameter list assigns the instance variable
+  def initialize(@owner, @balance = 0)
+  end
+
+  def withdraw(amount)
+    raise ArgumentError.new("short by #{amount - balance}") if amount > balance
+    @balance -= amount
+    self
+  end
+end
+
+accounts = [Account.new("Ann", 100), Account.new("Bob")]
+
+begin
+  accounts.each { |a| a.withdraw(30) }
+rescue e : ArgumentError
+  puts e.message
+end
+
+found = accounts.find { |a| a.owner == "Cy" }
+puts found&.balance || "no such account"
+
+list = [3, 1, 2]
+puts list.sort.map { |n| n * 2 }.join(", ")
+puts list[9]? || 0
+
+counts = {"a" => 1}
+puts counts["b"] || 0
+
+names = [] of String
+names << "Ann"
+puts names.size
+
+def describe(value)
+  case value
+  when Int    then "number #{value + 1}"
+  when String then value.upcase
+  when nil    then "nothing"
+  else             "other"
+  end
+end
+
+puts [1, "a", nil].map { |v| describe(v) }.join(" ")
+```
+
+It prints:
+
+```
+short by 30
+no such account
+2, 4, 6
+0
+0
+1
+number 2 A nothing
+```
+
+## What differs from Ruby
+
+- `rescue e : SomeError`, not `rescue SomeError => e`. Plain `rescue e` catches any error.
+- An empty list needs its item type: `[] of String`.
+- `list[9]` raises when missing. `list[9]?` returns nil.
+- `hash[key]` raises on a missing key unless the code around it deals with nil, as in `hash[key] || 0`.
+- A value that may be nil has type `T?`. Test it with `if`, or call it with `&.`.
+- A value of several types is a union such as `Int | String`. Narrow it with `case` or `is_a?` before calling a method that only one of them has.
+- A list has one item type everywhere, so adding a string to a list of numbers changes its type on every line.
+- Strings are immutable: `s += "x"`, not `s << "x"`.
+- `Int` is 64-bit and raises on overflow.
+- Types are optional: `def add(a : Int, b : Int) : Int`.
+- There is no `eval`, `send`, global variable, regex literal, thread or async.
+
+## Macros and small languages
+
+Macros run in the compiler and write Hesson code. `method_missing` must be a macro, not a `def`. Its parameter has `name` and `args`. `yield` and `block_given?` work inside it. `{% raise "..." %}` reports a compile error at the caller's line. A block does not change `self`, so call builder methods on an object.
+
+```ruby
+class HTML
+  attr_reader :source
+
+  def initialize(@source = "")
+  end
+
+  macro method_missing(tag)
+    {% unless %w[h3 p ul li strong].includes?(tag.name) %}
+      {% raise "HTML has no <#{tag.name}> tag" %}
+    {% end %}
+    @source += "<{{tag.name.id}}>"
+    {% for text in tag.args %}
+      @source += {{text}}.gsub("&", "&amp;").gsub("<", "&lt;")
+    {% end %}
+    yield if block_given?
+    @source += "</{{tag.name.id}}>"
+  end
+end
+
+menu = {"Espresso" => 2.75, "Flat white" => 3.85}
+
+page = HTML.new
+page.h3 "Coffee & cake"
+page.ul do
+  menu.each { |drink, price| page.li "#{drink}, €#{price}" }
+end
+puts page.source
+```
+
+[form.hsn](https://github.com/clayhill/hesson/blob/main/examples/form.hsn) shows a class macro with keyword arguments and `@type.instance_vars`.
+
+## Calling Rust
+
+```ruby
+extern def hypot(x : Float, y : Float) : Float = "{x}.hypot({y})"
+
+puts hypot(3.0, 4.0)
+```
+
+Crates go under `[dependencies]` in `Hesson.toml`. `{x}` passes a value and `{&x}` a reference. A Rust `Err` is raised as an exception.
+
+## More
+
+- [README](https://github.com/clayhill/hesson/blob/main/README.md): the full introduction
+- [Examples](https://github.com/clayhill/hesson/tree/main/examples): complete programs

@@ -1660,17 +1660,25 @@ impl<'a> Parser<'a> {
             return Ok(TypeExpr { kind: TypeExprKind::Proc(params, Box::new(r)), span: lo.to(self.prev_span()) });
         }
         self.pos = save;
-        let mut t = params.swap_remove(0);
-        while self.op("|") {
-            let u = self.type_no_union()?;
-            let nil = |t: &TypeExpr| matches!(&t.kind, TypeExprKind::Named(n, _) if n == "Nil");
-            t = if nil(&u) { t } else if nil(&t) { u } else {
-                return Err(Diag::new(lo.to(u.span), "union types are only supported with `Nil`")
-                    .help("give both classes a common superclass or include a common module, and use that as the type"));
-            };
-            t = TypeExpr { kind: TypeExprKind::Option(Box::new(t)), span: lo.to(self.prev_span()) };
+        self.type_rest(params.swap_remove(0))
+    }
+
+    /// `Int | String` where a comma means something else.
+    fn type_union(&mut self) -> R<TypeExpr> {
+        let first = self.type_no_union()?;
+        self.type_rest(first)
+    }
+
+    fn type_rest(&mut self, first: TypeExpr) -> R<TypeExpr> {
+        if !self.is_op("|") {
+            return Ok(first);
         }
-        Ok(t)
+        let lo = first.span;
+        let mut all = vec![first];
+        while self.op("|") {
+            all.push(self.type_no_union()?);
+        }
+        Ok(TypeExpr { kind: TypeExprKind::Union(all), span: lo.to(self.prev_span()) })
     }
 
     fn type_no_union(&mut self) -> R<TypeExpr> {
@@ -1701,7 +1709,7 @@ impl<'a> Parser<'a> {
                     self.next();
                     while !self.op(")") {
                         self.skip_nl();
-                        args.push(self.type_no_union()?);
+                        args.push(self.type_union()?);
                         self.skip_nl();
                         if !self.op(",") && !self.is_op(")") {
                             return self.unexpected("`,` or `)`");
@@ -1715,7 +1723,7 @@ impl<'a> Parser<'a> {
                 let close = if o == "{" { "}" } else { ")" };
                 let mut v = vec![];
                 while !self.op(close) {
-                    v.push(if o == "(" && v.is_empty() { self.type_expr()? } else { self.type_no_union()? });
+                    v.push(if o == "(" && v.is_empty() { self.type_expr()? } else { self.type_union()? });
                     if !self.op(",") && !self.is_op(close) {
                         return self.unexpected(&format!("`,` or `{close}`"));
                     }

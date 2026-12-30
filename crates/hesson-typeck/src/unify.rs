@@ -1,7 +1,8 @@
 //! Type variables, unification, joins and coercions.
 use crate::hir::*;
-use crate::program::{Checker, Stop, R};
+use crate::program::{Checker, Origin, Stop, LIST, R};
 use hesson_syntax::{Diag, Span};
+use std::collections::HashSet;
 
 /// A place whose type is found from the values stored in it. If two values only
 /// fit a wider type, that type is recorded here and inference starts over.
@@ -29,6 +30,14 @@ impl Checker {
                 _ => break,
             }
         }
+        // `T?` where T turned out to be optional itself is one level, not two
+        if let Ty::Opt(a) = &t {
+            if let Ty::Var(_) = **a {
+                if let u @ Ty::Opt(_) = self.shallow(a) {
+                    return u;
+                }
+            }
+        }
         t
     }
 
@@ -38,6 +47,7 @@ impl Checker {
             Ty::Con(c, a) => Ty::Con(c, all(&a)),
             Ty::Exact(c, a) => Ty::Exact(c, all(&a)),
             Ty::Opt(a) => Ty::opt(self.resolve(&a)),
+            Ty::Union(a) => Ty::union(all(&a)),
             Ty::Tuple(a) => Ty::Tuple(all(&a)),
             Ty::Proc(a, r) => Ty::Proc(all(&a), Box::new(self.resolve(&r))),
             Ty::Meta(a) => Ty::Meta(Box::new(self.resolve(&a))),
@@ -53,6 +63,7 @@ impl Checker {
             Ty::Con(c, a) => Ty::Con(*c, all(a)),
             Ty::Exact(c, a) => Ty::Exact(*c, all(a)),
             Ty::Opt(a) => Ty::opt(self.freshen(a)),
+            Ty::Union(a) => Ty::union(all(a)),
             Ty::Tuple(a) => Ty::Tuple(all(a)),
             Ty::Proc(a, r) => {
                 let a = all(a);
@@ -71,8 +82,9 @@ impl Checker {
                 let n = self.classes[c].name.clone();
                 if a.is_empty() { n } else { format!("{n}({})", all(&a)) }
             }
+            Ty::Union(a) => a.iter().map(|t| self.show(t)).collect::<Vec<_>>().join(" | "),
             Ty::Opt(a) => match self.shallow(&a) {
-                Ty::Proc(..) => format!("({})?", self.show(&a)),
+                Ty::Proc(..) | Ty::Union(_) => format!("({})?", self.show(&a)),
                 _ => format!("{}?", self.show(&a)),
             },
             Ty::Tuple(a) => format!("{{{}}}", all(&a)),
@@ -87,7 +99,7 @@ impl Checker {
     fn occurs(&self, v: u32, t: &Ty) -> bool {
         match self.shallow(t) {
             Ty::Var(w) => v == w,
-            Ty::Con(_, a) | Ty::Exact(_, a) | Ty::Tuple(a) => a.iter().any(|t| self.occurs(v, t)),
+            Ty::Con(_, a) | Ty::Exact(_, a) | Ty::Tuple(a) | Ty::Union(a) => a.iter().any(|t| self.occurs(v, t)),
             Ty::Opt(a) | Ty::Meta(a) => self.occurs(v, &a),
             Ty::Proc(a, r) => a.iter().any(|t| self.occurs(v, t)) || self.occurs(v, &r),
             _ => false,
@@ -97,7 +109,7 @@ impl Checker {
     pub fn has_vars(&self, t: &Ty) -> bool {
         match self.shallow(t) {
             Ty::Var(_) => true,
-            Ty::Con(_, a) | Ty::Exact(_, a) | Ty::Tuple(a) => a.iter().any(|t| self.has_vars(t)),
+            Ty::Con(_, a) | Ty::Exact(_, a) | Ty::Tuple(a) | Ty::Union(a) => a.iter().any(|t| self.has_vars(t)),
             Ty::Opt(a) | Ty::Meta(a) => self.has_vars(&a),
             Ty::Proc(a, r) => a.iter().any(|t| self.has_vars(t)) || self.has_vars(&r),
             _ => false,
@@ -106,7 +118,15 @@ impl Checker {
 
     pub fn unify(&mut self, a: &Ty, b: &Ty) -> bool {
         let (a, b) = (self.shallow(a), self.shallow(b));
-        let all = |s: &mut Self, x: &[Ty], y: &[Ty]| x.len() == y.len() && x.iter().zip(y).all(|(x, y)| s.unify(x, y));
+        let all = |s: &mut Self, x: &[Ty], y: &[Ty]| x.len() == y.len() && x.iter().zip(y).all(|(x, y)| {
+            let ok = s.unify(x, y);
+            // The items of two names for one list
+            if let (Ty::Var(v), Ty::Var(w), true) = (x, y, ok) {
+                s.tie(*v, *w);
+                s.tie(*w, *v);
+            }
+            ok
+        });
         match (&a, &b) {
             (Ty::Var(x), Ty::Var(y)) if x == y => true,
             (Ty::Var(v), t) | (t, Ty::Var(v)) => {
@@ -120,12 +140,21 @@ impl Checker {
                 if (*v as usize) < self.round_vars && !matches!(t, Ty::Var(_)) {
                     self.progress += 1;
                 }
+                if let Ty::Var(w) = t {
+                    self.tie(w, *v);
+                }
                 self.subst[*v as usize] = Some(t);
                 true
             }
             (Ty::Con(c, x) | Ty::Exact(c, x), Ty::Con(d, y) | Ty::Exact(d, y)) => c == d && all(self, x, y),
             (Ty::Opt(x), Ty::Opt(y)) | (Ty::Meta(x), Ty::Meta(y)) => self.unify(x, y),
             (Ty::Tuple(x), Ty::Tuple(y)) => all(self, x, y),
+            (Ty::Union(x), Ty::Union(y)) => {
+                x.len() == y.len() && x.iter().all(|t| match y.iter().find(|u| self.resolve(t) == self.resolve(u)) {
+                    Some(_) => true,
+                    None => y.iter().any(|u| self.fits(t, u, true, false) && self.unify(t, u)),
+                })
+            }
             (Ty::Proc(x, r), Ty::Proc(y, s)) => all(self, x, y) && self.unify(r, s),
             (Ty::Nil, Ty::Nil) | (Ty::Never, Ty::Never) | (Ty::Void, Ty::Void) => true,
             _ => false,
@@ -156,16 +185,226 @@ impl Checker {
         self.mro(c, args).into_iter().find(|(d, _)| *d == target).map(|(_, a)| a)
     }
 
-    /// The least type both fit in.
+    fn tie(&mut self, a: u32, b: u32) {
+        if a != b {
+            self.links.entry(a).or_default().insert(b);
+        }
+    }
+
+    /// If an item type in `a` has to be widened, so does the one in `b`: `a` is a parameter and
+    /// `b` what was passed for it.
+    pub fn follow(&mut self, a: &Ty, b: &Ty) {
+        let (x, y) = (self.shallow(a), self.shallow(b));
+        match (&x, &y) {
+            (Ty::Con(_, p) | Ty::Exact(_, p), Ty::Con(_, q) | Ty::Exact(_, q)) | (Ty::Tuple(p), Ty::Tuple(q)) => {
+                for (p, q) in p.iter().zip(q) {
+                    if let (Ty::Var(v), Ty::Var(w)) = (p, q) {
+                        self.tie(*v, *w);
+                    }
+                    self.follow(p, q);
+                }
+            }
+            (Ty::Opt(p), Ty::Opt(q)) => self.follow(p, q),
+            _ => {}
+        }
+    }
+
+    /// The same type with item types of its own, which are widened together with those of `t`.
+    pub fn loosen(&mut self, t: &Ty) -> Ty {
+        match self.shallow(t) {
+            Ty::Con(c, a) => Ty::Con(c, self.loose_items(&a)),
+            Ty::Exact(c, a) => Ty::Exact(c, self.loose_items(&a)),
+            Ty::Tuple(a) => Ty::Tuple(self.loose_items(&a)),
+            Ty::Opt(a) => Ty::opt(self.loosen(&a)),
+            t => t,
+        }
+    }
+
+    fn loose_items(&mut self, v: &[Ty]) -> Vec<Ty> {
+        v.iter().map(|t| {
+            let u = self.shallow(t);
+            if let Ty::Var(_) = u {
+                return u;
+            }
+            let u = self.loosen(&u);
+            let v = self.fresh();
+            if let Ty::Var(n) = v {
+                self.subst[n as usize] = Some(u);
+                if let Ty::Var(w) = t {
+                    self.tie(n, *w);
+                }
+            }
+            v
+        }).collect()
+    }
+
+    /// A type variable for the items of a literal. `now` is what is known about it already.
+    pub fn item_var(&mut self, at: Origin, now: Option<&Ty>) -> Ty {
+        let v = self.fresh();
+        let Ty::Var(n) = v else { unreachable!() };
+        self.origins.insert(n, at);
+        let t = match (self.pins.get(&at).cloned(), now) {
+            (Some(p), _) => {
+                let p = self.freshen(&p);
+                Some(self.loosen(&p))
+            }
+            (None, Some(t)) => {
+                if let Ty::Var(w) = t {
+                    self.tie(*w, n);
+                }
+                Some(t.clone())
+            }
+            _ => None,
+        };
+        self.subst[n as usize] = t;
+        v
+    }
+
+    /// Widen the literals that the item type `item` comes from. Is there anything to gain?
+    fn pin(&mut self, item: &Ty, to: &Ty, list: bool) -> bool {
+        let Ty::Var(v) = item else { return false };
+        let (mut seen, mut todo) = (HashSet::from([*v]), vec![*v]);
+        let mut changed = false;
+        while let Some(v) = todo.pop() {
+            if let Some(at) = self.origins.get(&v).copied().filter(|at| (at.2 == LIST) == list) {
+                let mut t = self.resolve(to);
+                if let Some(old) = self.pins.get(&at).cloned() {
+                    t = self.join(&old, &t).unwrap_or(t);
+                    t = self.resolve(&t);
+                }
+                if self.pins.get(&at) != Some(&t) {
+                    self.pins.insert(at, t);
+                    changed = true;
+                }
+            }
+            let next = if let Some(Some(Ty::Var(w))) = self.subst.get(v as usize) { Some(*w) } else { None };
+            for w in self.links.get(&v).into_iter().flatten().copied().chain(next) {
+                if seen.insert(w) {
+                    todo.push(w);
+                }
+            }
+        }
+        changed
+    }
+
+    /// Start over with wider literals. What was widened because of the narrow ones is forgotten.
+    pub fn repin(&mut self, why: Option<Stop>) -> Stop {
+        if let Some(Stop::Err(d)) = why {
+            for at in self.pins.keys() {
+                self.pin_why.entry(at.1).or_insert_with(|| d.clone());
+            }
+        }
+        self.global_over.clear();
+        self.ret_over.clear();
+        self.param_over.clear();
+        Stop::Restart
+    }
+
+    /// Two lists that should be one type but hold different items. Widen the literals behind them.
+    /// With `one`, only if one of them already is wide enough for both.
+    pub fn even_out(&mut self, a: &Ty, b: &Ty, one: bool) -> bool {
+        let (x, y) = (self.shallow(a), self.shallow(b));
+        match (&x, &y) {
+            (Ty::Opt(x), Ty::Opt(y)) => self.even_out(x, y, one),
+            (Ty::Opt(x), y) | (y, Ty::Opt(x)) if !matches!(y, Ty::Nil) => self.even_out(x, y, one),
+            (Ty::Con(c, p), Ty::Con(d, q)) if c == d && !p.is_empty() => {
+                let mut any = false;
+                for (p, q) in p.clone().iter().zip(q.clone().iter()) {
+                    let (r, s) = (self.resolve(p), self.resolve(q));
+                    if r == s || matches!((&r, &s), (Ty::Var(_), _) | (_, Ty::Var(_))) {
+                        continue;
+                    }
+                    if matches!((&r, &s), (Ty::Con(c, a), Ty::Con(d, _)) if c == d && !a.is_empty()) {
+                        any |= self.even_out(p, q, one);
+                        continue;
+                    }
+                    let Some(j) = self.join(&r, &s).map(|j| self.resolve(&j)) else { continue };
+                    if !one || j == r || j == s {
+                        any |= self.pin(p, &j, false) | self.pin(q, &j, false);
+                    }
+                }
+                any
+            }
+            (Ty::Tuple(ts), Ty::Con(ARRAY, q)) | (Ty::Con(ARRAY, q), Ty::Tuple(ts)) => {
+                let Some(t) = self.item_type(ts) else { return false };
+                let j = match self.shallow(&q[0]) {
+                    Ty::Var(_) => t,
+                    u => self.join(&u, &t).unwrap_or(t),
+                };
+                self.pin(&ts[0], &j, true) | self.pin(&q[0], &j, false)
+            }
+            _ => false,
+        }
+    }
+
+    /// The type that all items of a tuple fit in.
+    pub fn item_type(&mut self, ts: &[Ty]) -> Option<Ty> {
+        let mut t = Ty::Never;
+        for u in ts {
+            t = self.join(&t, u)?;
+        }
+        Some(t)
+    }
+
+    /// A tuple turned out to be changed, so its literal has to make a list.
+    pub fn as_list(&mut self, ts: &[Ty]) -> R<()> {
+        let Some(t) = self.item_type(ts) else { return Ok(()) };
+        if self.pin(&ts[0], &t, true) { Err(self.repin(None)) } else { Ok(()) }
+    }
+
+    /// `join` for values that share a place: lists of one origin get one item type.
+    pub fn join_values(&mut self, a: &Ty, b: &Ty) -> R<Option<Ty>> {
+        if self.even_out(a, b, true) {
+            return Err(self.repin(None));
+        }
+        Ok(self.join(a, b))
+    }
+
+    /// The least type both fit in. Types with nothing in common give a union.
     pub fn join(&mut self, a: &Ty, b: &Ty) -> Option<Ty> {
+        let (a, b) = (self.value_ty(a), self.value_ty(b));
+        if let Some(t) = self.join_same(&a, &b) {
+            return Some(t);
+        }
+        match (&a, &b) {
+            (Ty::Void | Ty::Meta(_), _) | (_, Ty::Void | Ty::Meta(_)) => return None,
+            (Ty::Opt(x), y) | (y, Ty::Opt(x)) => {
+                let y = if let Ty::Opt(y) = y { y } else { y };
+                return self.join(x, y).map(Ty::opt);
+            }
+            _ => {}
+        }
+        let mut out = a.members();
+        for t in b.members() {
+            // A Dog joins an Animal that is already there
+            let at = (0..out.len()).find_map(|i| {
+                let (x, y) = (self.value_ty(&out[i]), self.value_ty(&t));
+                let same = match (&x, &y) {
+                    (Ty::Con(c, _), Ty::Con(d, _)) if c == d => self.fits(&x, &y, true, false),
+                    (Ty::Con(..), Ty::Con(..)) => true,
+                    (Ty::Tuple(_), Ty::Tuple(_)) | (Ty::Proc(..), Ty::Proc(..)) => self.fits(&x, &y, true, false),
+                    _ => false,
+                };
+                if same { self.join_same(&x, &y).map(|j| (i, j)) } else { None }
+            });
+            match at {
+                Some((i, j)) => out[i] = j,
+                None => out.push(t),
+            }
+        }
+        Some(Ty::union(out))
+    }
+
+    /// The least type both fit in, without making a union of the two.
+    pub fn join_same(&mut self, a: &Ty, b: &Ty) -> Option<Ty> {
         let (a, b) = (self.shallow(a), self.shallow(b));
         Some(match (&a, &b) {
             (Ty::Never, _) => b,
             (_, Ty::Never) => a,
             (Ty::Nil, Ty::Nil) => a,
             (Ty::Nil, t) | (t, Ty::Nil) => Ty::opt(t.clone()),
-            (Ty::Opt(x), Ty::Opt(y)) => Ty::opt(self.join(x, y)?),
-            (Ty::Opt(x), y) | (y, Ty::Opt(x)) => Ty::opt(self.join(x, y)?),
+            (Ty::Opt(x), Ty::Opt(y)) => Ty::opt(self.join_same(x, y)?),
+            (Ty::Opt(x), y) | (y, Ty::Opt(x)) => Ty::opt(self.join_same(x, y)?),
             (Ty::Con(c, x) | Ty::Exact(c, x), Ty::Con(d, y) | Ty::Exact(d, y)) if c != d => {
                 let bs = self.ancestors(*d);
                 // An Int and a String are both Comparable, but mixing them is a mistake
@@ -179,8 +418,25 @@ impl Checker {
                 return self.unify(&p, &q).then_some(p);
             }
             (Ty::Tuple(x), Ty::Tuple(y)) if x.len() == y.len() => {
-                Ty::Tuple(x.iter().zip(y).map(|(x, y)| self.join(x, y)).collect::<Option<_>>()?)
+                let mut items = vec![];
+                for (x, y) in x.iter().zip(y) {
+                    let j = self.join(x, y)?;
+                    // Remember the literals behind it: changing one tuple makes all of them lists
+                    let v = self.fresh();
+                    if let Ty::Var(n) = v {
+                        self.subst[n as usize] = Some(j);
+                        for t in [x, y] {
+                            if let Ty::Var(w) = t {
+                                self.tie(n, *w);
+                            }
+                        }
+                    }
+                    items.push(v);
+                }
+                Ty::Tuple(items)
             }
+            // Do not bind anything if it cannot work
+            _ if !self.fits(&a, &b, true, false) => return None,
             _ => return self.unify(&a, &b).then(|| self.shallow(&a)),
         })
     }
@@ -226,7 +482,11 @@ impl Checker {
                 if self.unify(a, b) {
                     return Ok(h);
                 }
-                let (Ty::Con(c, x), Ty::Con(d, _)) = (self.shallow(a), self.shallow(b)) else { return Err(h) };
+                let (x, y) = (self.shallow(a), self.shallow(b));
+                if matches!((&x, &y), (Ty::Union(_), _) | (_, Ty::Union(_)) | (Ty::Tuple(_), Ty::Tuple(_))) {
+                    return if self.fits(&x, &y, false, false) { Ok(wrap(h, dst, HKind::Upcast)) } else { Err(h) };
+                }
+                let (Ty::Con(c, x), Ty::Con(d, _)) = (x, y) else { return Err(h) };
                 if !self.ancestors(c).contains(&d) {
                     return Err(h);
                 }
@@ -235,6 +495,25 @@ impl Checker {
             }
             (Ty::Var(_), Ty::Opt(_)) => {}
             (_, Ty::Opt(b)) => return self.try_coerce(h, b).map(|h| wrap(h, dst.clone(), HKind::Some)),
+            (Ty::Var(_), Ty::Union(_)) => {}
+            (Ty::Union(_), Ty::Con(..) | Ty::Tuple(_)) => {
+                return if self.fits(&src, &dst, false, false) { Ok(wrap(h, dst, HKind::Upcast)) } else { Err(h) };
+            }
+            (Ty::Union(x), Ty::Union(y)) => {
+                if x.iter().map(|t| self.resolve(t)).eq(y.iter().map(|t| self.resolve(t))) || self.unify(&src, &dst) {
+                    return Ok(h);
+                }
+                return if self.fits(&src, &dst, false, false) { Ok(wrap(h, dst, HKind::Upcast)) } else { Err(h) };
+            }
+            (_, Ty::Union(ts)) => {
+                let s = self.resolve(&src);
+                let at = ts.iter().position(|t| self.resolve(t) == s)
+                    .or_else(|| ts.iter().position(|t| self.fits(&s, t, true, false)))
+                    .or_else(|| ts.iter().position(|t| self.fits(&s, t, false, false)));
+                let Some(i) = at else { return Err(h) };
+                let h = self.try_coerce(h, &ts[i])?;
+                return Ok(wrap(h, dst.clone(), HKind::Upcast));
+            }
             (Ty::Con(c, a) | Ty::Exact(c, a), Ty::Con(d, b)) if c != d => {
                 if *c == INT && *d == FLOAT {
                     if let HKind::Int(i) = h.kind {
@@ -272,6 +551,10 @@ impl Checker {
                     return Ok(h);
                 }
             }
+            // Tuples cannot change, so a converted copy will do
+            (Ty::Tuple(a), Ty::Tuple(b)) if a.len() == b.len() && self.resolve(&src) != self.resolve(&dst) && !self.fits(&src, &dst, true, false) => {
+                return if self.fits(&src, &dst, false, false) { Ok(wrap(h, dst, HKind::Upcast)) } else { Err(h) };
+            }
             _ => {}
         }
         if self.unify(&src, &dst) { Ok(h) } else { Err(h) }
@@ -279,7 +562,19 @@ impl Checker {
 
     pub fn coerce(&mut self, h: HExpr, target: &Ty) -> R<HExpr> {
         let (ty, span) = (h.ty.clone(), h.span);
-        self.try_coerce(h, target).map_err(|_| self.mismatch(&ty, target, span))
+        if let Ok(h) = self.try_coerce(h, target) {
+            return Ok(h);
+        }
+        let e = self.mismatch(&ty, target, span);
+        if self.looking {
+            return Err(e);
+        }
+        // `list << "x"` where `list` started as `[1, 2]`: give that literal a wider item type
+        let j = self.join(target, &ty);
+        if j.is_some_and(|j| self.pin(target, &j, false)) || self.even_out(&ty, target, false) {
+            return Err(self.repin(Some(e)));
+        }
+        Err(e)
     }
 
     /// Would `coerce` succeed? Never binds variables. With `strict`, only the same type counts.
@@ -294,6 +589,10 @@ impl Checker {
                 !strict && (*e != OBJECT && self.ancestors(*c).contains(e) || (lit && *c == INT && *e == FLOAT))
             }
             (Ty::Opt(a), Ty::Opt(b)) => self.fits(a, b, strict, false),
+            (Ty::Union(a), Ty::Union(b)) if strict => a.len() == b.len() && a.iter().all(|x| b.iter().any(|y| self.fits(x, y, true, false))),
+            (Ty::Union(a), Ty::Opt(b)) if !strict => a.iter().all(|x| self.fits(x, b, false, false)),
+            (Ty::Union(a), _) if !strict => a.iter().all(|x| self.fits(x, &d, false, false)),
+            (_, Ty::Union(b)) if !strict => b.iter().any(|y| self.fits(&s, y, false, false)),
             (Ty::Nil, Ty::Opt(_)) => !strict,
             (_, Ty::Opt(b)) => !strict && self.fits(&s, b, false, lit),
             (Ty::Tuple(a), Ty::Tuple(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| self.fits(x, y, strict, false)),

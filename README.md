@@ -138,9 +138,12 @@ end
 - `list[9]` raises when missing; `list[9]?` returns nil.
 - `hash[key]` raises on a missing key, unless the code around it deals with nil:
   `hash[key] || 0`, `if hash[key]`, `hash[key].nil?`.
-- Arrays hold one type. A list that mixes types, such as `[1, "a"]`, is a tuple:
-  it can be read, passed on and taken apart, but not changed.
-- Both branches of an `if` that is used as a value must have the same type, or nil.
+- A value of several types is a union, such as `Int | String`. You can call what all
+  of them have; for the rest, test first with `case`, `is_a?` or `respond_to?`.
+- A list or hash has one item type everywhere. Adding `"x"` to a list of numbers on
+  line 9 makes it `Array(Int | String)` on line 1 too, so `list.sum` no longer compiles.
+- `1 == "1"` is an error, not false, unless one side is a union.
+- `[1, 2.5]` holds floats, so its first item prints as `1.0`.
 - Strings are immutable: `s += "x"`, not `s << "x"`.
 - Integers are 64-bit and raise on overflow.
 - There is no `eval`, `send` or global variable.
@@ -149,7 +152,6 @@ end
 
 ## Not there yet
 
-- Union types other than `T?`, so also hashes with mixed values
 - Threads or async
 - `**options`, nested targets such as `(a, b), c = ...`, and lazy enumerators
 - Built-in regular expressions (use the `regex` crate as above)

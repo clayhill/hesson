@@ -1,0 +1,61 @@
+x = nil
+[1, "a"].each { |v| x = v }
+p x
+if rand(1) == 0
+  y = 1
+else
+  y = "s"
+end
+p y
+z = y
+z = 2.5 if z == 1
+p z
+s = { "a" => 1, "b" => "c" }
+s.each do |k, v|
+  next unless v.is_a?(Int)
+  puts v + 1
+end
+t = [1, "a"].map { |v| [v, v.to_s] }
+p t
+t.each { |(a, b)| puts "#{a}#{b}" }
+def kw(a:, b: "x"); [a, b]; end
+p kw(a: 1), kw(a: "z", b: 3)
+e = [1, "a", 2].each_cons(2).to_a
+p e
+u = "abc".chars + [1]
+p u
+n = [[1, "a"], nil, [2, "b"]]
+n.each { |q| puts q ? q[1] : "nil" }
+m = n.compact.map { |q| q[0] + 1 }
+p m
+r = [3, 1, 2].map { |q| q > 1 ? q : "low" }
+r.each { |q| print q.is_a?(String) ? q : q * 10, " " }
+puts
+puts r.is_a?(Array), r.first.is_a?(Int), r.sum { |q| q.is_a?(Int) ? q : 0 }
+def ff(n); n % 15 == 0 ? "FizzBuzz" : n % 5 == 0 ? "Buzz" : n % 3 == 0 ? "Fizz" : n; end
+puts (1..15).map { |i| ff(i) }.join(",")
+1.upto(5) { |i| puts ff(i) }
+q = [1, 2, 3]
+q.push("four")
+q.each_with_index { |w, i| puts "#{i}=#{w}" }
+grid = Array.new(2) { Array.new(2) { "." } }
+grid[0][1] = 1
+p grid
+grid.each { |row| puts row.join(" ") }
+board = (1..9).to_a
+board[4] = "X"
+board.each_slice(3) { |row| puts row.join("|") }
+p board.select { |c| c.is_a?(Int) }.size
+p board.all? { |c| c == "X" || c == "O" }
+memo = Hash.new { |h, k| h[k] = k < 2 ? k : h[k - 1] + h[k - 2] }
+p memo[20]
+people = [{name: "A", age: 3}, {name: "B", age: 1}]
+people.each { |h| puts "#{h[:name]} #{h[:age]}" }
+p people.sort_by { |h| h[:age].to_i }.map { |h| h[:name] }
+p people.map { |h| h[:age] }
+pr = people.find { |h| h[:name] == "B" }
+puts pr[:age] if pr
+puts people.sum { |h| h[:age].to_i }
+res = people.map { |h| h.merge(ok: true) }
+p res
+p people.group_by { |h| h[:name] }.keys

@@ -1,0 +1,58 @@
+# Written union types
+def describe(x : Int | String | Array(Int) | Nil = nil) : String
+  case x
+  when Int then "int #{x + 1}"
+  when String then x.upcase
+  when Array then "sum #{x.sum}"
+  when nil then "nothing"
+  end
+end
+puts describe(1), describe("a"), describe([1, 2]), describe
+
+def size_of(xs : Array(Int | String), opts : Hash(Symbol, Int | String) = {a: 1}) = xs.size + opts.size
+puts size_of([1, "a"]), size_of([1]), size_of([])
+
+class Cell
+  @value : Int | String = 0
+  property note : Int | String | Nil
+  def set(x) = @value = x
+  def value = @value
+end
+c = Cell.new
+c.set("a")
+p c.value, c.note
+c.note = 3
+p c.note
+
+show : (Int | String) -> String = ->(x) { x.to_s }
+puts show.call(1), show.call("s")
+table = {} of String => Int | Array(Int)
+table["a"] = [1]
+table["b"] = 2
+p table
+
+class Box(T)
+  getter v : T
+  def initialize(@v : T); end
+  def map(&f : T -> U) : Box(U) = Box.new(f.call(@v))
+end
+b = Box(Int | String).new(1)
+p b.v, b.map { |x| x.is_a?(String) ? x : x + 1 }.v
+
+def total(xs : Array(Int | Float)) : Float
+  s = 0.0
+  xs.each { |x| s += x }
+  s
+end
+p total([1, 2.5])
+
+n = [3, "a"].reverse[1].as(Int)
+puts n + 1
+begin
+  [3, "a"].reverse[0].as(Int)
+rescue e : TypeError
+  puts e.message
+end
+a, z = 1, "s"
+a, z = z, a
+p a, z

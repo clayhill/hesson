@@ -1,0 +1,19 @@
+1,two,3.0
+a: 1
+b: "bee"
+c: nil
+1
+small
+big
+str 3
+list of 2
+nothing
+other
+6
+id -> 7
+name -> Ann
+tags -> a+b
+address -> city
+{"id" => 7, "name" => "Ann", "tags" => ["a", "b"], "address" => {"city" => "X"}}
+Ann
+8

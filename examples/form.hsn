@@ -1,0 +1,34 @@
+# A form that validates itself, declared with a class macro.
+class Form
+  macro field(name, matches = "", min = 0)
+    attr_accessor :{{name.id}}
+    @{{name.id}} = ""
+
+    def check_{{name.id}}
+      value = @{{name.id}}
+      if value.size < {{min}}
+        "{{name.id}} needs {{min}} characters"
+      elsif !value.include?({{matches}})
+        "{{name.id}} must contain {{matches.id}}"
+      end
+    end
+  end
+
+  def errors
+    found = [] of String?
+    {% for v in @type.instance_vars %}
+      found << check_{{v.name}}
+    {% end %}
+    found.compact
+  end
+end
+
+class Signup < Form
+  field :email, matches: "@"
+  field :password, min: 8
+end
+
+signup = Signup.new
+signup.email = "ann.example.com"
+signup.password = "secret"
+puts signup.errors

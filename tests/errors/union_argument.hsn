@@ -1,0 +1,4 @@
+def half(x : Int | Float) = x / 2
+
+puts half(3)
+puts half("3")

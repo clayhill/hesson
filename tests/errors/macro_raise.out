@@ -1,6 +1,5 @@
 error: give an integer, not a
- --> tests/errors/macro_raise.hsn:3:8
+ --> tests/errors/macro_raise.hsn:7:1
   |
-3 |     {% raise "give an integer, not #{x}" %}
-  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
-  = in this macro, called from tests/errors/macro_raise.hsn:7:1
+7 | only_int "a"
+  | ^^^^^^^^^^^^ 

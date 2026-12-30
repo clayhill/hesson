@@ -1,0 +1,23 @@
+# Units on numbers, by reopening Int.
+class Int
+  def minutes = Duration.new(self)
+  def hours = (self * 60).minutes
+end
+
+class Duration
+  include Comparable
+  attr_reader :total
+
+  def initialize(@total)
+  end
+
+  def +(other) = Duration.new(total + other.total)
+  def <=>(other) = total <=> other.total
+  def to_s = "#{total / 60} h #{total % 60} min"
+end
+
+flight = 2.hours + 45.minutes
+transfer = 50.minutes
+
+puts "Travel time: #{flight + transfer}"
+puts "Bring a book" if flight > 2.hours

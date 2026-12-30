@@ -1,0 +1,29 @@
+# An HTML builder. Every tag is a call that `method_missing` turns into code at
+# compile time, so a misspelled tag does not compile.
+class HTML
+  attr_reader :source
+
+  def initialize(@source = "")
+  end
+
+  macro method_missing(tag)
+    {% unless %w[h3 p ul li strong].includes?(tag.name) %}
+      {% raise "HTML has no <#{tag.name}> tag" %}
+    {% end %}
+    @source += "<{{tag.name.id}}>"
+    {% for text in tag.args %}
+      @source += {{text}}.gsub("&", "&amp;").gsub("<", "&lt;")
+    {% end %}
+    yield if block_given?
+    @source += "</{{tag.name.id}}>"
+  end
+end
+
+menu = {"Espresso" => 2.75, "Flat white" => 3.85}
+
+page = HTML.new
+page.h3 "Coffee & cake"
+page.ul do
+  menu.each { |drink, price| page.li "#{drink}, €#{price}" }
+end
+puts page.source

@@ -58,6 +58,8 @@ pub type Site = (Span, *const Def, u32);
 
 
 pub struct InstState {
+    /// Dropped while it was being inferred
+    pub orphan: bool,
     /// A `yield` uses what the block returns
     pub empties: Vec<(Span, Ty)>,
     pub block_used: bool,
@@ -114,7 +116,24 @@ pub struct Checker {
     pub param_seen: HashMap<(*const Def, usize), Ty>,
     pub keys: Vec<(ClassId, Vec<Ty>, InstId, InstId)>,
 
+    /// Item types of list and hash literals that turned out to need a wider one
+    pub pins: HashMap<Origin, Ty>,
+    /// Why each literal was widened, to report if it could not be
+    pub pin_why: HashMap<Span, Diag>,
+
     // Reset on every restart
+    /// Which literal an item type belongs to, by type variable
+    pub origins: HashMap<u32, Origin>,
+    /// Item types that have to stay the same as another one
+    pub links: HashMap<u32, HashSet<u32>>,
+    /// Set while checking the arguments of methods that only look something up
+    pub looking: bool,
+    /// Instances that constants use
+    pub global_insts: HashSet<InstId>,
+    /// Key types of hash literals
+    pub hash_keys: Vec<(Span, Ty)>,
+    /// `when` tests, with whether the method may get values that such a test never matches
+    pub whens: HashMap<Span, bool>,
     pub subst: Vec<Option<Ty>>,
     pub progress: usize,
     /// How many type variables there were when this round of `settle` began
@@ -133,6 +152,11 @@ pub struct Checker {
     pub wrap_error: Option<InstId>,
     pub report: Option<InstId>,
 }
+
+/// Where a literal is (the call that led to its method, and its own place), and which of its
+/// types is meant: 0 and 1 for items, or keys and values; `LIST` for a tuple that is to be a list.
+pub type Origin = (Span, Span, u8);
+pub const LIST: u8 = 9;
 
 /// Type-check a program.
 #[allow(clippy::result_large_err)]
@@ -155,6 +179,14 @@ pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
         live: HashSet::new(),
         void_blocks: HashSet::new(),
         param_over: HashMap::new(),
+        pins: HashMap::new(),
+        pin_why: HashMap::new(),
+        origins: HashMap::new(),
+        links: HashMap::new(),
+        looking: false,
+        global_insts: HashSet::new(),
+        hash_keys: vec![],
+        whens: HashMap::new(),
         param_seen: HashMap::new(),
         first_problem: None,
         guessed: vec![],
@@ -201,6 +233,10 @@ impl Checker {
                 Ok(main) => return Ok(main),
                 Err(Stop::Err(d)) | Err(Stop::Stuck(d)) => {
                     // Trying `[]` as a list of nil is a guess; do not report what follows from it
+                    if let Some(p) = self.pin_why.remove(&d.span).filter(|_| d.msg.starts_with("expected")) {
+                        return Err(p);
+                    }
+                    let d = self.explain(d);
                     let guess = !self.guessed.is_empty() || d.msg.contains("Nil") || d.msg.contains("cannot tell");
                     return Err(self.first_problem.take().filter(|_| guess).unwrap_or(d));
                 }
@@ -210,8 +246,26 @@ impl Checker {
         Err(Diag::new(Span::default(), "type inference did not settle").help("add type annotations to recursive methods"))
     }
 
+    /// An error about a union may be far from where the list got its second type: say where.
+    fn explain(&self, mut d: Diag) -> Diag {
+        let text = format!("{} {}", d.label, d.help.as_deref().unwrap_or(""));
+        let why = self.pins.iter().find(|(_, t)| matches!(t, Ty::Union(_)) && text.contains(&self.show(t))).and_then(|(at, _)| self.pin_why.get(&at.1));
+        if let (Some(w), Some(h)) = (why, &mut d.help) {
+            let f = self.sm.file(w.span.file);
+            if w.span != d.span && !f.internal {
+                h.push_str(&format!("\n  note: `{}` is what made the list hold different types ({}:{})", self.sm.text(w.span), f.name, self.sm.line_col(w.span).0));
+            }
+        }
+        d
+    }
+
     fn reset(&mut self) {
         self.subst.clear();
+        self.origins.clear();
+        self.links.clear();
+        self.looking = false;
+        self.global_insts.clear();
+        self.hash_keys.clear();
         self.insts.clear();
         self.states.clear();
         self.by_def.clear();
@@ -323,7 +377,7 @@ impl Checker {
             Concat(v) | Array(v) | Tuple(v) | Block(v) | Yield(v) => v.iter_mut().for_each(r),
             Hash(v) => v.iter_mut().for_each(|(k, v)| { r(k); r(v) }),
             Range(a, b, _) | And(a, b) | Or(a, b) | Same(a, b) => { r(a); r(b) }
-            TupleGet(a, _) | SetLocal(_, a) | SetIVar(_, a) | SetGlobal(_, a) | Not(a) | IsSome(a) | IsA(a, _) | Some(a)
+            TupleGet(a, _) | SetLocal(_, a) | SetIVar(_, a) | SetGlobal(_, a) | Not(a) | IsSome(a) | Truthy(a) | IsA(a, _) | Some(a)
             | Upcast(a) | Narrow(a, _) | IntToFloat(a) | Return(a) | Break(a) | Next(a) | Raise(a) => r(a),
             Call(_, s, a, b) => {
                 if let Option::Some(s) = s { r(s) }
@@ -334,11 +388,19 @@ impl Checker {
                 a.iter_mut().flatten().for_each(r);
                 if let Option::Some(b) = b { blk(b) }
             }
-            Extern { args, block, .. } => {
+            Extern { args, block, item, .. } => {
+                item.iter_mut().for_each(|t| *t = self.resolve(t));
                 args.iter_mut().for_each(|(_, a)| r(a));
                 if let Option::Some(b) = block { blk(b) }
             }
             Match(s, arms) => { r(s); arms.iter_mut().for_each(|(_, _, e)| r(e)) }
+            Switch(s, arms) => {
+                r(s);
+                for (t, _, e) in arms {
+                    *t = self.resolve(t);
+                    r(e);
+                }
+            }
             If(c, a, b) => { r(c); r(a); r(b) }
             While { cond, body, .. } => { r(cond); r(body) }
             Each { args, block, .. } => { args.iter_mut().for_each(r); blk(block) }
@@ -797,7 +859,15 @@ impl Checker {
             return Err(Diag::new(at, "this macro expands forever"));
         }
         let mut env = Env { vars, type_: info.map(Rc::new) };
-        let text = hesson_macro::expand(&self.sm, body, &mut env).map_err(|d| if d.span == at { d } else { with_trace(d, at, "this macro") })?;
+        let text = hesson_macro::expand(&self.sm, body, &mut env).map_err(|d| {
+            if d.for_caller && body != at {
+                Diag::new(at, d.msg)
+            } else if d.span == at {
+                d
+            } else {
+                with_trace(d, at, "this macro")
+            }
+        })?;
         let internal = self.sm.file(at.file).internal;
         let f = self.sm.add(&format!("<{what}>"), &text, internal, Some(at));
         let e = Rc::new(parser::parse_with_locals(&self.sm, f, locals)?);
@@ -905,6 +975,7 @@ impl Checker {
 
     /// The object record for `class(args)`, merging records whose arguments became equal.
     pub fn obj(&mut self, class: ClassId, args: &[Ty]) -> usize {
+        let own = args.to_vec();
         let args: Vec<Ty> = args.iter().map(|t| self.resolve(t)).collect();
         let mut hits = vec![];
         for i in 0..self.objs.len() {
@@ -913,9 +984,12 @@ impl Checker {
             }
         }
         let Some(&first) = hits.first() else {
-            self.objs.push(Obj { class, args, ivars: vec![] });
+            self.objs.push(Obj { class, args: own, ivars: vec![] });
             return self.objs.len() - 1;
         };
+        for (a, b) in self.objs[first].args.clone().iter().zip(&own) {
+            self.follow(a, b);
+        }
         for i in hits.into_iter().skip(1).rev() {
             let o = self.objs.remove(i);
             for (n, t) in o.ivars {
@@ -1015,6 +1089,14 @@ impl Checker {
     pub fn resolve_type(&mut self, t: &TypeExpr, scope: &str, tenv: &mut HashMap<String, Ty>, free: bool) -> R<Ty> {
         Ok(match &t.kind {
             TypeExprKind::Option(a) => Ty::opt(self.resolve_type(a, scope, tenv, free)?),
+            TypeExprKind::Union(a) => {
+                let mut t = Ty::Never;
+                for x in a {
+                    let x = self.resolve_type(x, scope, tenv, free)?;
+                    t = self.join(&t, &x).unwrap_or(x);
+                }
+                t
+            }
             TypeExprKind::Tuple(a) => Ty::Tuple(a.iter().map(|t| self.resolve_type(t, scope, tenv, free)).collect::<R<_>>()?),
             TypeExprKind::Proc(a, r) => {
                 let a = a.iter().map(|t| self.resolve_type(t, scope, tenv, free)).collect::<R<_>>()?;
@@ -1031,6 +1113,10 @@ impl Checker {
                 }
                 if n == "Nil" || n == "Never" {
                     return Ok(if n == "Nil" { Ty::Nil } else { Ty::Never });
+                }
+                // `is_a?(Proc)`: any proc
+                if n == "Proc" && free {
+                    return Ok(Ty::Proc(vec![Ty::Void], Box::new(Ty::Void)));
                 }
                 let args = args.iter().map(|t| self.resolve_type(t, scope, tenv, free)).collect::<R<Vec<_>>>()?;
                 // A program's class `T` must not capture the `T` of the core library

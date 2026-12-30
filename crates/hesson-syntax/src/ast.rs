@@ -18,6 +18,8 @@ pub enum TypeExprKind {
     /// `Int`, `Array(String)`
     Named(String, Vec<TypeExpr>),
     Option(Box<TypeExpr>),
+    /// `Int | String`
+    Union(Vec<TypeExpr>),
     Tuple(Vec<TypeExpr>),
     Proc(Vec<TypeExpr>, Box<TypeExpr>),
     SelfType,

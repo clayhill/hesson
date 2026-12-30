@@ -1,0 +1,7 @@
+error: no version of Int `+` accepts String
+ --> tests/errors/union_widened.hsn:2:6
+  |
+2 | puts scores.sum
+  |      ^^^^^^^^^^ this is Int | String, so it can be String here
+  help: check the type first, for example with `if x.is_a?(String)` or `case x`
+  note: `x` is what made the list hold different types (tests/errors/union_widened.hsn:4)

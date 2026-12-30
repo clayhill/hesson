@@ -1,7 +1,6 @@
 error: expected String, found Int
- --> tests/errors/branch_types.hsn:2:17
+ --> tests/errors/branch_types.hsn:5:10
   |
-2 |   x > 1 ? "a" : 2
-  |                 ^ this is Int
-  help: convert it with `.to_s` or string interpolation
-  = in `f`, called from tests/errors/branch_types.hsn:5:3
+5 | p f(1) + 1
+  |          ^ this is Int
+  help: check the type first: the other value is Int | String, so it can be String here

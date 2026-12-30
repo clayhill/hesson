@@ -1,6 +1,6 @@
 //! Inference of bodies: expressions, local variables and flow typing.
 use crate::hir::*;
-use crate::program::{closest, err, with_trace, Checker, InstState, State, Stop, R};
+use crate::program::{closest, err, with_trace, Checker, InstState, Origin, State, Stop, LIST, R};
 use crate::unify::Slot;
 use hesson_syntax::ast::*;
 use hesson_syntax::{Diag, Span};
@@ -182,8 +182,24 @@ impl Checker {
                 self.states[i].state = State::Dropped;
                 let inner = std::mem::take(&mut self.states[i].sites);
                 self.drop_sites(inner);
+            } else if !self.states[i].shared && self.states[i].state == State::Running {
+                self.states[i].orphan = true;
             }
         }
+    }
+
+    /// Forget instances with open types that several abandoned attempts shared.
+    fn drop_unused(&mut self) -> bool {
+        let used: HashSet<InstId> = self.states.iter().filter(|s| s.state != State::Dropped).flat_map(|s| s.sites.values().copied()).collect();
+        let mut any = false;
+        for i in 0..self.insts.len() {
+            let open = self.insts[i].self_ty.iter().chain(self.insts[i].args.iter().flatten()).any(|t| self.has_vars(t));
+            if self.states[i].shared && self.states[i].state == State::Pending && open && !used.contains(&i) && !self.global_insts.contains(&i) {
+                self.states[i].state = State::Dropped;
+                any = true;
+            }
+        }
+        any
     }
 
     // ---- driving ----
@@ -220,6 +236,10 @@ impl Checker {
                 }
             }
             self.force = false;
+            if !settled && self.drop_unused() {
+                self.settle()?;
+                continue;
+            }
             if !settled {
                 // The types of a class that is never created may be unknowable. Its methods
                 // cannot run either, so start over without them.
@@ -334,12 +354,16 @@ impl Checker {
     }
 
     fn check_hash_keys(&mut self) -> R<()> {
+        let mut all = std::mem::take(&mut self.hash_keys);
         for i in 0..self.insts.len() {
-            if let (Some(Ty::Con(HASH, a)), s) = (self.insts[i].self_ty.clone(), self.states[i].call) {
-                let k = self.resolve(&a[0]);
-                if k.is(FLOAT) || matches!(k, Ty::Proc(..)) {
-                    return err(s, format!("{} cannot be used as a hash key", self.show(&k)));
-                }
+            if let Some(Ty::Con(HASH, a)) = &self.insts[i].self_ty {
+                all.push((self.states[i].call, a[0].clone()));
+            }
+        }
+        for (s, k) in all {
+            let k = self.resolve(&k);
+            if k.members().iter().any(|k| k.is(FLOAT) || matches!(k, Ty::Proc(..))) {
+                return err(s, format!("{} cannot be used as a hash key", self.show(&k)));
             }
         }
         Ok(())
@@ -366,7 +390,7 @@ impl Checker {
 
     pub fn add_inst(&mut self, i: Inst, tenv: HashMap<String, Ty>, scope: String, call: Span) -> InstId {
         self.insts.push(i);
-        self.states.push(InstState { empties: vec![], block_used: false, key: String::new(), state: State::Pending, sites: HashMap::new(), shared: false, over: HashMap::new(), tenv, ret_used: false, why: None, scope, call });
+        self.states.push(InstState { orphan: false, empties: vec![], block_used: false, key: String::new(), state: State::Pending, sites: HashMap::new(), shared: false, over: HashMap::new(), tenv, ret_used: false, why: None, scope, call });
         self.insts.len() - 1
     }
 
@@ -416,6 +440,9 @@ impl Checker {
             Err(Stop::Stuck(d)) => {
                 self.states[id].state = State::Pending;
                 self.states[id].why = Some(d);
+                if self.states[id].orphan {
+                    self.drop_sites(HashMap::from([((Span::default(), std::ptr::null(), 0), id)]));
+                }
                 Ok(())
             }
             Err(Stop::Err(d)) if id != 0 => Err(Stop::Err(with_trace(d, call, &format!("`{}`", self.insts[id].name)))),
@@ -589,6 +616,9 @@ impl Checker {
         }
         if let Ok(h) = self.try_coerce(h, target) {
             return Ok(h);
+        }
+        if self.even_out(&ty, target, true) {
+            return Err(self.repin(None));
         }
         let t = self.resolve(target);
         let j = if t.is(INT) && self.shallow(&ty).is(FLOAT) { Some(Ty::float()) } else { self.join(&t, &ty) };
@@ -934,14 +964,6 @@ impl Checker {
                     v.push(match p {
                         StrPart::Lit(s) => hx(HKind::Str(s.clone()), Ty::str(), sp),
                         StrPart::Code(c) => {
-                            // `#{n.zero? ? "none" : n}`: make each branch text by itself
-                            let c = match &c.kind {
-                                K::If(t, a, b) if matches!((&a[..], &b[..]), ([x], [y]) if matches!(x.kind, K::Str(_)) != matches!(y.kind, K::Str(_))) => {
-                                    let text = |e: &Expr| if let K::Str(_) = e.kind { e.clone() } else { Expr::new(K::Interp(vec![StrPart::Code(e.clone())]), e.span) };
-                                    &Expr::new(K::If(t.clone(), vec![text(&a[0])], vec![text(&b[0])]), c.span)
-                                }
-                                _ => c,
-                            };
                             let h = self.val(fx, c)?;
                             self.make_str(fx, h, false)?
                         }
@@ -958,14 +980,17 @@ impl Checker {
                 return self.array_splat(fx, items, of, want, sp);
             }
             // `["a", 1]` where a pair is expected
-            K::Array(items, None) if matches!(&want, Some(Ty::Tuple(t)) if t.len() == items.len()) => {
+            K::Array(items, None) if matches!(&want, Some(Ty::Tuple(t)) if t.len() == items.len()) && !self.pins.contains_key(&self.origin(fx, sp, LIST)) => {
                 return self.ex(fx, &Expr::new(K::Tuple(items.clone()), sp), w);
             }
             K::Array(items, of) => {
-                let elem = match (of, &want) {
-                    (Some(t), _) => self.type_in(fx, t)?,
-                    (None, Some(Ty::Con(ARRAY, a))) => a[0].clone(),
-                    _ => self.fresh(),
+                let at = self.origin(fx, sp, 0);
+                let list = self.pins.get(&self.origin(fx, sp, LIST)).cloned();
+                let elem = match (of, &want, &list) {
+                    (Some(t), ..) => self.type_in(fx, t)?,
+                    (None, Some(Ty::Con(ARRAY, a)), None) => self.item_var(at, Some(&a[0])),
+                    (_, _, Some(t)) => self.item_var(at, Some(&t.clone())),
+                    _ => self.item_var(at, None),
                 };
                 if items.is_empty() && of.is_none() {
                     self.empty_literal(fx, std::slice::from_ref(&elem), sp);
@@ -981,19 +1006,27 @@ impl Checker {
                         self.known(&h.ty, h.span)?;
                     }
                 }
-                if !fixed && self.mixed(&hs) {
-                    let t = hs.iter().map(|h| self.value_ty(&h.ty)).collect();
+                // Rust tuples stop at 12 items
+                let short = hs.len() <= 12 && !matches!(&want, Some(Ty::Con(ARRAY, _)));
+                if !fixed && short && self.mixed(&hs) {
+                    let at = self.origin(fx, sp, LIST);
+                    let t = hs.iter().map(|h| {
+                        let t = self.value_ty(&h.ty);
+                        self.item_var(at, Some(&t))
+                    }).collect();
                     return Ok(hx(HKind::Tuple(hs), Ty::Tuple(t), sp));
                 }
                 let hs = self.same_type(hs, &elem, fixed, "array items")?;
                 hx(HKind::Array(hs), Ty::array(elem), sp)
             }
             K::Hash(items, of) => {
+                let (kat, vat) = (self.origin(fx, sp, 0), self.origin(fx, sp, 1));
                 let (k, v) = match (of, &want) {
                     (Some((k, v)), _) => (self.type_in(fx, k)?, self.type_in(fx, v)?),
-                    (None, Some(Ty::Con(HASH, a))) => (a[0].clone(), a[1].clone()),
-                    _ => (self.fresh(), self.fresh()),
+                    (None, Some(Ty::Con(HASH, a))) => (self.item_var(kat, Some(&a[0])), self.item_var(vat, Some(&a[1]))),
+                    _ => (self.item_var(kat, None), self.item_var(vat, None)),
                 };
+                self.hash_keys.push((sp, k.clone()));
                 if items.is_empty() && of.is_none() {
                     self.empty_literal(fx, &[k.clone(), v.clone()], sp);
                 }
@@ -1133,6 +1166,7 @@ impl Checker {
                     _ if self.fits(&src, &t, false, false) => self.coerce(h, &t)?,
                     (Ty::Con(c, _), Ty::Con(d, _)) if self.ancestors(*d).contains(c) => hx(HKind::Narrow(bx(h), false), t, sp),
                     _ if self.fits(&inner, &t, true, false) => hx(HKind::Narrow(bx(h), false), t, sp),
+                    (Ty::Union(ts), _) if ts.iter().any(|m| self.fits(m, &t, false, false) || self.fits(&t, m, false, false)) => hx(HKind::Narrow(bx(h), false), t, sp),
                     _ => return err(sp, format!("{} can never be {}", self.show(&src), self.show(&t))),
                 }
             }
@@ -1320,7 +1354,7 @@ impl Checker {
                 }
             };
             let now = self.resolve(&elem);
-            let Some(j) = self.join(&now, &t).map(|j| self.resolve(&j)) else {
+            let Some(j) = self.join_values(&now, &t)?.map(|j| self.resolve(&j)) else {
                 return err(i.span, format!("array items must have one type, but this mixes {} and {}", self.show(&now), self.show(&t)));
             };
             if !matches!(now, Ty::Var(_)) && j != self.resolve(&now) {
@@ -1384,9 +1418,14 @@ impl Checker {
         }
     }
 
+    /// Names the literal at `sp`, so that its item type can be widened later.
+    pub fn origin(&self, fx: &Fx, sp: Span, part: u8) -> Origin {
+        (fx.inst.map_or(Span::default(), |i| self.states[i].call), sp, part)
+    }
+
     /// Do these values have no type in common? Binds no variables.
     pub fn mixed(&mut self, hs: &[HExpr]) -> bool {
-        let saved = (self.subst.clone(), self.progress);
+        let saved = (self.subst.clone(), self.progress, self.links.clone());
         let mut acc = Ty::Never;
         let mut ok = true;
         for h in hs {
@@ -1396,12 +1435,12 @@ impl Checker {
                 acc = Ty::float();
                 continue;
             }
-            match self.join(&acc, &t) {
+            match self.join_same(&acc, &t) {
                 Some(j) => acc = j,
                 None => ok = false,
             }
         }
-        (self.subst, self.progress) = saved;
+        (self.subst, self.progress, self.links) = saved;
         !ok
     }
 
@@ -1413,7 +1452,7 @@ impl Checker {
                 acc = Some(match acc {
                     None => ht,
                     Some(a) if (a.is(INT) && ht.is(FLOAT)) || (a.is(FLOAT) && ht.is(INT)) => Ty::float(),
-                    Some(a) => match self.join(&a, &ht) {
+                    Some(a) => match self.join_values(&a, &ht)? {
                         Some(j) => j,
                         None => {
                             return Err(Stop::Err(Diag::new(h.span, format!("{what} must have one type, but this mixes {} and {}", self.show(&a), self.show(&ht)))
@@ -1626,10 +1665,34 @@ impl Checker {
         fx.flow.assigned.insert(l);
         fx.flow.narrow.remove(&l);
         fx.changed(&format!("#{l};"));
-        if let (Ty::Opt(t), false) = (self.shallow(&fx.locals[l].ty), matches!(src, Ty::Opt(_) | Ty::Nil | Ty::Var(_))) {
-            fx.flow.narrow.insert(l, *t);
+        if let Some(t) = self.after_set(&fx.locals[l].ty.clone(), src) {
+            fx.flow.narrow.insert(l, t);
         }
         hx(HKind::SetLocal(l, bx(h)), Ty::Nil, sp)
+    }
+
+    /// What is known about a variable of type `ty` right after it was given a `src`.
+    fn after_set(&mut self, ty: &Ty, src: &Ty) -> Option<Ty> {
+        let ty = self.shallow(ty);
+        let (inner, nil) = if let Ty::Opt(t) = &ty { (self.shallow(t), true) } else { (ty.clone(), false) };
+        match (&inner, src) {
+            (_, Ty::Nil | Ty::Var(_) | Ty::Never) => None,
+            (Ty::Union(ts), _) => {
+                let src = self.value_ty(src);
+                let s = if let Ty::Opt(t) = &src { self.shallow(t) } else { src.clone() };
+                let ms: Vec<Ty> = s.members().iter().map(|m| self.resolve(m)).collect();
+                let hit: Vec<Ty> = ts.iter().filter(|t| ms.contains(&self.resolve(t))).cloned().collect();
+                if hit.len() < ms.len() {
+                    // Stored as something else, such as a superclass
+                    return (nil && !matches!(src, Ty::Opt(_))).then_some(inner);
+                }
+                let t = Ty::union(hit);
+                let t = if let Ty::Opt(_) = src { Ty::opt(t) } else { t };
+                (t != ty).then_some(t)
+            }
+            (_, Ty::Opt(_)) => None,
+            _ => nil.then_some(inner),
+        }
     }
 
     pub fn set_ivar(&mut self, fx: &mut Fx, n: &str, h: HExpr, sp: Span) -> R<HExpr> {
@@ -1648,9 +1711,9 @@ impl Checker {
         };
         fx.changed(&format!("@{n};"));
         fx.changed(&format!(".{n};"));
-        if let (Ty::Opt(t), false) = (self.shallow(&t), matches!(src, Ty::Opt(_) | Ty::Nil | Ty::Var(_))) {
+        if let Some(t) = self.after_set(&t, &src) {
             if let Some(p) = self.path(fx, &Expr::new(K::IVar(n.into()), sp)) {
-                fx.flow.narrow.insert(p, *t);
+                fx.flow.narrow.insert(p, t);
             }
         }
         Ok(hx(HKind::SetIVar(n.into(), bx(h)), Ty::Nil, sp))
@@ -1783,7 +1846,11 @@ impl Checker {
                 let want = self.target_ty(fx, t)?;
                 let h = self.ex(fx, v, want.as_ref().map_or(Want::Any, Want::Ty))?;
                 // Always copy: `a, b = b, a` reads and writes the same variables
-                let (set, h) = if let HKind::Local(_) = h.kind { self.copy(fx, h) } else { self.temp(fx, h) };
+                let mut from = &h;
+                while let HKind::Narrow(x, _) | HKind::Upcast(x) | HKind::Some(x) = &from.kind {
+                    from = x;
+                }
+                let (set, h) = if let HKind::Local(_) = from.kind { self.copy(fx, h) } else { self.temp(fx, h) };
                 out.extend(set);
                 vals.push(h);
             }
@@ -1830,6 +1897,8 @@ impl Checker {
                 let eq = hx(HKind::Some(bx(hx(HKind::Bool(true), Ty::bool(), sp))), Ty::opt(Ty::bool()), sp);
                 (hx(HKind::Same(bx(h), bx(eq)), Ty::bool(), sp), None)
             }
+            Ty::Opt(t) if self.shallow(&t).members().iter().any(|t| t.is(BOOL)) => (hx(HKind::Truthy(bx(h)), Ty::bool(), sp), None),
+            Ty::Union(ts) if ts.iter().any(|t| t.is(BOOL)) => (hx(HKind::Truthy(bx(h)), Ty::bool(), sp), None),
             Ty::Opt(_) => (hx(HKind::IsSome(bx(h)), Ty::bool(), sp), None),
             Ty::Nil => (constant(h, false), Some(false)),
             Ty::Never => (h, None),
@@ -1914,11 +1983,13 @@ impl Checker {
                 }
                 let k = if a.known == Some(and) { b.known } else { b.known.filter(|k| *k != and) };
                 let (yes, no) = if and {
+                    let no = self.either(&a.no, &b.no);
                     a.yes.extend(b.yes);
-                    (a.yes, vec![])
+                    (a.yes, no)
                 } else {
+                    let yes = self.either(&a.yes, &b.yes);
                     a.no.extend(b.no);
-                    (vec![], a.no)
+                    (yes, a.no)
                 };
                 let h = if and { HKind::And(bx(a.h), bx(b.h)) } else { HKind::Or(bx(a.h), bx(b.h)) };
                 Ok(Cond { h: hx(h, Ty::bool(), sp), yes, no, known: k })
@@ -1926,6 +1997,31 @@ impl Checker {
             K::Block(b) if b.len() == 1 => self.cond(fx, &b[0]),
             K::Call(c) if c.name == "nil?" && c.recv.is_some() && c.args.is_empty() => self.nil_test(fx, c.recv.as_ref().unwrap(), sp),
             K::Call(c) if c.name == "==" && matches!(c.args[0].value.kind, K::Nil) => self.nil_test(fx, c.recv.as_ref().unwrap(), sp),
+            // `x.respond_to?(:each)` tells which types of a union are left
+            K::Call(c) if c.name == "respond_to?" && c.recv.is_some() && matches!(c.args[..], [Arg { value: Expr { kind: K::Sym(_), .. }, .. }]) => {
+                let r = c.recv.as_ref().unwrap();
+                let v = self.val(fx, r)?;
+                let (Ty::Union(ts), Some((l, _))) = (self.known(&v.ty, sp)?, self.subject(fx, r)) else {
+                    let h = self.val(fx, e)?;
+                    let (h, known) = self.truthy(h)?;
+                    return Ok(Cond { h, yes: vec![], no: vec![], known });
+                };
+                let K::Sym(n) = &c.args[0].value.kind else { unreachable!() };
+                let (mut yes, mut no) = (vec![], vec![]);
+                for t in &ts {
+                    let has = match t {
+                        Ty::Con(c, a) => !self.find_defs(*c, a, n, false).is_empty(),
+                        Ty::Tuple(_) => !self.find_defs(ARRAY, &[Ty::Nil], n, false).is_empty(),
+                        Ty::Proc(..) => n == "call",
+                        _ => false,
+                    };
+                    if has { yes.push(t.clone()) } else { no.push(t.clone()) }
+                }
+                let known = if yes.is_empty() { Some(false) } else if no.is_empty() { Some(true) } else { None };
+                let h = self.dispatch_union(fx, v, &ts, sp, &mut |_, _, x| Ok(hx(HKind::Bool(yes.contains(&x.ty)), Ty::bool(), sp)))?;
+                let fact = |v: Vec<Ty>| if v.is_empty() { vec![] } else { vec![(l, Ty::union(v))] };
+                Ok(Cond { h: if let Some(k) = known { hx(HKind::Bool(k), Ty::bool(), sp) } else { h }, yes: fact(yes), no: fact(no), known })
+            }
             K::Call(c) if c.name == "block_given?" && c.recv.is_none() => self.block_given(fx, sp),
             K::Ident(n) if n == "block_given?" => self.block_given(fx, sp),
             K::IsA(a, t) => {
@@ -1944,7 +2040,34 @@ impl Checker {
                         (Ty::Con(c, _) | Ty::Exact(c, _), Ty::Con(d, _)) if self.ancestors(*c).contains(d) => inner.clone(),
                         _ => t.clone(),
                     };
-                    if t != Ty::Nil {
+                    let nil = matches!(ty, Ty::Opt(_));
+                    if let (Ty::Union(ts), true) = (&inner, t != Ty::Nil) {
+                        let (mut a, mut b) = (vec![], vec![]);
+                        for m in ts {
+                            let it = hx(HKind::Local(usize::MAX), m.clone(), sp);
+                            let t = self.freshen(&t);
+                            match self.is_a(fx, it, m, &t, sp)?.1 {
+                                Some(true) => a.push(m.clone()),
+                                Some(false) => b.push(m.clone()),
+                                None => {
+                                    a.push(t.clone());
+                                    b.push(m.clone());
+                                }
+                            }
+                        }
+                        if !a.is_empty() {
+                            yes.push((l, Ty::union(a)));
+                        }
+                        if !b.is_empty() || nil {
+                            let rest = Ty::union(b);
+                            no.push((l, if nil { if rest == Ty::Never { Ty::Nil } else { Ty::opt(rest) } } else { rest }));
+                        }
+                    } else if let Ty::Tuple(_) | Ty::Proc(..) = &inner {
+                        // A mixed list stays what it is
+                        if nil {
+                            yes.push((l, inner.clone()));
+                        }
+                    } else if t != Ty::Nil {
                         yes.push((l, target));
                     }
                     if let (Ty::Opt(x), Ty::Nil) = (&ty, &t) {
@@ -1965,6 +2088,20 @@ impl Checker {
                 Ok(Cond { h, yes, no: vec![], known })
             }
         }
+    }
+
+    /// One of two sets of facts holds: what they say about the same variable, taken together.
+    fn either(&mut self, a: &[(LocalId, Ty)], b: &[(LocalId, Ty)]) -> Vec<(LocalId, Ty)> {
+        let mut out = vec![];
+        for (l, t) in a {
+            if let Some((_, u)) = b.iter().find(|x| x.0 == *l) {
+                if matches!((t, u), (Ty::Nil, _) | (_, Ty::Nil)) {
+                    continue;
+                }
+                out.extend(self.join(t, u).map(|j| (*l, j)));
+            }
+        }
+        out
     }
 
     fn nil_test(&mut self, fx: &mut Fx, e: &Expr, sp: Span) -> R<Cond> {
@@ -2020,6 +2157,24 @@ impl Checker {
                     None => r,
                 }, None)
             }
+            (Ty::Union(ts), _) => {
+                let mut known = vec![];
+                let t = t.clone();
+                let test = self.dispatch_union(fx, h.clone(), ts, sp, &mut |s, fx, x| {
+                    let ty = s.shallow(&x.ty);
+                    let u = s.freshen(&t);
+                    let (h, k) = s.is_a(fx, x, &ty, &u, sp)?;
+                    known.push(k);
+                    Ok(h)
+                })?;
+                match known[0] {
+                    Some(b) if known.iter().all(|k| *k == Some(b)) => lit(h, b),
+                    _ => (test, None),
+                }
+            }
+            (_, Ty::Proc(_, r)) if **r == Ty::Void => lit(h, matches!(ty, Ty::Proc(..))),
+            // A mixed list is a list too
+            (Ty::Tuple(_), Ty::Con(ARRAY, b)) if matches!(self.shallow(&b[0]), Ty::Var(_)) => lit(h, true),
             (Ty::Con(c, a) | Ty::Exact(c, a), Ty::Con(d, b)) => {
                 // `is_a?(Array)`: any item type
                 if c == d {
@@ -2137,7 +2292,7 @@ impl Checker {
         let t = if ta.is(INT) && tb.is(FLOAT) && lit(&a) || tb.is(INT) && ta.is(FLOAT) && lit(&b) {
             Ty::float()
         } else {
-            match self.join(&ta, &tb) {
+            match self.join_values(&ta, &tb)? {
                 Some(t) => t,
                 None => {
                     return Err(Stop::Err(Diag::new(sp, format!("the branches give different types: {} and {}", self.show(&ta), self.show(&tb)))
@@ -2186,7 +2341,8 @@ impl Checker {
         // The value when `a` is falsy: false or nil
         let no = match &ty {
             Ty::Con(BOOL, _) => hx(HKind::Bool(false), Ty::bool(), sp),
-            Ty::Opt(t) if self.shallow(t).is(BOOL) => h.clone(),
+            Ty::Opt(t) if self.shallow(t).members().iter().any(|t| t.is(BOOL)) => h.clone(),
+            Ty::Union(_) => h.clone(),
             _ => hnil(sp),
         };
         let (x, y, t) = self.unite(rhs, no, Want::Any, sp)?;
@@ -2304,6 +2460,9 @@ impl Checker {
                 match &c.kind {
                     K::Const(n) if n == "Nil" => nil = true,
                     K::Nil => nil = true,
+                    K::Const(n) if n == "Proc" => {
+                        covered.insert(usize::MAX);
+                    }
                     K::Const(n) => covered.extend(self.find_class(&fx.scope, n).map(|c| concrete(&self.classes, c)).unwrap_or_default()),
                     K::Bool(b) => {
                         bools.insert(*b);
@@ -2314,6 +2473,12 @@ impl Checker {
             let all = match t {
                 Ty::Con(BOOL, _) => bools.len() == 2,
                 Ty::Con(c, _) => concrete(&self.classes, c).iter().all(|c| covered.contains(c)),
+                Ty::Union(ts) => ts.iter().all(|t| match t {
+                    Ty::Con(c, _) => concrete(&self.classes, *c).iter().all(|c| covered.contains(c)),
+                    Ty::Tuple(_) => covered.contains(&ARRAY),
+                    Ty::Proc(..) => covered.contains(&usize::MAX),
+                    _ => false,
+                }),
                 _ => false,
             };
             if all && nil {
@@ -2345,21 +2510,17 @@ impl Checker {
 
     fn when_test(&mut self, fx: &Fx, s: Option<&Expr>, c: &Expr) -> R<Expr> {
         let Some(s) = s else { return Ok(c.clone()) };
+        let generic = fx.def.as_ref().is_some_and(|d| d.params.iter().any(|p| p.ty.is_none()));
+        self.whens.insert(c.span, generic);
         let call = |recv: &Expr, name: &str, arg: &Expr| {
             let arg = Arg { name: None, splat: false, value: arg.clone() };
             K::Call(Box::new(Call { recv: Some(recv.clone()), name: name.into(), name_span: c.span, args: vec![arg], block: None, safe: false }))
         };
         let named = |n: &str| TypeExpr { kind: TypeExprKind::Named(n.into(), vec![]), span: c.span };
         let kind = match &c.kind {
-            K::Const(n) if n == "Nil" => K::IsA(Box::new(s.clone()), named(n)),
+            K::Const(n) if n == "Nil" || n == "Proc" => K::IsA(Box::new(s.clone()), named(n)),
             K::Const(n) => match self.find_class(&fx.scope, n) {
-                Some(id) => {
-                    let k = self.classes[id].params.len();
-                    if k > 0 {
-                        return err(c.span, format!("write the type arguments, such as `{n}({})`", vec!["Int"; k].join(", ")));
-                    }
-                    K::IsA(Box::new(s.clone()), named(n))
-                }
+                Some(_) => K::IsA(Box::new(s.clone()), named(n)),
                 None => call(s, "==", c),
             },
             K::Generic(t) => K::IsA(Box::new(s.clone()), t.clone()),
@@ -2546,7 +2707,7 @@ impl Checker {
             for (_, a) in &arms {
                 let t = self.value_ty(&a.last().unwrap().ty);
                 let base = self.value_ty(&ty);
-                ty = match self.join(&base, &t) {
+                ty = match self.join_values(&base, &t)? {
                     Some(t) => t,
                     None => return err(a.last().unwrap().span, format!("`rescue` gives {} but the body gives {}", self.show(&t), self.show(&ty))),
                 };
@@ -2624,7 +2785,7 @@ impl Checker {
         Ok((r?, f))
     }
 
-    fn empty_literal(&mut self, fx: &mut Fx, parts: &[Ty], sp: Span) {
+    pub fn empty_literal(&mut self, fx: &mut Fx, parts: &[Ty], sp: Span) {
         for t in parts {
             if fx.over.contains_key(&Slot::Here(sp, 7)) && matches!(self.shallow(t), Ty::Var(_)) {
                 self.unify(t, &Ty::Nil);
@@ -2926,6 +3087,7 @@ impl Checker {
                         self.flow_into(&mut fx, h, &ty, Slot::Global(g))
                     })();
                     over = std::mem::take(&mut fx.over);
+                    self.global_insts.extend(fx.sites.values());
                     match r {
                         Err(Stop::Again) => {
                             over.retain(|k, _| !matches!(k, Slot::Here(_, 8)));
@@ -2957,7 +3119,10 @@ impl Checker {
             return Ok(hnil_meta(t.clone(), sp));
         }
         if let Some(c) = self.find_class(&fx.scope, n) {
-            let a = (0..self.classes[c].params.len()).map(|_| self.fresh()).collect();
+            let a = (0..self.classes[c].params.len()).map(|i| {
+                let at = self.origin(fx, sp, i as u8);
+                self.item_var(at, None)
+            }).collect();
             return Ok(hnil_meta(Ty::Con(c, a), sp));
         }
         // Constants are also inherited

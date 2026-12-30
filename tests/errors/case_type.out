@@ -1,5 +1,6 @@
-error: expected Int, found String
- --> tests/errors/case_type.hsn:2:5
+error: expected String, found Int
+ --> tests/errors/case_type.hsn:3:10
   |
-2 | x = "s"
-  |     ^^^ this is String
+3 | puts x + 1
+  |          ^ this is Int
+  help: convert it with `.to_s` or string interpolation

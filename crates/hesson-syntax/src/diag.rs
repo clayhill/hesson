@@ -10,11 +10,13 @@ pub struct Diag {
     pub help: Option<String>,
     /// Calls that led here, innermost first.
     pub trace: Vec<(Span, String)>,
+    /// Raised on purpose by a macro, so it is about the line that called it.
+    pub for_caller: bool,
 }
 
 impl Diag {
     pub fn new(span: Span, msg: impl Into<String>) -> Self {
-        Diag { msg: msg.into(), span, label: String::new(), help: None, trace: vec![] }
+        Diag { msg: msg.into(), span, label: String::new(), help: None, trace: vec![], for_caller: false }
     }
     pub fn label(mut self, l: impl Into<String>) -> Self {
         self.label = l.into();

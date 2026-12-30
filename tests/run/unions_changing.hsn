@@ -1,0 +1,27 @@
+# A mixed list that is changed later stays one shared list
+t = [1, "a"]
+u = t
+u << 2
+def add(list) = list << :z
+add(t)
+p t, u
+z = [[1, "q"], [2, "r"], ["s", 3]]
+y = z.map { |row| row }
+y[1] << 2.5
+p z[2][0], z
+h = {a: [1, "x"], b: [2, "y"]}
+h[:a] << 3
+h.each { |k, v| v.push(k) }
+p h
+
+# A stored block changes what was just tested
+x = [1, "a"].reverse.first
+change = ->() { x = 5 }
+begin
+  if x.is_a?(String)
+    change.call
+    puts x.size
+  end
+rescue e : TypeError
+  puts e.message
+end

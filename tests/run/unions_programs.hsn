@@ -1,0 +1,77 @@
+class Interp
+  def initialize; @vars = {}; @log = []; end
+  attr_reader :log
+  def run(prog)
+    prog.each { |line| exec(line) }
+    self
+  end
+  def exec(line)
+    op, name, arg = line
+    case op
+    when :set then @vars[name] = arg
+    when :add
+      cur = @vars[name]
+      @vars[name] = if cur.is_a?(Int) && arg.is_a?(Int) then cur + arg else "#{cur}#{arg}" end
+    when :print then @log << @vars[name]
+    end
+  end
+end
+i = Interp.new
+i.run([[:set, "x", 1], [:add, "x", 2], [:print, "x", nil], [:set, "s", "a"], [:add, "s", 5], [:print, "s", nil]])
+p i.log
+module Describe
+  def describe; "<#{self.class.name}: #{label}>"; end
+end
+class Book; include Describe; attr_reader :label; def initialize(l); @label = l; end; end
+class Disc; include Describe; attr_reader :label; def initialize(l); @label = l; end; def play; "la"; end; end
+shelf = [Book.new("SICP"), Disc.new(33)]
+shelf.each { |s| puts s.describe }
+puts shelf.map(&:label).inspect
+puts shelf.select { |s| s.respond_to?(:play) }.size
+by = {}
+shelf.each { |s| by[s.label] = s }
+p by.keys
+puts by["SICP"].describe
+Point = Struct.new(:x, :y)
+pts = [Point.new(1, 2), Point.new(1, 2)]
+puts pts[0] == pts[1]
+mixed = [Point.new(1, 2), "pt", 7]
+mixed.each do |m|
+  text = case m
+         when Point then "#{m.x},#{m.y}"
+         when String then m
+         when Int then m.to_s(2)
+         end
+  puts text
+end
+cache = {}
+get = ->(k) { cache[k] ||= k.to_s * 2 }
+puts get.call(4)
+row = { "id" => 1, "ok" => true, "tags" => [], "score" => 1.5, "name" => nil }
+row.each_pair { |k, v| puts "#{k.ljust(6)}|#{v.inspect}" }
+puts row.values.compact.size, row.key?("id"), row.count { |k, v| v.nil? }
+srted = row.sort_by { |k, v| k }
+p srted.first
+p row.min_by { |k, v| k.size }
+p row.reject { |k, v| v.nil? }.keys
+p row.to_a.last, row.find { |k, v| v == true }
+p row.map { |k, v| [k.to_sym, v] }.to_h
+w = row["score"]
+w *= 2 if w.is_a?(Float)
+p w
+def stats(*vals)
+  nums = vals.select { |v| v.is_a?(Int) }
+  strs = vals.reject { |v| v.is_a?(Int) }
+  [nums.size, strs.size]
+end
+p stats(1, "a", 2, :b), stats(1), stats
+puts [1, "two", :three, nil, 4.0].map { |x|
+  case x
+  when Int, Float then "num"
+  when String, Symbol then "text"
+  else "none"
+  end
+}.join(" ")
+a, b = 1, "s"
+a, b = b, a
+p a, b

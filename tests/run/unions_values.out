@@ -1,0 +1,40 @@
+false
+"yes"
+ok
+no
+default
+nil
+"s"
+2
+s
+false
+2
+true
+true
+[3, "x", :b]
+2
+{false => [3, 3, :b], true => ["x", "x"]}
+["3", "3", "b", "x", "x"]
+[:b, "x", 3, "x", 3]
+3
+:b
+["x", 0, "y", 1]
+4
+2
+5.0
+ab
+NOW A STRING
+"s"
+s!
+[1, "a", 2]
+1
+a
+nil
+2
+true
+3
+a
+bb
+{"a" => 1, "b" => 2}
+["z", 0]
+{b: "bb"}

@@ -1,6 +1,6 @@
-error: undefined method `each` for {Int, String}
- --> tests/errors/mixed_array.hsn:3:3
+error: undefined method `upcase` for Int
+ --> tests/errors/mixed_array.hsn:3:21
   |
-3 | x.each { |i| puts i }
-  |   ^^^^ 
-  help: a list that mixes types is a tuple: read it with `[0]`, `[1]`, or take it apart with `a, b = pair`
+3 | x.each { |i| puts i.upcase }
+  |                     ^^^^^^ this is Int | String, so it can be Int here
+  help: check the type first, for example with `if x.is_a?(Int)` or `case x`
