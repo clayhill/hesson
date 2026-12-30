@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hesson: reads like Ruby, compiles like Rust</title>
-<meta name="description" content="Hesson is a Ruby-like language with inferred static types. It checks the whole program before it runs and compiles to a native binary through Rust.">
+<title>Hesson, a Ruby-like language that compiles to Rust</title>
+<meta name="description" content="Hesson is a Ruby-like language with inferred static types. It finds type errors before your program runs, and builds a native binary by way of Rust.">
 <meta name="theme-color" content="#f7a823">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Hesson: reads like Ruby, compiles like Rust">
-<meta property="og:description" content="The checks and native binaries of Rust, without managing ownership.">
+<meta property="og:title" content="Hesson, a Ruby-like language that compiles to Rust">
+<meta property="og:description" content="Ruby's classes, blocks and exceptions, type-checked and compiled to a native binary.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -32,9 +32,9 @@
   </header>
 
   <main id="main" class="wrap opening" tabindex="-1">
-    <h1>Reads like Ruby, <br>compiles like Rust</h1>
+    <h1>A <span>Ruby-like</span> language <br>that compiles to Rust</h1>
     <div class="pitch">
-      <p>Write objects, blocks and exceptions as you would in Ruby. Get compile-time checks and a native binary, with no lifetimes, no borrowing and hardly any types to write.</p>
+      <p>Hesson has the classes, blocks and exceptions you know from Ruby. The compiler works out the types, checks your program before it runs and builds a native binary. You don’t have to deal with lifetimes or borrowing.</p>
       <p class="actions">
         <a class="button" href="#install">Install Hesson</a>
         <a class="plain" href="https://github.com/clayhill/hesson">View the source</a>
@@ -104,8 +104,8 @@ impl Account {
 <section id="why" class="wrap why">
   <div class="words">
     <h2>Why not just write Rust?</h2>
-    <p>Rust asks you to decide who owns every value. In a kernel or a game engine that control pays off. In a command-line tool, a script or a small app, it is often work that has nothing to do with your problem.</p>
-    <p>Here two people share one bank account. Both programs are checked before they run and print the same two lines.</p>
+    <p>Rust makes you decide who owns every value. That’s worth the effort if you’re writing a kernel or a game engine. If you’re writing a command-line tool or a small app, it mostly gets in the way.</p>
+    <p>In this example, two people share a bank account. Both versions are type-checked before they run, and they print the same two lines.</p>
   </div>
   <div class="pair">
     <figure>
@@ -188,59 +188,59 @@ fn main() {
   </div>
   <div class="reasons">
     <div>
-      <h3>Share objects freely</h3>
-      <p>Two people can hold the same account, and either can change it. Hesson counts the references for you, so there is no <code>Rc</code>, <code>RefCell</code> or <code>clone</code> to add.</p>
+      <h3>Sharing objects</h3>
+      <p>Ann and Bob have the same account, and either of them can change it. In Rust you need <code>Rc</code>, <code>RefCell</code> and a <code>clone</code> for each person. Hesson counts the references for you.</p>
     </div>
     <div>
-      <h3>Let errors travel</h3>
-      <p>Raise an error where it happens and rescue it where you can deal with it. The methods in between need no <code>Result</code> and no <code>?</code>.</p>
+      <h3>Handling errors</h3>
+      <p>When something goes wrong you raise an exception, and whoever can deal with it rescues it. The methods in between don’t have to return a <code>Result</code> or pass it along with <code>?</code>.</p>
     </div>
     <div>
-      <h3>Change your mind cheaply</h3>
-      <p>This Hesson program spells out no types, yet all of them are known and checked. Change what a method takes, and you have no signatures to update.</p>
+      <h3>Changing code</h3>
+      <p>Nobody wrote a type in the Hesson version, but the compiler knows them all. If you change what a method takes, there are no signatures to update.</p>
     </div>
     <div>
-      <h3>Keep Rust within reach</h3>
-      <p>Hesson becomes Rust code that you can read, and it can call Rust crates. When one part needs full control, write that part in Rust.</p>
+      <h3>Falling back to Rust</h3>
+      <p>You can read the Rust code that Hesson generates, and you can call Rust crates from Hesson. If one part needs more control, write that part in Rust.</p>
     </div>
   </div>
 </section>
 
 <section id="safety" class="wrap safety">
   <div class="words">
-    <h2>The safety Rust is known for</h2>
-    <p>Hesson compiles to Rust and keeps its protection against the classic mistakes of C and C++. We made four of them in C, then tried the same in Hesson. The C compiler gave no warning, and each C program carried on with a wrong answer.</p>
+    <h2>What about memory safety?</h2>
+    <p>Because Hesson compiles to Rust, it also protects you from the usual C and C++ bugs. Here are four of them, written in C and then in Hesson. The C compiler didn’t warn about any of them, and every C program carried on with a wrong answer.</p>
   </div>
   <div class="row labels" aria-hidden="true"><span>The mistake</span><span>In C</span><span>In Hesson</span></div>
   <div class="row">
     <h3>Reading past the end of a list</h3>
-    <p><span class="where">In C: </span>Printed <code>680997</code>, whatever was next in memory.</p>
-    <p><span class="where">In Hesson: </span><b>Stops at that line.</b> <code>index 3 is outside an array of size 3</code></p>
+    <p><span class="where">In C: </span>Prints <code>680997</code>, which happened to be next in memory.</p>
+    <p><span class="where">In Hesson: </span>Stops at that line and says <code>index 3 is outside an array of size 3</code>.</p>
   </div>
   <div class="row">
     <h3>Forgetting that a value can be missing</h3>
-    <p><span class="where">In C: </span>Printed <code>3</code>, the length of a name that was never found.</p>
-    <p><span class="where">In Hesson: </span><b>Does not compile.</b> <code>the receiver is String?, so it can be nil here</code></p>
+    <p><span class="where">In C: </span>Prints <code>3</code> as the length of a name it never found.</p>
+    <p><span class="where">In Hesson: </span>Doesn’t compile. The error says <code>the receiver is String?, so it can be nil here</code>.</p>
   </div>
   <div class="row">
     <h3>Using memory after freeing it</h3>
-    <p><span class="where">In C: </span>Printed <code>3</code> where <code>42</code> had been stored.</p>
-    <p><span class="where">In Hesson: </span><b>Cannot be written.</b> An object stays alive for as long as something refers to it.</p>
+    <p><span class="where">In C: </span>Prints <code>3</code>, although the program stored <code>42</code>.</p>
+    <p><span class="where">In Hesson: </span>You can’t make this mistake, because an object stays around as long as something refers to it.</p>
   </div>
   <div class="row">
     <h3>Counting past the largest number</h3>
-    <p><span class="where">In C: </span>Jumped to <code>-9223372036854775808</code>.</p>
-    <p><span class="where">In Hesson: </span><b>Stops at that line.</b> <code>the result does not fit in 64 bits</code>. Rust checks this in debug builds only, unless you ask for more. Hesson always does.</p>
+    <p><span class="where">In C: </span>Prints <code>-9223372036854775808</code>.</p>
+    <p><span class="where">In Hesson: </span>Stops at that line and says <code>the result does not fit in 64 bits</code>. Rust itself only checks this in debug builds unless you turn it on for release builds too.</p>
   </div>
-  <p class="note">C results are from Apple clang with <code>-Wall -O1</code> and can differ on your computer. Two limits: Rust code you bring in yourself can still use <code>unsafe</code>, and objects that refer to each other in a circle are never freed.</p>
+  <p class="note">C results are from Apple clang with <code>-Wall -O1</code> and may be different on your computer. Hesson can’t protect you from <code>unsafe</code> code in the Rust crates you use, and it never frees objects that refer to each other in a circle.</p>
 </section>
 
 <section class="speed">
   <div class="wrap">
     <div class="words">
-      <h2>What it costs in speed</h2>
-      <p>Sharing objects and checking every number for overflow takes time. In these three small tests, Hesson took 1.5 to 2.7 times as long as Rust.</p>
-      <p>Against Python it was far ahead on loops and objects, and behind on splitting text, which Python does in C.</p>
+      <h2>How fast is it?</h2>
+      <p>It’s slower than Rust. In these three small tests, Hesson took between 1.4 and 2.7 times as long.</p>
+      <p>Python took far longer on the two tests with loops and objects. It beat Hesson at counting words, where most of its work happens in C.</p>
     </div>
     <div class="scroll" tabindex="0" role="region" aria-label="Speed results">
       <table>
@@ -251,40 +251,40 @@ fn main() {
           <tr><th scope="row">Count words in 300,000 lines</th><td>90 ms</td><td>241 ms</td><td>169 ms</td></tr>
         </tbody>
       </table>
-      <p class="note">Best of several runs on an Apple M6, start-up included. Release builds with Rust 1.100, overflow checks on in both; Python 3.15.</p>
+      <p class="note">Best of several runs on an Apple M6, including start-up. Rust 1.100 and Hesson were release builds with overflow checks on. The Python version was 3.15.</p>
     </div>
   </div>
 </section>
 
 <section class="wrap choose">
-  <h2>When to pick Hesson, and when not to</h2>
+  <h2>Should you use it?</h2>
   <div class="row">
     <h3>Rust</h3>
-    <p><b>Pick Hesson</b> for application code, where getting it written and changed matters more than the last bit of speed.</p>
-    <p><b>Stay with Rust</b> for threads, async, tight control of memory, or a library that others build on.</p>
+    <p>Hesson is easier for application code, if you can live with it running a bit slower.</p>
+    <p>Stay with Rust if you need threads, async or tight control of memory, or if you’re writing a library for other people to build on.</p>
   </div>
   <div class="row">
     <h3>Ruby</h3>
-    <p><b>Pick Hesson</b> to hear about a typo or a forgotten nil before the program runs, and to ship one file that needs no Ruby installed.</p>
-    <p><b>Stay with Ruby</b> for Rails, gems, a console, or code that rewrites itself while it runs.</p>
+    <p>Hesson catches typos and forgotten nils before the program runs. You can also give someone a single file, and they don’t need to have Ruby installed.</p>
+    <p>If you need Rails, gems or a console, use Ruby. The same goes for code that changes itself while it runs.</p>
   </div>
   <div class="row">
     <h3>Python</h3>
-    <p><b>Pick Hesson</b> for tools you hand to other people, and for loops over your own objects that Python runs slowly. Types are checked without annotations.</p>
-    <p><b>Stay with Python</b> for data science, machine learning, notebooks and its huge choice of libraries.</p>
+    <p>Hesson works well for small tools you want to give to other people. It’s also much faster at loops over your own objects, and it checks types without annotations.</p>
+    <p>For data science, machine learning and notebooks, Python is the obvious choice. It also has far more libraries.</p>
   </div>
   <div class="row">
     <h3>Go</h3>
-    <p><b>Pick Hesson</b> if you want nil checked by the compiler, exceptions in place of <code>if err != nil</code>, and list methods such as <code>map</code> and <code>find</code>.</p>
-    <p><b>Stay with Go</b> for network services, goroutines, its standard library and its mature tools.</p>
+    <p>You get exceptions in place of <code>if err != nil</code>, and lists have methods such as <code>map</code> and <code>find</code>. The compiler also checks for nil.</p>
+    <p>Go is better for network services and anything that needs goroutines. Its standard library and tools are much more mature.</p>
   </div>
 </section>
 
 <section id="tour" class="wrap feature">
   <div class="words">
-    <h2>Mix types the way you do in Ruby</h2>
-    <p>A list can hold numbers, strings, nil and other lists. Hesson tracks which types a value can have, and <code>case</code> or <code>is_a?</code> narrows them down.</p>
-    <p>Inside <code>when Int</code>, the value is an Int. Call something a string cannot do, and you hear about it at compile time.</p>
+    <h2>Lists with mixed types</h2>
+    <p>As in Ruby, one list can hold numbers, strings, nil and other lists. Hesson keeps track of what each value can be, and you can check which one you have with <code>case</code> or <code>is_a?</code>.</p>
+    <p>In the <code>when Int</code> branch the compiler knows that the value is an Int, so you can do arithmetic with it. If you call something that only an Int has without checking first, the program won’t compile.</p>
   </div>
   <div class="code">
 <pre data-lang="hsn"><code>def describe(value)
@@ -307,8 +307,8 @@ a list of 3</code></pre>
 <section class="errors">
   <div class="wrap">
     <div class="words">
-      <h2>Mistakes show up before the program runs</h2>
-      <p>Each error points at your line, says what the value can be, and suggests a fix. Pick a mistake to see what the compiler says.</p>
+      <h2>What the errors look like</h2>
+      <p>The compiler shows you the line and explains what’s wrong with it. It often suggests a fix as well. Here are three mistakes that are easy to make.</p>
     </div>
     <div class="cases" data-tabs>
       <div class="choices" role="tablist" aria-label="Mistakes" aria-orientation="vertical">
@@ -359,34 +359,34 @@ puts Cart.new.totl</code></pre>
 
 <section id="ai" class="wrap ai">
   <div class="words">
-    <h2>Is it better than Rust for AI models?</h2>
-    <p>Not out of the box. Models have read a great deal of Rust and practically no Hesson. What Hesson offers is less to get wrong, and quick, precise feedback when something is.</p>
-    <p>That feedback can matter a lot. In <a href="https://arxiv.org/abs/2602.11481">a 2026 study</a> of Idris, a language models rarely see, GPT-5 solved 22 of 56 exercises unaided and 54 when it could work from compiler errors. We have not run such a test for Hesson yet.</p>
+    <h2>Can AI models write it?</h2>
+    <p>They’re better at Rust for now, because they’ve seen a lot of Rust and almost no Hesson. On the other hand, there is less to get wrong in Hesson, and the compiler quickly tells a model what to fix.</p>
+    <p>That can make a big difference. In <a href="https://arxiv.org/abs/2602.11481">a 2026 study</a> of Idris, another language that models rarely see, GPT-5 solved 22 of 56 exercises on its own and 54 when it could use the compiler errors. We haven’t tested this with Hesson yet.</p>
   </div>
   <div>
-    <h3>In its favour</h3>
+    <h3>What helps</h3>
     <ul>
-      <li>No ownership or lifetimes to reason about.</li>
-      <li>Less to read and write: the shared account above takes 36% fewer characters than in Rust, not counting spaces.</li>
-      <li><code>hsn check</code> answers in about 4 ms for a small program, often with a suggested fix.</li>
-      <li>The syntax is close to Ruby, which models do know.</li>
+      <li>Models don’t have to think about ownership or lifetimes.</li>
+      <li>Programs are shorter. The bank account example has 36% fewer characters than the Rust version, not counting spaces.</li>
+      <li><code>hsn check</code> takes about 4 ms on a small program.</li>
+      <li>Models know Ruby, and the syntax is close to it.</li>
     </ul>
   </div>
   <div>
-    <h3>Against it</h3>
+    <h3>What makes it harder</h3>
     <ul>
-      <li>Models may slip into plain Ruby where Hesson differs.</li>
-      <li>There are few examples and libraries to learn from.</li>
+      <li>A model may write plain Ruby in places where Hesson is different.</li>
+      <li>There aren’t many examples or libraries yet.</li>
     </ul>
-    <p>To help with both, give your model the <a href="llms.txt">Hesson guide for AI models</a>. It is one short page.</p>
+    <p>If you want to try it, give your model the <a href="llms.txt">Hesson guide for AI models</a> first. It’s one short page.</p>
   </div>
 </section>
 
 <section id="dsl" class="wrap dsl">
   <div class="words">
-    <h2>Shape the language around your problem</h2>
-    <p>Rails, RSpec and Rake feel good to use because Ruby lets a library read like a language of its own. Hesson has the same tools: <code>method_missing</code>, class-level declarations, blocks and open classes.</p>
-    <p>The difference is when they run. Hesson expands them while compiling, so your own language gets type checks and clear errors too.</p>
+    <h2>Writing your own DSL</h2>
+    <p>Rails, RSpec and Rake read almost like languages of their own, because Ruby makes that easy. You can do a lot of the same in Hesson with <code>method_missing</code>, macros in a class body, blocks and open classes.</p>
+    <p>Hesson expands the macros while it compiles, so code written in your DSL is type-checked too.</p>
   </div>
   <div class="card" data-tabs>
     <div class="bar">
@@ -398,10 +398,10 @@ puts Cart.new.totl</code></pre>
       </div>
     </div>
     <div role="tabpanel" id="p-html" aria-labelledby="t-html">
-      <p class="about">There is no method for any tag. <code>method_missing</code> receives the call and writes the code for it, and text is escaped on the way.</p>
+      <p class="about">The class doesn’t define a method for each tag. <code>method_missing</code> gets the call, generates the code for that tag and escapes the text.</p>
       <div class="halves">
         <div>
-<p class="cap">Using it</p>
+<p class="cap">Example</p>
 <pre data-lang="hsn" tabindex="0"><code>menu = {"Espresso" =&gt; 2.75, "Flat white" =&gt; 3.85}
 
 page = HTML.new
@@ -410,9 +410,9 @@ page.ul do
   menu.each { |drink, price| page.li "#{drink}, €#{price}" }
 end
 puts page.source</code></pre>
-<p class="cap">The page it makes</p>
+<p class="cap">Result</p>
 <div class="paper"><h3>Coffee &amp; cake</h3><ul><li>Espresso, €2.75</li><li>Flat white, €3.85</li></ul></div>
-<p class="cap">Write <code>page.lu</code> and it does not compile</p>
+<p class="cap">If you type <code>page.lu</code> by mistake</p>
 <pre class="report" tabindex="0"><code><em>error</em>: HTML has no &lt;lu&gt; tag
   --&gt; main.hsn:24:6
    |
@@ -420,7 +420,7 @@ puts page.source</code></pre>
    |      <em>^^</em></code></pre>
         </div>
         <div>
-<p class="cap">All the code behind it</p>
+<p class="cap">How it’s written</p>
 <pre data-lang="hsn" tabindex="0"><code>class HTML
   attr_reader :source
 
@@ -443,10 +443,10 @@ end</code></pre>
       </div>
     </div>
     <div role="tabpanel" id="p-form" aria-labelledby="t-form" hidden>
-      <p class="about"><code>field</code> is a macro that runs in the class body. It adds the accessors and a check for each field.</p>
+      <p class="about"><code>field</code> is a macro that runs in the class body. For each field it adds the accessors and a method that checks the value.</p>
       <div class="halves">
         <div>
-<p class="cap">Using it</p>
+<p class="cap">Example</p>
 <pre data-lang="hsn" tabindex="0"><code>class Signup &lt; Form
   field :email, matches: "@"
   field :password, min: 8
@@ -459,7 +459,7 @@ puts signup.errors</code></pre>
 <p class="cap">Output</p>
 <pre><code>email must contain @
 password needs 8 characters</code></pre>
-<p class="cap">Write <code>signup.pasword</code> and it does not compile</p>
+<p class="cap">If you type <code>signup.pasword</code> by mistake</p>
 <pre class="report" tabindex="0"><code><em>error</em>: undefined method `pasword=` for Signup
   --&gt; main.hsn:32:8
    |
@@ -468,7 +468,7 @@ password needs 8 characters</code></pre>
   help: did you mean `password=`?</code></pre>
         </div>
         <div>
-<p class="cap">All the code behind it</p>
+<p class="cap">How it’s written</p>
 <pre data-lang="hsn" tabindex="0"><code>class Form
   macro field(name, matches = "", min = 0)
     attr_accessor :{{name.id}}
@@ -496,10 +496,10 @@ end</code></pre>
       </div>
     </div>
     <div role="tabpanel" id="p-units" aria-labelledby="t-units" hidden>
-      <p class="about">Reopen <code>Int</code> to give numbers new methods, and define <code>+</code> on your own class.</p>
+      <p class="about">You can reopen <code>Int</code> to add methods to numbers, and your own classes can define <code>+</code>.</p>
       <div class="halves">
         <div>
-<p class="cap">Using it</p>
+<p class="cap">Example</p>
 <pre data-lang="hsn" tabindex="0"><code>flight = 2.hours + 45.minutes
 transfer = 50.minutes
 
@@ -510,7 +510,7 @@ puts "Bring a book" if flight &gt; 2.hours</code></pre>
 Bring a book</code></pre>
         </div>
         <div>
-<p class="cap">All the code behind it</p>
+<p class="cap">How it’s written</p>
 <pre data-lang="hsn" tabindex="0"><code>class Int
   def minutes = Duration.new(self)
   def hours = (self * 60).minutes
@@ -531,10 +531,10 @@ end</code></pre>
       </div>
     </div>
     <div role="tabpanel" id="p-json" aria-labelledby="t-json" hidden>
-      <p class="about">The macro reads the instance variables of whichever class includes it.</p>
+      <p class="about">The macro goes through the instance variables of the class that includes the module.</p>
       <div class="halves">
         <div>
-<p class="cap">Using it</p>
+<p class="cap">Example</p>
 <pre data-lang="hsn" tabindex="0"><code>class Point
   include Json
   def initialize(@name, @x, @y)
@@ -546,7 +546,7 @@ puts Point.new("home", 3, 4).to_json</code></pre>
 <pre><code>{"name":"home","x":3,"y":4}</code></pre>
         </div>
         <div>
-<p class="cap">All the code behind it</p>
+<p class="cap">How it’s written</p>
 <pre data-lang="hsn" tabindex="0"><code>module Json
   def to_json : String
     parts = [] of String
@@ -564,9 +564,9 @@ end</code></pre>
 
 <section class="wrap feature">
   <div class="words">
-    <h2>Rust is one line away</h2>
-    <p>Bind a Rust function with a short template and call it like any other method. Crates from crates.io go in <code>Hesson.toml</code>.</p>
-    <p>A Rust <code>Err</code> arrives as an exception you can rescue.</p>
+    <h2>Calling Rust</h2>
+    <p>To call a Rust function, you describe it with a short template. After that it works like any other method. If you need a crate, add it to <code>Hesson.toml</code>.</p>
+    <p>If the Rust code returns an <code>Err</code>, you get an exception that you can rescue.</p>
   </div>
   <div class="code">
 <pre data-lang="hsn"><code>extern def hypot(x : Float, y : Float) : Float = "{x}.hypot({y})"
@@ -582,7 +582,7 @@ puts hypot(3.0, 4.0)</code></pre>
     <ol>
       <li>
         <h3>Get Rust</h3>
-        <p>Hesson uses it to build your programs. Install it from <a href="https://rustup.rs">rustup.rs</a>.</p>
+        <p>Hesson needs it to build your programs. You can get it from <a href="https://rustup.rs">rustup.rs</a>.</p>
       </li>
       <li>
         <h3>Build the <code>hsn</code> command</h3>
@@ -601,33 +601,33 @@ hsn run</code></pre></div>
       <div><dt><code>hsn check</code></dt><dd>Report type errors without compiling</dd></div>
       <div><dt><code>hsn test</code></dt><dd>Run your RSpec-style specs</dd></div>
       <div><dt><code>hsn build --release</code></dt><dd>Make an optimised binary</dd></div>
-      <div><dt><code>hsn emit</code></dt><dd>Read the Rust that Hesson generates</dd></div>
+      <div><dt><code>hsn emit</code></dt><dd>Show the generated Rust</dd></div>
     </dl>
   </div>
 </section>
 
 <section id="status" class="wrap status">
   <div class="words">
-    <h2>Young, and open about it</h2>
-    <p>Hesson is at version 0.1. It is ready to try and to break, not to run your business on.</p>
-    <p><a href="https://github.com/clayhill/hesson/blob/main/docs/ROADMAP.md">Read the roadmap</a> or <a href="https://github.com/clayhill/hesson/blob/main/docs/DESIGN.md">how the compiler works</a>.</p>
+    <h2>How finished is it?</h2>
+    <p>This is version 0.1. Try it out and see what breaks, but don’t run your business on it yet.</p>
+    <p>The <a href="https://github.com/clayhill/hesson/blob/main/docs/ROADMAP.md">roadmap</a> says what’s planned, and the <a href="https://github.com/clayhill/hesson/blob/main/docs/DESIGN.md">design notes</a> explain how the compiler works.</p>
   </div>
   <div>
-    <h3>Different from Ruby</h3>
+    <h3>Differences from Ruby</h3>
     <ul>
-      <li><code>list[9]</code> raises when there is no such item. <code>list[9]?</code> gives nil.</li>
-      <li>Strings cannot be changed in place.</li>
-      <li>Integers are 64-bit and raise when they overflow.</li>
-      <li>There is no <code>eval</code> or <code>send</code>. Macros take their place.</li>
+      <li><code>list[9]</code> raises if there is no such item. Use <code>list[9]?</code> to get nil.</li>
+      <li>You can’t change a string in place.</li>
+      <li>Integers are 64-bit and raise an error if they overflow.</li>
+      <li>There is no <code>eval</code> or <code>send</code>, but macros can often do the job.</li>
     </ul>
   </div>
   <div>
-    <h3>Not there yet</h3>
+    <h3>What’s missing</h3>
     <ul>
       <li>Threads or async</li>
       <li>Regular expression literals</li>
-      <li>Editor support through a language server</li>
-      <li>Freeing objects that refer to each other in a circle</li>
+      <li>A language server for editors</li>
+      <li>Cleaning up objects that refer to each other in a circle</li>
     </ul>
   </div>
 </section>

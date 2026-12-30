@@ -1,7 +1,8 @@
 # Hesson
 
-A Ruby-like language with static types, no annotations to write, and native
-binaries. Hesson compiles to Rust.
+Hesson is a programming language that looks a lot like Ruby and compiles to Rust. It
+is statically typed, but you rarely have to write a type because the compiler works
+them out. There are more examples on the [website](https://clayhill.github.io/hesson/).
 
 ```ruby
 class Account
@@ -22,7 +23,8 @@ richest = accounts.max_by { |a| a.balance }
 puts "#{richest.owner} has #{richest.balance}"
 ```
 
-Every type here is inferred and checked before the program runs:
+The compiler checks all of this before the program runs. If you call a method on
+something that might be nil, for example, you get this:
 
 ```
 error: undefined method `upcase` for Nil
@@ -35,7 +37,8 @@ error: undefined method `upcase` for Nil
 
 ## Install
 
-You need [Rust](https://rustup.rs), both to build `hsn` and to run it.
+You need [Rust](https://rustup.rs). It builds the `hsn` command, and `hsn` uses it to
+build your programs.
 
 ```bash
 cargo install --path crates/hesson-cli
@@ -51,11 +54,14 @@ cargo install --path crates/hesson-cli
 | `hsn fmt [--check]` | Fix indentation |
 | `hsn emit` | Show the generated Rust |
 
-Projects build in `.hesson/`; single files build in `~/.cache/hesson`.
+Build files go in `.hesson/` for a project and in `~/.cache/hesson` for a single file.
 
 ## A tour
 
-**Nil is checked.** `T?` is a `T` or nil. Testing a variable narrows it.
+### Nil
+
+`T?` means a `T` or nil. Once you have tested a variable, the compiler knows it isn't
+nil.
 
 ```ruby
 user = users.find { |u| u.name == "Ann" }
@@ -63,11 +69,16 @@ puts user.email if user
 puts user&.email || "nobody"
 ```
 
-**Methods are templates.** `def add(a, b) = a + b` works for any types that have
-a `+`, and is compiled once for each combination. Annotate where you want to:
-`def add(a : Int, b : Int) : Int`.
+### Methods and types
 
-**Classes, modules, generics, blocks, exceptions** work as you expect:
+`def add(a, b) = a + b` works for any two types you can add. The compiler makes a
+separate version for each combination you use. You can write the types yourself if you
+prefer: `def add(a : Int, b : Int) : Int`.
+
+### Classes and modules
+
+These work much as they do in Ruby, with abstract methods added. There are also
+generics, blocks and exceptions.
 
 ```ruby
 module Shape
@@ -84,8 +95,10 @@ shapes = [Circle.new(1.5), Square.new(2)]
 puts shapes.sum { |s| s.area }
 ```
 
-**Macros** replace runtime metaprogramming. They run in the compiler, and their
-output is type-checked like other code.
+### Macros
+
+Where Ruby would use metaprogramming at run time, Hesson has macros. They run in the
+compiler, and the code they produce is type-checked like the rest of your program.
 
 ```ruby
 module Json
@@ -99,13 +112,15 @@ module Json
 end
 ```
 
-`attr_accessor`, `property` and `record` are ordinary macros in the
-[prelude](crates/hesson-std/src/prelude.hsn). `method_missing` is one too, so a
-call it does not handle is still a compile error.
-[examples/orm.hsn](examples/orm.hsn) builds an ActiveRecord-style DSL.
+`attr_accessor`, `property` and `record` are written this way too, and you can read them
+in the [prelude](crates/hesson-std/src/prelude.hsn). `method_missing` is also a macro,
+so it can reject a call it doesn't know at compile time. For something bigger,
+[examples/orm.hsn](examples/orm.hsn) is a small ORM in the style of ActiveRecord.
 
-**Crates from crates.io** go in `Hesson.toml`, and you call them with a Rust
-template:
+### Rust crates
+
+Add the crate to `Hesson.toml`, then describe the calls you need with short Rust
+templates:
 
 ```toml
 [dependencies]
@@ -121,9 +136,12 @@ end
 puts Regex.new("[0-9]+").match?("room 101")
 ```
 
-`{x}` passes a value and `{&x}` a reference. A Rust `Err` is raised as an exception.
+`{x}` passes a value and `{&x}` passes a reference. If the Rust code returns an `Err`,
+Hesson raises it as an exception.
 
-**Specs** use a small RSpec-like library:
+### Specs
+
+`hsn test` comes with a small library modelled on RSpec:
 
 ```ruby
 describe "Account" do
@@ -135,30 +153,35 @@ end
 
 ## Differences from Ruby
 
-- `list[9]` raises when missing; `list[9]?` returns nil.
-- `hash[key]` raises on a missing key, unless the code around it deals with nil:
+- `list[9]` raises if there is no such item. Use `list[9]?` to get nil.
+- `hash[key]` raises if the key is missing, unless the code around it handles nil:
   `hash[key] || 0`, `if hash[key]`, `hash[key].nil?`.
-- A value of several types is a union, such as `Int | String`. You can call what all
-  of them have; for the rest, test first with `case`, `is_a?` or `respond_to?`.
-- A list or hash has one item type everywhere. Adding `"x"` to a list of numbers on
-  line 9 makes it `Array(Int | String)` on line 1 too, so `list.sum` no longer compiles.
-- `1 == "1"` is an error, not false, unless one side is a union.
+- A value that can have several types is a union, such as `Int | String`. You can call
+  any method that all of the types have. For anything else, check the type first with
+  `case`, `is_a?` or `respond_to?`.
+- A list or hash has the same item type everywhere. If you add `"x"` to a list of
+  numbers on line 9, it is an `Array(Int | String)` on line 1 as well, and `list.sum`
+  no longer compiles.
+- `1 == "1"` is a compile error unless one side is a union. In Ruby it is false.
 - `[1, 2.5]` holds floats, so its first item prints as `1.0`.
-- Strings are immutable: `s += "x"`, not `s << "x"`.
+- You can't change a string in place, so write `s += "x"` where Ruby has `s << "x"`.
 - Integers are 64-bit and raise on overflow.
-- There is no `eval`, `send` or global variable.
-- A recursive method sometimes needs its return type written down. The compiler
-  tells you when.
+- `eval`, `send` and global variables don't exist.
+- You sometimes have to write the return type of a recursive method. The compiler tells
+  you when.
 
-## Not there yet
+## What is missing
 
 - Threads or async
 - `**options`, nested targets such as `(a, b), c = ...`, and lazy enumerators
 - Built-in regular expressions (use the `regex` crate as above)
-- An editor language server
-- Incremental checking: the whole program is checked on every run
-- Collecting reference cycles: they leak
-- `hsn fmt` corrects indentation only
+- A language server for editors
+- Incremental checking. Every run checks the whole program again.
+- Cleaning up reference cycles. Objects that refer to each other in a circle are never
+  freed.
+- A full formatter. `hsn fmt` only fixes indentation.
+
+The [roadmap](docs/ROADMAP.md) says what comes next.
 
 ## Development
 
@@ -166,8 +189,9 @@ end
 cargo test
 ```
 
-This compiles and runs every program in `tests/run`, `tests/errors` and
-`examples`, and compares the output with the `.out` file beside it.
-About half of the programs in `tests/run` were also run with Ruby and print the
-same there (hashes in the style of Ruby 3.4: `{a: 1}`). [docs/DESIGN.md](docs/DESIGN.md) explains how the
-compiler works and why.
+This compiles and runs the programs in `tests/run`, `tests/errors` and `examples`, and compares
+what it prints with the `.out` file next to it. About half of the programs in
+`tests/run` were also run with Ruby and gave the same output, with hashes printed the
+way Ruby 3.4 does it (`{a: 1}`).
+
+If you want to know how the compiler works, read [docs/DESIGN.md](docs/DESIGN.md).
