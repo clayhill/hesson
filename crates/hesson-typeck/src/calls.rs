@@ -843,10 +843,16 @@ impl Checker {
         let mm = self.ancestors(c).into_iter().find_map(|a| self.classes[a].macros.get("method_missing").cloned());
         if let Some(m) = mm {
             // Turn the expansion into an ordinary method so it is compiled once
-            let key = format!("{}#{name}/{}/{}", self.classes[c].name, site.args.len(), site.block.is_some());
+            let labels: Vec<&str> = site.args.iter().map(|a| a.name.as_deref().unwrap_or("")).collect();
+            let key = format!("{}#{name}/{}/{}", self.classes[c].name, labels.join(","), site.block.is_some());
+            let key = format!("{key}/{}", site.args.len());
             if !self.synthetic.contains_key(&key) {
                 let names: Vec<String> = (0..site.args.len()).map(|i| format!("arg{i}")).collect();
-                let call = Val::Call { name: name.clone(), args: names.iter().map(|n| Val::Code(n.clone())).collect() };
+                let pick = |named: bool| -> Vec<(Val, Val)> {
+                    let all = labels.iter().zip(&names).filter(|(l, _)| l.is_empty() != named);
+                    all.map(|(l, n)| (Val::Sym(l.to_string()), Val::Code(n.clone()))).collect()
+                };
+                let call = Val::Call { name: name.clone(), args: pick(false).into_iter().map(|p| p.1).collect(), named: pick(true) };
                 let Some(p) = m.params.first() else {
                     return err(m.span, "`method_missing` takes one parameter, the call");
                 };
@@ -876,7 +882,10 @@ impl Checker {
             }
             if let Some(d) = self.synthetic.get(&key).cloned() {
                 let t = self.shallow(&recv.ty);
-                return self.invoke(fx, vec![(d, Some(c), args.to_vec())], Some(recv), Some(t), false, site);
+                // The method takes them all in order; the macro has seen the names
+                let mut site = site.clone();
+                site.args.iter_mut().for_each(|a| a.name = None);
+                return self.invoke(fx, vec![(d, Some(c), args.to_vec())], Some(recv), Some(t), false, &site);
             }
         }
         let mut d = Diag::new(site.nsp, format!("undefined method `{name}` for {}", self.show(&Ty::Con(c, args.to_vec()))));
@@ -1202,6 +1211,10 @@ impl Checker {
             // `[1] + rest(n - 1)`: most likely more of the same
             let any = any.filter(|_| !matches!(self_ty, Some(Ty::Con(ARRAY | HASH, _))) || !matches!(site.name.as_str(), "+" | "merge"));
             let keep = any.unwrap_or(hits[0]);
+            // `show(x : Int)` and `show(x)`: an `Int | String` needs both
+            if let Some(i) = self.better_apart(&fit, keep, &done, self_ty.as_ref())? {
+                return self.split(fx, all, recv, self_ty, on_self, site, done, i);
+            }
             fit = fit.into_iter().skip(keep).take(1).collect();
         }
         let ((d, owner, oargs), map) = fit.pop().unwrap();
@@ -1219,6 +1232,38 @@ impl Checker {
             only[i] = Some(h.clone());
             if self.matching(fit, &only, self_ty)?.is_empty() {
                 return Ok(Some(i));
+            }
+        }
+        Ok(None)
+    }
+
+    /// An argument that the version `keep` takes because it takes anything, while another
+    /// version is made for one of the types it can have.
+    fn better_apart(&mut self, fit: &[(Cand, Vec<Slot1>)], keep: usize, done: &[Option<HExpr>], self_ty: Option<&Ty>) -> R<Option<usize>> {
+        let written = |k: usize, i: usize| {
+            let (c, m) = &fit[k];
+            c.0.params.iter().zip(m).any(|(p, s)| matches!(s, Slot1::One(j) if *j == i) && p.ty.is_some())
+        };
+        for (i, h) in done.iter().enumerate() {
+            let Some(h) = h else { continue };
+            let ms = match self.shallow(&h.ty) {
+                Ty::Union(ts) => ts,
+                Ty::Opt(t) => vec![(*t).clone(), Ty::Nil],
+                _ => continue,
+            };
+            if written(keep, i) || self.has_vars(&h.ty) {
+                continue;
+            }
+            let ms: Vec<Ty> = ms.iter().flat_map(|m| match self.shallow(m) {
+                Ty::Union(ts) => ts,
+                m => vec![m],
+            }).collect();
+            for m in ms {
+                let mut one = done.to_vec();
+                one[i] = Some(hx(HKind::SelfRef, m, h.span));
+                if self.matching(fit, &one, self_ty)?.first().is_some_and(|k| written(*k, i)) {
+                    return Ok(Some(i));
+                }
             }
         }
         Ok(None)
@@ -1242,10 +1287,10 @@ impl Checker {
             }
         }
         let AVal::Done(h) = args[at].val.clone() else { unreachable!() };
-        let Ty::Union(ts) = self.shallow(&h.ty) else { unreachable!() };
         let (sp, span) = (site.sp, h.span);
         let all = self.show(&h.ty);
-        let r = self.dispatch_union(fx, h, &ts, sp, &mut |s, fx, x| {
+        let ty = self.shallow(&h.ty);
+        let mut call = |s: &mut Self, fx: &mut Fx, x: HExpr| {
             let one = s.show(&x.ty);
             let mut args = args.clone();
             args[at].val = AVal::Done(hx(x.kind, x.ty, span));
@@ -1257,7 +1302,25 @@ impl Checker {
                 }
                 e => e,
             })
-        })?;
+        };
+        let r = match ty {
+            Ty::Union(ts) => self.dispatch_union(fx, h, &ts, sp, &mut call)?,
+            Ty::Opt(t) => {
+                let base = fx.flow.clone();
+                let some = hx(HKind::IsSome(bx(h.clone())), Ty::bool(), sp);
+                let a = call(self, fx, hx(HKind::Narrow(bx(h), true), (*t).clone(), sp))?;
+                let first = std::mem::replace(&mut fx.flow, base);
+                let b = call(self, fx, hnil(sp))?;
+                fx.flow = merge(first, std::mem::take(&mut fx.flow));
+                let (x, y) = (self.value_ty(&a.ty), self.value_ty(&b.ty));
+                let Some(ty) = self.join_values(&x, &y)? else {
+                    return err(sp, format!("this returns {} for nil but {} for others", self.show(&y), self.show(&x)));
+                };
+                let (a, b) = (self.coerce(a, &ty)?, self.coerce(b, &ty)?);
+                hx(HKind::If(bx(some), bx(a), bx(b)), ty, sp)
+            }
+            _ => unreachable!(),
+        };
         let ty = r.ty.clone();
         sets.push(r);
         Ok(if sets.len() == 1 { sets.pop().unwrap() } else { hx(HKind::Block(sets), ty, sp) })
@@ -1470,7 +1533,17 @@ impl Checker {
                 (Some(_), Some((p, r))) => Ty::Proc(p.clone(), Box::new(r.clone())),
                 (Some(b), None) => {
                     let ret = if self.void_blocks.contains(&Rc::as_ptr(&d)) { Ty::Void } else { self.fresh() };
-                    Ty::Proc(b.params.iter().map(|_| self.fresh()).collect(), Box::new(ret))
+                    // A block may ignore what it is given: `on("x") { |v| ... }` and `on("y") { ... }`
+                    let mut n = b.params.len();
+                    if b.forward.is_none() {
+                        let most = self.block_arity.entry(Rc::as_ptr(&d)).or_insert(n);
+                        if *most < n {
+                            *most = n;
+                            return Err(Stop::Restart);
+                        }
+                        n = *most;
+                    }
+                    Ty::Proc((0..n).map(|_| self.fresh()).collect(), Box::new(ret))
                 }
             };
             atys.push(Some(t.clone()));

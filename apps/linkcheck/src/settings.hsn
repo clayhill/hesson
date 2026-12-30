@@ -1,0 +1,109 @@
+require "./bindings/json"
+require "./bindings/regex"
+
+class SettingsError < StandardError
+end
+
+# What to check and how. Values come from the defaults, then the settings file,
+# then the command line.
+class Settings
+  FORMATS = ["text", "json", "csv", "html"]
+
+  attr_accessor :start, :database, :output
+  attr_accessor :external, :fragments, :robots, :only_changes, :verbose
+  attr_reader :depth, :max_pages, :retries, :timeout, :delay, :format, :ignore
+
+  def initialize
+    @start = ""
+    @database = "linkcheck.db"
+    @output = nil
+    @external = true
+    @fragments = true
+    @robots = true
+    @only_changes = false
+    @verbose = false
+    @depth = 10
+    @max_pages = 1000
+    @retries = 1
+    @timeout = 10.0
+    @delay = 0.0
+    @format = "text"
+    @ignore = []
+  end
+
+  # Whole numbers, with the lowest value that makes sense
+  {% for name, low in {depth: 0, max_pages: 1, retries: 0} %}
+    def {{name.id}}=(value)
+      raise SettingsError.new("{{name.id}} must be at least {{low}}, not #{value}") if value < {{low}}
+      @{{name.id}} = value
+    end
+  {% end %}
+
+  def timeout=(seconds)
+    raise SettingsError.new("timeout must be more than 0") if seconds <= 0
+    @timeout = seconds
+  end
+
+  def delay=(seconds)
+    raise SettingsError.new("delay cannot be negative") if seconds < 0
+    @delay = seconds
+  end
+
+  def format=(name)
+    raise SettingsError.new("unknown format #{name}; use #{FORMATS.join(", ")}") unless FORMATS.include?(name)
+    @format = name
+  end
+
+  def add_ignore(pattern)
+    @ignore << Regex.new(pattern)
+  rescue e
+    raise SettingsError.new("bad pattern #{pattern}: #{e.message.lines.last}")
+  end
+
+  def ignore?(url) = ignore.any? { |r| r.match?(url) }
+
+  def load(path)
+    json = JsonValue.parse(File.read(path))
+    json.keys.each { |key| set(key, json[key]) }
+  rescue e : SettingsError
+    raise SettingsError.new("#{path}: #{e.message}")
+  end
+
+  private
+
+  def set(key, value)
+    case key
+    when "start"        then self.start = text(key, value)
+    when "database"     then self.database = text(key, value)
+    when "output"       then self.output = text(key, value)
+    when "format"       then self.format = text(key, value)
+    when "depth"        then self.depth = whole(key, value)
+    when "max_pages"    then self.max_pages = whole(key, value)
+    when "retries"      then self.retries = whole(key, value)
+    when "timeout"      then self.timeout = number(key, value)
+    when "delay"        then self.delay = number(key, value)
+    when "external"     then self.external = flag(key, value)
+    when "fragments"    then self.fragments = flag(key, value)
+    when "robots"       then self.robots = flag(key, value)
+    when "only_changes" then self.only_changes = flag(key, value)
+    when "ignore"
+      items = value.items? || wrong(key, "a list of patterns", value)
+      items.each { |item| add_ignore(text(key, item)) }
+    else
+      raise SettingsError.new("unknown setting #{key}")
+    end
+  end
+
+  def text(key, value) = value.string? || wrong(key, "text", value)
+  def whole(key, value) = value.int? || wrong(key, "a whole number", value)
+  def number(key, value) = value.float? || wrong(key, "a number", value)
+
+  def flag(key, value)
+    flag = value.bool?
+    flag.nil? ? wrong(key, "true or false", value) : flag
+  end
+
+  def wrong(key, wanted, value)
+    raise SettingsError.new("#{key} must be #{wanted}, not #{value}")
+  end
+end

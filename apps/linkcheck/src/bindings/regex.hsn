@@ -1,0 +1,9 @@
+# Handwritten bindings for the `regex` crate
+
+extern class Regex = "regex::Regex"
+  extern def self.new(pattern : String) : Regex = "regex::Regex::new({&pattern}.as_str())"
+  extern def match?(text : String) : Bool = "{&self}.is_match({&text}.as_str())"
+  extern def source : String = "{&self}.as_str()"
+  # The groups of every match; group 0 is the whole match
+  extern def scan(text : String) : Array(Array(String?)) = "{&self}.captures_iter({&text}.as_str()).map(|c| c.iter().map(|m| m.map(|m| m.as_str().to_string())).collect::<Vec<_>>()).collect::<Vec<_>>()"
+end

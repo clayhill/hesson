@@ -60,6 +60,12 @@ pub fn write_file(path: &str, text: &str) {
         crate::error("IOError", format!("cannot write {path}: {e}"))
     }
 }
+#[track_caller]
+pub fn delete_file(path: &str) {
+    if let Err(e) = std::fs::remove_file(path) {
+        crate::error("IOError", format!("cannot delete {path}: {e}"))
+    }
+}
 pub fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }

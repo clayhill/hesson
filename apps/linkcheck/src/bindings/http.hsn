@@ -1,0 +1,15 @@
+# Handwritten bindings for the `ureq` crate
+
+extern class HttpResponse = "std::rc::Rc<std::cell::RefCell<ureq::http::Response<ureq::Body>>>"
+  extern def status : Int = "{&self}.borrow().status().as_u16()"
+  extern def header(name : String) : String? = "{&self}.borrow().headers().get({&name}.as_str()).and_then(|v| v.to_str().ok()).map(String::from)"
+  # Raises if the body is larger than `limit` bytes
+  extern def read(limit : Int) : String = "{&self}.borrow_mut().body_mut().with_config().limit({limit} as u64).lossy_utf8(true).read_to_string()"
+end
+
+# Does not follow redirects, and treats 404 and 500 as ordinary answers
+extern class HttpAgent = "ureq::Agent"
+  extern def self.new(user_agent : String, timeout : Float) : HttpAgent = "ureq::Agent::new_with_config(ureq::Agent::config_builder().user_agent({&user_agent}.as_str()).timeout_global(Some(std::time::Duration::from_secs_f64({timeout}))).max_redirects(0).max_redirects_will_error(false).http_status_as_error(false).build())"
+  extern def get(url : String) : HttpResponse = "{&self}.get({&url}.as_str()).call().map(|r| std::rc::Rc::new(std::cell::RefCell::new(r)))"
+  extern def head(url : String) : HttpResponse = "{&self}.head({&url}.as_str()).call().map(|r| std::rc::Rc::new(std::cell::RefCell::new(r)))"
+end

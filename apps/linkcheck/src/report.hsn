@@ -1,0 +1,166 @@
+require "./bindings/json"
+require "./crawler"
+require "./html_builder"
+require "./store"
+
+# `include ToJson` writes the instance variables of a class as JSON
+module ToJson
+  def to_json : String
+    parts = [] of String
+    {% for v in @type.instance_vars %}
+      parts << "\"{{v.name}}\":" + json(@{{v.name}})
+    {% end %}
+    "{" + parts.join(",") + "}"
+  end
+end
+
+def json(value : String) : String = json_quote(value)
+def json(value : Symbol) : String = json_quote(value.to_s)
+def json(value : Array(T)) : String = "[" + value.map { |v| json(v) }.join(",") + "]"
+def json(value : Nil) : String = "null"
+def json(value : Int) : String = value.to_s
+def json(value : Float) : String = value.to_s
+def json(value) : String = value.to_json
+
+class Problem
+  include ToJson
+end
+
+class Run
+  include ToJson
+end
+
+def plural(count, word) = count == 1 ? "1 #{word}" : "#{count} #{word}s"
+
+abstract class Report
+  attr_reader :start, :crawl, :changes, :only_changes
+
+  def initialize(@start, @crawl, @changes, @only_changes)
+  end
+
+  def self.for(format, start, crawl, changes, only_changes)
+    case format
+    when "json" then JsonReport.new(start, crawl, changes, only_changes)
+    when "csv"  then CsvReport.new(start, crawl, changes, only_changes)
+    when "html" then HtmlReport.new(start, crawl, changes, only_changes)
+    else             TextReport.new(start, crawl, changes, only_changes)
+    end
+  end
+
+  abstract def to_s : String
+
+  # What the report lists
+  def shown = only_changes ? changes.added : crawl.problems
+  def by_page = shown.group_by { |p| p.page }
+  def new?(problem) = !changes.first? && changes.added.any? { |p| p.key == problem.key }
+
+  def summary
+    parts = [plural(crawl.pages, "page"), plural(crawl.links, "link"), "#{crawl.broken.size} broken"]
+    parts << "#{crawl.moved.size} moved" if crawl.moved.any?
+    parts << "#{crawl.skipped} skipped" if crawl.skipped > 0
+    parts.join(", ")
+  end
+end
+
+class TextReport < Report
+  def to_s : String
+    out = []
+    by_page.each do |page, problems|
+      out << page
+      problems.each do |p|
+        mark = p.broken? ? "x" : "-"
+        place = p.line > 0 ? "line #{p.line}" : "start"
+        out << "  #{mark} #{place.ljust(9)} #{p.target}"
+        out << "    #{"".ljust(9)} #{p.reason}#{" (new)" if new?(p)}"
+      end
+      out << ""
+    end
+    unless changes.fixed.empty?
+      out << "Fixed since the previous run:"
+      changes.fixed.each { |p| out << "  + #{p.target} on #{p.page}" }
+      out << ""
+    end
+    out << "#{summary} in #{crawl.seconds.round(1)} s"
+    out.join("\n")
+  end
+end
+
+class JsonReport < Report
+  def to_s : String
+    fields = {
+      "start" => json(start),
+      "pages" => json(crawl.pages),
+      "links" => json(crawl.links),
+      "external" => json(crawl.external),
+      "skipped" => json(crawl.skipped),
+      "seconds" => json(crawl.seconds.round(3)),
+      "problems" => json(shown),
+      "new" => json(changes.first? ? [] : changes.added),
+      "fixed" => json(changes.fixed),
+    }
+    "{" + fields.map { |k, v| "#{json(k)}:#{v}" }.join(",") + "}"
+  end
+end
+
+class CsvReport < Report
+  def to_s : String
+    rows = [["page", "line", "target", "kind", "reason", "new"]]
+    shown.each { |p| rows << [p.page, p.line.to_s, p.target, p.kind.to_s, p.reason, new?(p).to_s] }
+    rows.map { |row| row.map { |cell| quote(cell) }.join(",") }.join("\n")
+  end
+
+  def quote(cell)
+    special = cell.include?(",") || cell.include?("\"") || cell.include?("\n")
+    special ? "\"#{cell.gsub("\"", "\"\"")}\"" : cell
+  end
+end
+
+class HtmlReport < Report
+  STYLE = "body{font:16px/1.5 system-ui;max-width:60rem;margin:3rem auto;padding:0 1rem}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.4rem;border-bottom:1px solid #ddd;overflow-wrap:anywhere}.moved{color:#777}"
+
+  def to_s : String
+    page = HtmlBuilder.new
+    page.html(lang: "en") do
+      page.head do
+        page.meta(charset: "utf-8")
+        page.title "Links on #{start}"
+        page.style { page.raw(STYLE) }
+      end
+      page.body do
+        page.h1 "Links on #{start}"
+        page.p summary
+        by_page.each { |address, problems| section(page, address, problems) }
+        fixed(page) unless changes.fixed.empty?
+      end
+    end
+    page.source
+  end
+
+  private
+
+  def section(page, address, problems)
+    page.h2 { page.a address, href: address }
+    page.table do
+      page.tr do
+        ["Line", "Link", "Problem"].each { |title| page.th title }
+      end
+      problems.each do |p|
+        page.tr(class: p.kind) do
+          page.td p.line
+          page.td { page.a p.target, href: p.target }
+          page.td do
+            page.span p.reason
+            page.b " new" if new?(p)
+          end
+        end
+      end
+    end
+  end
+
+  def fixed(page)
+    page.h2 "Fixed since the previous run"
+    page.ul do
+      changes.fixed.each { |p| page.li "#{p.target} on #{p.page}" }
+    end
+  end
+end

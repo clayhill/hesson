@@ -1772,6 +1772,7 @@ ARGV = __args
 module File
   extern def self.read(path : String) : String = "rt::read_file({&path})"
   extern def self.write(path : String, text : String) : Nil = "rt::write_file({&path}, {&text})"
+  extern def self.delete(path : String) : Nil = "rt::delete_file({&path})"
   extern def self.exist?(path : String) : Bool = "std::path::Path::new({&path}.as_str()).exists()"
   def self.lines(path : String) : Array(String) = read(path).lines
 end

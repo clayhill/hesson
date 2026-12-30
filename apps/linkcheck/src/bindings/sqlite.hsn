@@ -1,0 +1,23 @@
+# Handwritten bindings for the `rusqlite` crate. Every value travels as text; NULL
+# becomes an empty string.
+
+extern class Database = "std::rc::Rc<rusqlite::Connection>"
+  extern def self.open(path : String) : Database = "rusqlite::Connection::open({&path}.as_str()).map(std::rc::Rc::new)"
+  extern def execute_all(sql : String) : Nil = "{&self}.execute_batch({&sql}.as_str())"
+  extern def execute(sql : String, values : Array(String)) : Int = "{&self}.execute({&sql}.as_str(), rusqlite::params_from_iter({&values}.to_vec().iter().map(|v| v.as_str())))"
+  extern def last_id : Int = "{&self}.last_insert_rowid()"
+
+  extern def query(sql : String, values : Array(String)) : Array(Array(String)) = "(|| -> rusqlite::Result<Vec<Vec<String>>> { let db = {self}; let mut s = db.prepare({&sql}.as_str())?; let n = s.column_count(); let v = {&values}.to_vec(); let rows = s.query_map(rusqlite::params_from_iter(v.iter().map(|v| v.as_str())), |r| (0..n).map(|i| r.get::<_, rusqlite::types::Value>(i).map(|v| match v { rusqlite::types::Value::Integer(i) => i.to_string(), rusqlite::types::Value::Real(f) => f.to_string(), rusqlite::types::Value::Text(t) => t, _ => String::new() })).collect())?; rows.collect() })()"
+
+  # Undoes everything if the block raises
+  def transaction(&)
+    execute_all("BEGIN")
+    begin
+      yield
+      execute_all("COMMIT")
+    rescue e
+      execute_all("ROLLBACK")
+      raise e
+    end
+  end
+end

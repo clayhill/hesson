@@ -1,0 +1,34 @@
+require "../src/settings"
+
+def error(&)
+  yield
+  "none"
+rescue e : SettingsError
+  e.message
+end
+
+describe "Settings" do
+  it "checks numbers" do
+    settings = Settings.new
+    settings.depth = 3
+    expect(settings.depth).to eq(3)
+    expect(error { settings.max_pages = 0 }).to eq("max_pages must be at least 1, not 0")
+  end
+
+  it "reads a JSON file" do
+    File.write("spec/tmp.json", "{\"depth\": 2, \"external\": false, \"ignore\": [\"x+\"]}")
+    settings = Settings.new
+    settings.load("spec/tmp.json")
+    File.delete("spec/tmp.json")
+    expect(settings.depth).to eq(2)
+    expect(settings.external).to eq(false)
+    expect(settings.ignore?("/xx")).to eq(true)
+  end
+
+  it "names the setting that is wrong" do
+    File.write("spec/tmp.json", "{\"depth\": \"deep\"}")
+    message = error { Settings.new.load("spec/tmp.json") }
+    File.delete("spec/tmp.json")
+    expect(message).to eq("spec/tmp.json: depth must be a whole number, not \"deep\"")
+  end
+end

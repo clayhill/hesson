@@ -1,0 +1,51 @@
+require "../src/page"
+
+def tags(html) = HtmlScanner.tags(html)
+def page(html) = Page.new(Url.parse("https://example.com/docs/index.html"), html)
+
+describe "HtmlScanner" do
+  it "reads quoted, unquoted and missing values" do
+    tag = tags("<A Href=\"/a\" id='b' class=c disabled>").first
+    expect(tag.name).to eq("a")
+    expect(tag["href"]).to eq("/a")
+    expect(tag["id"]).to eq("b")
+    expect(tag["class"]).to eq("c")
+    expect(tag["disabled"]).to eq("")
+    expect(tag["title"].nil?).to eq(true)
+  end
+
+  it "skips comments and scripts" do
+    names = tags("<!-- <a> --><script>'<b>'</script><i>").map { |t| t.name }
+    expect(names).to eq(["script", "i"])
+  end
+
+  it "counts lines" do
+    expect(tags("<a>\n<!--\n--><b>").map { |t| t.line }).to eq([1, 3])
+  end
+
+  it "survives broken HTML" do
+    expect(tags("a < b <a href='x").size).to eq(1)
+    expect(tags("<").size).to eq(0)
+  end
+
+  it "decodes entities" do
+    expect(HtmlScanner.decode("a&amp;b&#38;c&#x26;d&nope;&")).to eq("a&b&c&d&nope;&")
+  end
+end
+
+describe "Page" do
+  it "resolves links against the address of the page" do
+    p = page("<a href='../a.html#x'><a href='//other.org/'><a href='mailto:a@b.c'>")
+    expect(p.links.map { |l| p.resolve(l).to_s }).to eq(["https://example.com/a.html#x", "https://other.org/", ""])
+  end
+
+  it "respects <base>" do
+    p = page("<base href='/other/'><a href='a.html'>")
+    expect(p.resolve(p.links.first).to_s).to eq("https://example.com/other/a.html")
+  end
+
+  it "finds the images in srcset and style" do
+    p = page("<img src='a.png' srcset='b.png 1x, c.png 2x' style='background: url(d.png)'>")
+    expect(p.links.map { |l| l.target }).to eq(["a.png", "b.png", "c.png", "d.png"])
+  end
+end

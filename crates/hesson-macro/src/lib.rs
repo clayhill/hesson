@@ -39,7 +39,8 @@ pub enum Val {
     /// An instance variable or a `name : Type = value` declaration
     Var { name: String, ty: Option<String>, value: Option<String> },
     Type(Rc<TypeInfo>),
-    Call { name: String, args: Vec<Val> },
+    /// `args` are the plain arguments, `named` the ones passed as `key: value`
+    Call { name: String, args: Vec<Val>, named: Vec<(Val, Val)> },
     /// The block given to a macro
     Block { params: Vec<Val>, body: String },
 }
@@ -360,6 +361,7 @@ fn eval(sm: &SourceMap, e: &Expr, env: &mut Env) -> R<Val> {
             Val::Str(s)
         }
         K::Array(v, _) => Val::Array(v.iter().map(|x| eval(sm, x, env)).collect::<R<_>>()?),
+        K::Hash(v, _) => Val::Hash(v.iter().map(|(k, v)| Ok((eval(sm, k, env)?, eval(sm, v, env)?))).collect::<R<_>>()?),
         K::Range(Some(a), Some(b), excl) => match (eval(sm, a, env)?, eval(sm, b, env)?) {
             (Val::Num(a), Val::Num(b)) => Val::Array((a..b + !excl as i64).map(Val::Num).collect()),
             _ => return bad("macro ranges need two integers".into()),
@@ -490,6 +492,7 @@ fn method(sm: &SourceMap, recv: Val, c: &Call, args: Vec<Val>, env: &mut Env) ->
         (Val::Block { params, .. }, "args") => Val::Array(params.clone()),
         (Val::Call { name, .. }, "name") => Val::Code(name.clone()),
         (Val::Call { args, .. }, "args") => Val::Array(args.clone()),
+        (Val::Call { named, .. }, "named_args") => Val::Hash(named.clone()),
         (Val::Num(a), "+" | "-" | "*" | "<" | ">" | "<=" | ">=") => {
             let Val::Num(b) = arg(0) else {
                 return Err(Diag::new(c.name_span, "expected a number"));

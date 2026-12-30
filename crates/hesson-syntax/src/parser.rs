@@ -206,7 +206,7 @@ impl<'a> Parser<'a> {
 
     fn rescue_mod(&self, lo: Span, e: Expr, v: Expr) -> Expr {
         let r = Rescue { types: vec![], var: None, body: vec![v] };
-        self.mk(lo, K::Begin(Box::new(Begin { body: vec![e], rescues: vec![r], else_: None, ensure: None })))
+        self.mk(lo, K::Begin(Box::new(Begin { body: vec![e], rescues: vec![r], else_: None, ensure: None, retry: false })))
     }
 
     fn mk(&self, lo: Span, kind: ExprKind) -> Expr {
@@ -915,7 +915,7 @@ impl<'a> Parser<'a> {
         if !self.is_kw("rescue") && !self.is_kw("ensure") {
             return Ok(body);
         }
-        let mut b = Begin { body, rescues: vec![], else_: None, ensure: None };
+        let mut b = Begin { body, rescues: vec![], else_: None, ensure: None, retry: false };
         let mut stop = vec!["rescue", "ensure", "else"];
         stop.extend(ends);
         let outer_retry = std::mem::take(&mut self.retry);
@@ -966,18 +966,7 @@ impl<'a> Parser<'a> {
         if self.kw("ensure") {
             b.ensure = Some(self.stmts(ends)?);
         }
-        if std::mem::replace(&mut self.retry, outer_retry) {
-            // `while true; break begin ... rescue ... next end; end`
-            let ensure = b.ensure.take();
-            let once = self.mk(lo, K::Begin(Box::new(b)));
-            let done = self.mk(lo, K::Break(Some(Box::new(once))));
-            let cond = Box::new(self.mk(lo, K::Bool(true)));
-            let again = self.mk(lo, K::While { cond, body: vec![done], do_while: false });
-            if ensure.is_none() {
-                return Ok(vec![again]);
-            }
-            b = Begin { body: vec![again], rescues: vec![], else_: None, ensure };
-        }
+        b.retry = std::mem::replace(&mut self.retry, outer_retry);
         Ok(vec![self.mk(lo, K::Begin(Box::new(b)))])
     }
 
@@ -1070,9 +1059,8 @@ impl<'a> Parser<'a> {
                     K::Ident(n)
                 } else {
                     if n == "retry" {
-                        // Rescues with `retry` become a loop; see `body`
                         self.retry = true;
-                        return Ok(self.mk(lo, K::Next(None)));
+                        return Ok(self.mk(lo, K::Retry));
                     }
                     let mut c = Call { recv: None, name: n.clone(), name_span: lo, args: vec![], block: None, safe: false };
                     let parens = self.is_op("(") && !self.sp();
@@ -1262,7 +1250,7 @@ impl<'a> Parser<'a> {
                     Some(Expr { kind: K::Begin(x), .. }) if b.is_empty() && (!x.rescues.is_empty() || x.ensure.is_some()) => K::Begin(x),
                     last => {
                         b.extend(last);
-                        K::Begin(Box::new(Begin { body: b, rescues: vec![], else_: None, ensure: None }))
+                        K::Begin(Box::new(Begin { body: b, rescues: vec![], else_: None, ensure: None, retry: false }))
                     }
                 }
             }

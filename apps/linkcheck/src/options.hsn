@@ -1,0 +1,69 @@
+# A small command-line option parser in the style of Ruby's OptionParser
+
+class OptionError < StandardError
+end
+
+class Option
+  attr_reader :short, :long, :argument, :help, :action
+
+  def initialize(@short, @long, @argument, @help, @action)
+  end
+
+  def label
+    names = short.empty? ? "    #{long}" : "#{short}, #{long}"
+    argument.empty? ? names : "#{names} #{argument}"
+  end
+end
+
+class OptionParser
+  def initialize(@banner)
+    @options = []
+  end
+
+  # `on "-d", "--depth N", "How deep to go" do |value| ... end`
+  def on(short, long, help, &action)
+    name, argument = long.split(" ", 2) + [""]
+    @options << Option.new(short, name, argument, help, action)
+  end
+
+  # Runs the actions and returns the arguments that are not options
+  def parse(args)
+    rest = []
+    queue = args.dup
+    while arg = queue.shift
+      if arg == "--"
+        rest.concat(queue)
+        break
+      elsif arg.start_with?("-") && arg != "-"
+        name, value = arg.split("=", 2) + [nil]
+        run(find(name), name, value, queue)
+      else
+        rest << arg
+      end
+    end
+    rest
+  end
+
+  def to_s
+    width = @options.map { |o| o.label.size }.max
+    lines = @options.map { |o| "  #{o.label.ljust(width)}  #{o.help}" }
+    "#{@banner}\n\nOptions:\n#{lines.join("\n")}"
+  end
+
+  private
+
+  def find(name)
+    @options.find { |o| o.short == name || o.long == name } || raise OptionError.new("unknown option #{name}")
+  end
+
+  def run(option, name, value, queue)
+    if option.argument.empty?
+      raise OptionError.new("#{name} takes no value") if value
+      option.action.call("")
+    else
+      value ||= queue.shift
+      raise OptionError.new("#{name} needs a value: #{option.argument}") unless value
+      option.action.call(value)
+    end
+  end
+end

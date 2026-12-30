@@ -106,6 +106,8 @@ pub struct Checker {
     pub live: HashSet<ClassId>,
     /// Methods that store blocks whose results have different types
     pub void_blocks: HashSet<*const Def>,
+    /// Most parameters that a block stored by a method has
+    pub block_arity: HashMap<*const Def, usize>,
     /// Item types that lists passed to constructors need, by parameter
     pub param_over: HashMap<(*const Def, usize), Ty>,
     /// What earlier attempts at a constant found out
@@ -178,6 +180,7 @@ pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
         dead: HashSet::new(),
         live: HashSet::new(),
         void_blocks: HashSet::new(),
+        block_arity: HashMap::new(),
         param_over: HashMap::new(),
         pins: HashMap::new(),
         pin_why: HashMap::new(),
@@ -373,7 +376,7 @@ impl Checker {
         let r = |e: &mut HExpr| self.resolve_expr(e);
         use HKind::*;
         match &mut e.kind {
-            Nil | Bool(_) | Int(_) | Float(_) | Str(_) | Sym(_) | Local(_) | SelfRef | IVar(_) | Global(_) => {}
+            Nil | Bool(_) | Int(_) | Float(_) | Str(_) | Sym(_) | Local(_) | SelfRef | IVar(_) | Global(_) | Retry => {}
             Concat(v) | Array(v) | Tuple(v) | Block(v) | Yield(v) => v.iter_mut().for_each(r),
             Hash(v) => v.iter_mut().for_each(|(k, v)| { r(k); r(v) }),
             Range(a, b, _) | And(a, b) | Or(a, b) | Same(a, b) => { r(a); r(b) }

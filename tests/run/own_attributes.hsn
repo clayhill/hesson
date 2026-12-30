@@ -1,0 +1,42 @@
+# Attributes of the object itself, stored blocks and `||=` in loops
+class Reply
+  attr_reader :error
+
+  def initialize(@error)
+  end
+
+  def reason
+    return error if error
+    "none"
+  end
+
+  def size = error ? error.size : 0
+end
+
+puts Reply.new("lost").reason.upcase, Reply.new(nil).reason.upcase, Reply.new("lost").size
+
+class Events
+  def initialize
+    @blocks = {}
+  end
+
+  def on(name, &block)
+    @blocks[name] = block
+  end
+
+  def fire(name, value) = @blocks[name].call(value)
+end
+
+events = Events.new
+events.on("ignore") { puts "ignored" }
+events.on("show") { |v| puts "got #{v}" }
+events.fire("ignore", 1)
+events.fire("show", 2)
+
+i = 0
+while i < 3
+  i += 1
+  seen ||= false
+  puts seen
+  seen = true if i == 2
+end

@@ -1,0 +1,32 @@
+# Writes HTML. Any tag in TAGS is a method: `page.p "text", class: "note"`
+class HtmlBuilder
+  attr_reader :source
+
+  def initialize
+    @source = "<!doctype html>\n"
+  end
+
+  macro method_missing(tag)
+    {% unless %w[html head title meta style body h1 h2 p ul li a b code small table thead tbody tr th td span].includes?(tag.name) %}
+      {% raise "HTML has no <#{tag.name}> tag" %}
+    {% end %}
+    @source += "<{{tag.name.id}}"
+    {% for name, value in tag.named_args %}
+      @source += " {{name.id}}=\"" + escape({{value}}.to_s) + "\""
+    {% end %}
+    @source += ">"
+    {% for text in tag.args %}
+      @source += escape({{text}}.to_s)
+    {% end %}
+    yield if block_given?
+    {% unless tag.name == "meta" %}
+      @source += "</{{tag.name.id}}>"
+    {% end %}
+  end
+
+  def raw(text)
+    @source += text
+  end
+
+  def escape(text) = text.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;").gsub("\"", "&quot;")
+end

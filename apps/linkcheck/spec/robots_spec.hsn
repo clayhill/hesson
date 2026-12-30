@@ -1,0 +1,34 @@
+require "../src/robots"
+
+RULES = "User-agent: *
+Disallow: /private/
+Allow: /private/open  # an exception
+Disallow: /*.pdf$
+
+User-agent: other
+User-agent: LinkCheck
+Disallow: /only-us
+Sitemap: https://example.com/sitemap.xml
+"
+
+describe "Robots" do
+  it "uses the rules for everyone" do
+    robots = Robots.new("somebody", RULES)
+    expect(robots.allowed?("/")).to eq(true)
+    expect(robots.allowed?("/private/x")).to eq(false)
+    expect(robots.allowed?("/private/open/x")).to eq(true)
+    expect(robots.allowed?("/a/b.pdf")).to eq(false)
+    expect(robots.allowed?("/a/b.pdf?x")).to eq(true)
+  end
+
+  it "prefers the rules for this program" do
+    robots = Robots.new("linkcheck", RULES)
+    expect(robots.allowed?("/private/x")).to eq(true)
+    expect(robots.allowed?("/only-us/x")).to eq(false)
+    expect(robots.sitemaps).to eq(["https://example.com/sitemap.xml"])
+  end
+
+  it "allows everything without a file" do
+    expect(Robots.new("linkcheck").allowed?("/x")).to eq(true)
+  end
+end

@@ -1,0 +1,73 @@
+# The rules of a robots.txt file for one program
+
+class RobotRule
+  attr_reader :pattern, :allow
+
+  def initialize(@pattern, @allow)
+  end
+
+  # `*` stands for any text, and `$` at the end for the end of the path
+  def matches?(path)
+    anchored = pattern.end_with?("$")
+    parts = pattern.delete_suffix("$").split("*")
+    return true if parts.empty?
+    return false unless path.start_with?(parts.first)
+
+    rest = path.delete_prefix(parts.first)
+    parts.drop(1).each do |part|
+      at = rest.index(part)
+      return false unless at
+      rest = rest[(at + part.size)..]
+    end
+    !anchored || rest.empty? || pattern.end_with?("*$")
+  end
+end
+
+class Robots
+  attr_reader :rules, :sitemaps, :delay
+
+  def initialize(agent, text = "")
+    @rules = []
+    @sitemaps = []
+    @delay = 0.0
+    groups = parse(text)
+    name = agent.downcase
+    mine = groups.keys.select { |key| key != "*" && name.include?(key) }.max_by? { |key| key.size }
+    @rules = groups[mine || "*"] || []
+  end
+
+  # The longest matching rule counts; when two are as long, `Allow` wins
+  def allowed?(path)
+    best = rules.select { |r| r.matches?(path) }.max_by? { |r| [r.pattern.size, r.allow ? 1 : 0] }
+    best ? best.allow : true
+  end
+
+  private
+
+  def parse(text)
+    groups = Hash.new { |hash, key| hash[key] = [] }
+    agents = []
+    in_rules = false
+    text.each_line do |line|
+      key, _, value = line.split("#", 2).first?.to_s.partition(":")
+      value = value.strip
+      case key.strip.downcase
+      when "user-agent"
+        agents = [] if in_rules
+        in_rules = false
+        agents << value.downcase
+      when "allow", "disallow"
+        in_rules = true
+        next if value.empty?
+        rule = RobotRule.new(value, key.strip.downcase == "allow")
+        agents.each { |a| groups[a] << rule }
+      when "crawl-delay"
+        in_rules = true
+        @delay = value.to_f if agents.include?("*")
+      when "sitemap"
+        @sitemaps << value
+      end
+    end
+    groups
+  end
+end

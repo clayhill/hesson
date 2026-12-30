@@ -1,0 +1,6 @@
+name: linkcheck
+version: 0.1.0
+
+targets:
+  linkcheck:
+    main: src/main.cr

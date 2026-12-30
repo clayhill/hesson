@@ -208,7 +208,9 @@ pub enum HKind {
     Break(Box<HExpr>),
     Next(Box<HExpr>),
     Raise(Box<HExpr>),
-    Try { body: Box<HExpr>, else_: Option<Box<HExpr>>, exc: LocalId, handler: Option<Box<HExpr>>, ensure: Option<Box<HExpr>> },
+    Try { body: Box<HExpr>, else_: Option<Box<HExpr>>, exc: LocalId, handler: Option<Box<HExpr>>, ensure: Option<Box<HExpr>>, retry: bool },
+    /// Start the surrounding `Try` over
+    Retry,
 }
 
 #[derive(Clone, Debug)]

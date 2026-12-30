@@ -1,6 +1,6 @@
-error: cannot tell what type this is yet
- --> tests/errors/unknown_type.hsn:2:15
+error: cannot tell what this would hold, because nothing is ever put in it
+ --> tests/errors/unknown_type.hsn:1:6
   |
-2 | xs.each { |x| x.foo }
-  |               ^ 
-  help: add a type annotation, for example `x : Int`, `[] of Int` or `{} of String => Int`
+1 | xs = []
+  |      ^^ 
+  help: write the type down, for example `[] of Int` or `{} of String => Int`

@@ -596,6 +596,8 @@ impl Checker {
             (Ty::Nil, Ty::Opt(_)) => !strict,
             (_, Ty::Opt(b)) => !strict && self.fits(&s, b, false, lit),
             (Ty::Tuple(a), Ty::Tuple(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| self.fits(x, y, strict, false)),
+            // `[1, "a"]` is an Array too
+            (Ty::Tuple(a), Ty::Con(ARRAY, b)) => a.iter().all(|x| self.fits(x, &b[0], strict, false)),
             (Ty::Proc(a, r), Ty::Proc(b, q)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| self.fits(x, y, true, false)) && self.fits(r, q, true, false),
             (Ty::Nil, Ty::Nil) | (Ty::Void, Ty::Void) => true,
             (Ty::Meta(a), Ty::Meta(b)) => self.fits(a, b, true, false),

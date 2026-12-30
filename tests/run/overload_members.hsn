@@ -1,0 +1,10 @@
+# The version made for one type is used for that type, also when the value can be another
+def show(value : Int) : String = "int #{value}"
+def show(value : Nil) : String = "nil"
+def show(value : Array(T)) : String = "[" + value.map { |v| show(v) }.join(", ") + "]"
+def show(value) : String = "other #{value}"
+
+puts show([1, "a", nil])
+puts show([1, nil, 3].first)
+maybe = ["x", nil]
+puts show(maybe)

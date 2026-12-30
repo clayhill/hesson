@@ -1,0 +1,147 @@
+# Reads the tags of an HTML page. It is forgiving, as browsers are.
+
+class Tag
+  attr_reader :name, :attributes, :line
+
+  def initialize(@name, @attributes, @line)
+  end
+
+  def [](attribute) = attributes[attribute]?
+end
+
+class HtmlScanner
+  VERBATIM = ["script", "style", "textarea", "title"]
+  ENTITIES = {"amp" => "&", "lt" => "<", "gt" => ">", "quot" => "\"", "apos" => "'", "nbsp" => " "}
+
+  def initialize(html)
+    @chars = html.chars
+    @pos = 0
+    @line = 1
+  end
+
+  def self.tags(html) = new(html).tags
+
+  def tags
+    found = []
+    until done?
+      if peek != "<"
+        advance
+      elsif at?("<!--")
+        skip_past("-->")
+      elsif letter?(peek(1))
+        tag = read_tag
+        found << tag
+        skip_to("</#{tag.name}") if VERBATIM.include?(tag.name)
+      else
+        advance
+      end
+    end
+    found
+  end
+
+  def self.decode(text)
+    return text unless text.include?("&")
+    parts = text.split("&", -1)
+    out = parts.shift
+    parts.each do |part|
+      name, semicolon, rest = part.partition(";")
+      char = semicolon.empty? ? nil : entity(name)
+      out += char ? char + rest : "&" + part
+    end
+    out
+  end
+
+  def self.entity(name)
+    if name.start_with?("#x") || name.start_with?("#X")
+      character(name[2..].to_i(16))
+    elsif name.start_with?("#")
+      character(name[1..].to_i)
+    else
+      ENTITIES[name]?
+    end
+  end
+
+  def self.character(code) = code > 0 ? code.chr : nil
+
+  private
+
+  def done? = @pos >= @chars.size
+  def peek(ahead = 0) = @chars[@pos + ahead]? || ""
+
+  def advance
+    char = peek
+    @line += 1 if char == "\n"
+    @pos += 1
+    char
+  end
+
+  def at?(text)
+    text.chars.each_with_index { |c, i| return false if peek(i).downcase != c }
+    true
+  end
+
+  def skip_to(text)
+    advance until done? || at?(text)
+  end
+
+  def skip_past(text)
+    skip_to(text)
+    text.size.times { advance }
+  end
+
+  def read_tag
+    line = @line
+    advance
+    name = read_name
+    attributes = {}
+    loop do
+      skip_space
+      break if done? || peek == ">"
+      if peek == "/"
+        advance
+        next
+      end
+      key = read_name
+      if key.empty?
+        advance
+        next
+      end
+      value = read_value
+      # The first one counts when an attribute is repeated
+      attributes[key] = value unless attributes.key?(key)
+    end
+    advance
+    Tag.new(name, attributes, line)
+  end
+
+  def read_name = take_until { |c| space?(c) || ["/", ">", "="].include?(c) }.downcase
+
+  def read_value
+    skip_space
+    return "" if peek != "="
+    advance
+    skip_space
+    quote = peek
+    if quote == "\"" || quote == "'"
+      advance
+      value = take_until { |c| c == quote }
+      advance
+    else
+      value = take_until { |c| space?(c) || c == ">" }
+    end
+    HtmlScanner.decode(value)
+  end
+
+  def take_until(&)
+    from = @pos
+    advance until done? || yield(peek)
+    @chars[from...@pos].join
+  end
+
+  def skip_space
+    advance while space?(peek)
+  end
+
+  def space?(c) = c == " " || c == "\n" || c == "\t" || c == "\r"
+  def letter?(c) = c.between?("a", "z") || c.between?("A", "Z")
+end

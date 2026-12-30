@@ -58,6 +58,13 @@ pub struct Frame {
     pub held: Vec<(LocalId, Ty)>,
 }
 
+pub struct Retries {
+    pub cdepth: usize,
+    pub held: Vec<(LocalId, Ty)>,
+    pub span: Span,
+    pub scope: usize,
+}
+
 pub struct LocalInfo {
     span: Span,
     path: Vec<u32>,
@@ -105,6 +112,9 @@ pub struct Fx {
     pub over: HashMap<Slot, Ty>,
     pub ret: Ty,
     pub exc: Vec<LocalId>,
+    /// Every `begin` with a `retry`: how many closures it is in, and what must still be
+    /// known when it starts over
+    pub retries: Vec<Retries>,
     /// The next expression is a statement, so it may declare variables in place
     stmt: bool,
     /// Block calls of the previous attempt, and of this one
@@ -169,6 +179,7 @@ impl Checker {
             over,
             ret,
             exc: vec![],
+            retries: vec![],
             stmt: false,
             old_sites: HashMap::new(),
             sites: HashMap::new(),
@@ -275,7 +286,8 @@ impl Checker {
                 if idle.is_none_or(|c| self.dead.contains(&c)) {
                     if let Some((i, sp, t)) = empty {
                         if self.first_problem.is_none() {
-                            self.first_problem = Some(self.problem());
+                            self.first_problem = Some(Diag::new(sp, "cannot tell what this would hold, because nothing is ever put in it")
+                                .help("write the type down, for example `[] of Int` or `{} of String => Int`"));
                         }
                         self.states[i].over.insert(Slot::Here(sp, 7), Ty::Nil);
                         if let (State::Done, Ty::Tuple(parts)) = (self.states[i].state, t) {
@@ -1171,6 +1183,33 @@ impl Checker {
                 }
             }
             K::While { cond, body, do_while } => self.while_(fx, cond, body, *do_while, sp)?,
+            K::Begin(b) if b.retry => {
+                let mut names = vec![];
+                assigned_names(std::slice::from_ref(e), &mut names);
+                let held = self.assume(fx, &names, sp);
+                let id = fx.uid();
+                fx.nest.push(id);
+                fx.retries.push(Retries { cdepth: fx.cdepth, held: held.clone(), span: sp, scope: fx.scopes.last().unwrap().id });
+                let r = self.try_(fx, b, w, sp);
+                fx.retries.pop();
+                fx.nest.pop();
+                if let (Err(Stop::Err(_)), false) = (&r, held.is_empty()) {
+                    // The error may come from the assumption
+                    fx.over.insert(Slot::Here(sp, 6), Ty::Nil);
+                    return Err(Stop::Again);
+                }
+                r?
+            }
+            K::Retry => {
+                let Some((depth, held, s)) = fx.retries.last().map(|r| (r.cdepth, r.held.clone(), r.span)) else {
+                    return err(sp, "`retry` only works in a `rescue`");
+                };
+                if depth != fx.cdepth {
+                    return err(sp, "`retry` cannot be used in a block or a `begin` inside the `rescue`");
+                }
+                self.still(fx, &held, s)?;
+                hx(HKind::Retry, Ty::Never, sp)
+            }
             K::Begin(b) => self.try_(fx, b, w, sp)?,
             K::Return(v) => {
                 let lam = fx.frames.iter().rev().find_map(|f| if let FrameKind::Lambda(t) = &f.kind { Some((t.clone(), f.span)) } else { None });
@@ -1775,6 +1814,15 @@ impl Checker {
                 Expr::new(K::Call(Box::new(c)), t.span)
             }
             K::Ident(n) if fx.find(n).is_none() => {
+                // In a loop, the variable may have a value from the round before
+                let scope = fx.scopes.last().unwrap().id;
+                let again = fx.frames.iter().any(|f| matches!(f.kind, FrameKind::Loop) && f.scope == scope) || fx.retries.iter().any(|r| r.scope == scope);
+                if op == "||" && again {
+                    fx.over.insert(Slot::Here(t.span, 9), Ty::Nil);
+                    let l = self.local_for(fx, n, t.span, false);
+                    fx.locals[l].mutated = true;
+                    return self.op_assign(fx, t, op, v, w, stmt, sp);
+                }
                 if op == "||" {
                     return self.assign(fx, t, v, w, stmt, sp);
                 }
@@ -1951,7 +1999,8 @@ impl Checker {
     /// The local a condition is about, if any, with its current type.
     fn subject(&self, fx: &mut Fx, e: &Expr) -> Option<(LocalId, Ty)> {
         match &e.kind {
-            K::Ident(n) => fx.find(n).map(|l| (l, self.shallow(fx.flow.narrow.get(&l).unwrap_or(&fx.locals[l].ty)))),
+            // Other names are attributes of the object itself: `return error if error`
+            K::Ident(n) if fx.find(n).is_some() => fx.find(n).map(|l| (l, self.shallow(fx.flow.narrow.get(&l).unwrap_or(&fx.locals[l].ty)))),
             K::Assign(t, _) => self.subject(fx, t),
             K::Block(b) if b.len() == 1 => self.subject(fx, &b[0]),
             _ => self.path(fx, e).map(|p| (p, Ty::Nil)),
@@ -2754,7 +2803,7 @@ impl Checker {
         if dead {
             ty = Ty::Never;
         }
-        Ok(hx(HKind::Try { body: bx(value), else_: else_.map(bx), exc, handler, ensure }, ty, sp))
+        Ok(hx(HKind::Try { body: bx(value), else_: else_.map(bx), exc, handler, ensure, retry: b.retry }, ty, sp))
     }
 
     // ---- blocks ----

@@ -7,12 +7,21 @@ use std::collections::{HashMap, HashSet};
 
 /// Constructs that `return`, `break` and `next` may have to get out of.
 enum Frame {
-    Loop { do_while: Option<usize> },
+    /// `labelled` when something inside a `begin` with `retry` leaves it
+    Loop { id: usize, do_while: bool, labelled: bool },
+    /// A `begin` that `retry` starts over
+    Retry { id: usize },
     /// A block compiled to a closure
     Closure { id: usize, ret: String, returns: bool, breaks: bool },
     Lambda { ret: String },
     /// A `begin` body, which is a closure too
     Try { used: [bool; 3] },
+}
+
+/// What `break` or `next` applies to
+enum Target<'a> {
+    Loop { id: usize, do_while: bool, label: bool },
+    Other(&'a mut Frame),
 }
 
 pub struct BodyGen<'g, 'a> {
@@ -421,17 +430,17 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 let endless = matches!(cond.kind, HKind::Bool(true));
                 if *do_while {
                     let id = self.uid();
-                    self.frames.push(Frame::Loop { do_while: Some(id) });
+                    self.frames.push(Frame::Loop { id, do_while: true, labelled: false });
                     let b = self.void(body);
-                    self.frames.pop();
+                    let label = self.end_loop();
                     let c = atom(self.val(cond));
-                    return format!("loop {{\n'body{id}: {{\n{b}\n}}\nif !{c} {{ break; }}\n}}");
+                    return format!("{label}loop {{\n'body{id}: {{\n{b}\n}}\nif !{c} {{ break; }}\n}}");
                 }
                 let c = self.val(cond);
-                self.frames.push(Frame::Loop { do_while: None });
+                self.begin_loop();
                 let b = self.void(body);
-                self.frames.pop();
-                if endless { format!("loop {{\n{b}\n}}") } else { format!("while {c} {{\n{b}\n}}") }
+                let label = self.end_loop();
+                if endless { format!("{label}loop {{\n{b}\n}}") } else { format!("{label}while {c} {{\n{b}\n}}") }
             }
             HKind::Each { kind, args, block } => self.each(*kind, args, block),
             HKind::Block(v) if v.is_empty() => "()".into(),
@@ -510,6 +519,10 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 format!("rt::raise({})", self.val(v))
             }
             HKind::Try { .. } => self.try_(e, e.ty == Ty::Nil),
+            HKind::Retry => {
+                let id = self.frames.iter().rev().find_map(|f| if let Frame::Retry { id } = f { Some(*id) } else { None });
+                format!("continue 'retry{}", id.unwrap())
+            }
         }
     }
 
@@ -791,14 +804,14 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             LoopKind::Array | LoopKind::ArrayIndex | LoopKind::Hash => vec![recv(self.rf(&args[0]))],
             _ => args.iter().map(|a| self.val(a)).collect(),
         };
-        self.frames.push(Frame::Loop { do_while: None });
+        self.begin_loop();
         let (ps, pre) = self.block_params(b, false);
         let body = self.void(&b.body);
         let body = pre + &self.hoist(b.scope, body);
-        self.frames.pop();
+        let label = self.end_loop();
         let p = ps.first().cloned().unwrap_or("_".into());
         let head = match kind {
-            LoopKind::Loop => return format!("loop {{\n{body}\n}}"),
+            LoopKind::Loop => return format!("{label}loop {{\n{body}\n}}"),
             LoopKind::Times => format!("for {p} in 0..{}", a[0]),
             LoopKind::Upto => format!("for {p} in {}..={}", atom(a[0].clone()), atom(a[1].clone())),
             LoopKind::Downto => format!("for {p} in ({}..={}).rev()", atom(a[1].clone()), atom(a[0].clone())),
@@ -821,7 +834,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 None => format!("for {p} in {}.iter()", a[0]),
             },
         };
-        format!("{head} {{\n{body}\n}}")
+        format!("{label}{head} {{\n{body}\n}}")
     }
 
     fn lambda(&mut self, b: &HBlock, captures: &[LocalId], uses_self: bool) -> String {
@@ -863,7 +876,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             match f {
                 Frame::Loop { .. } => return "()".into(),
                 Frame::Closure { ret, .. } | Frame::Lambda { ret } => return ret.clone(),
-                Frame::Try { .. } => {}
+                Frame::Try { .. } | Frame::Retry { .. } => {}
             }
         }
         "()".into()
@@ -872,7 +885,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
     fn leave_return(&mut self, v: String, n: usize) -> String {
         for i in (0..n).rev() {
             match &mut self.frames[i] {
-                Frame::Loop { .. } => {}
+                Frame::Loop { .. } | Frame::Retry { .. } => {}
                 Frame::Lambda { .. } => break,
                 Frame::Try { used } => {
                     used[0] = true;
@@ -887,14 +900,41 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         if v == "()" { "return".into() } else { format!("return {v}") }
     }
 
+    /// What `break` and `next` below frame `n` belong to, and whether a `begin` with
+    /// `retry` is in between. That one is a loop in Rust, so the target needs a label.
+    fn target(&mut self, n: usize) -> (Option<Target<'_>>, bool) {
+        let i = self.frames[..n].iter().rposition(|f| !matches!(f, Frame::Retry { .. }));
+        let across = i.is_some_and(|i| i + 1 < n);
+        let f = i.and_then(|i| self.frames.get_mut(i));
+        match f {
+            Some(Frame::Loop { id, do_while, labelled }) => {
+                *labelled |= across;
+                (Some(Target::Loop { id: *id, do_while: *do_while, label: *labelled }), across)
+            }
+            f => (f.map(Target::Other), across),
+        }
+    }
+    fn begin_loop(&mut self) {
+        let id = self.uid();
+        self.frames.push(Frame::Loop { id, do_while: false, labelled: false });
+    }
+    /// Closes a loop and returns its label, if it needs one.
+    fn end_loop(&mut self) -> String {
+        match self.frames.pop() {
+            Some(Frame::Loop { id, labelled: true, .. }) => format!("'loop{id}: "),
+            _ => String::new(),
+        }
+    }
+
     fn leave_break(&mut self, n: usize) -> String {
-        match self.frames[..n].last_mut() {
-            Some(Frame::Loop { .. }) => "break".into(),
-            Some(Frame::Try { used }) => {
+        match self.target(n) {
+            (Some(Target::Loop { label: true, id, .. }), _) => format!("break 'loop{id}"),
+            (Some(Target::Loop { .. }), _) => "break".into(),
+            (Some(Target::Other(Frame::Try { used })), _) => {
                 used[1] = true;
                 "return rt::Flow::Break".into()
             }
-            Some(Frame::Closure { id, breaks, .. }) => {
+            (Some(Target::Other(Frame::Closure { id, breaks, .. })), _) => {
                 *breaks = true;
                 format!("esc{id}.leave(rt::BREAK)")
             }
@@ -903,10 +943,11 @@ impl<'g, 'a> BodyGen<'g, 'a> {
     }
 
     fn leave_next(&mut self, v: String, n: usize) -> String {
-        match self.frames[..n].last_mut() {
-            Some(Frame::Loop { do_while: Some(id) }) => format!("break 'body{id}"),
-            Some(Frame::Loop { .. }) => "continue".into(),
-            Some(Frame::Try { used }) => {
+        match self.target(n) {
+            (Some(Target::Loop { do_while: true, id, .. }), _) => format!("break 'body{id}"),
+            (Some(Target::Loop { id, .. }), true) => format!("continue 'loop{id}"),
+            (Some(Target::Loop { .. }), _) => "continue".into(),
+            (Some(Target::Other(Frame::Try { used })), _) => {
                 used[2] = true;
                 format!("return rt::Flow::Next({v})")
             }
@@ -944,7 +985,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
     }
 
     fn try_(&mut self, e: &HExpr, void: bool) -> String {
-        let HKind::Try { body, else_, exc, handler, ensure } = &e.kind else { unreachable!() };
+        let HKind::Try { body, else_, exc, handler, ensure, retry } = &e.kind else { unreachable!() };
         let void = void || matches!(e.ty, Ty::Nil | Ty::Never);
         let ty = if void { "()".to_string() } else { self.g.ty(&e.ty) };
         let run = |s: &mut Self, x: &HExpr| if void { s.void(x) } else { s.inner(x) };
@@ -974,6 +1015,16 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 }).collect(),
             };
             format!("match {head} {{\n{arms}Err(caught{caught}) => {{\nlet ({n}, {n}_line) = caught{caught}.exception::<{et}>({wrap});\n{h}\n}}\n}}")
+        };
+        let rescued = |s: &mut Self| -> String {
+            if !retry {
+                return rescued(s);
+            }
+            let id = s.uid();
+            s.frames.push(Frame::Retry { id });
+            let v = rescued(s);
+            s.frames.pop();
+            format!("'retry{id}: loop {{\nbreak 'retry{id} {{\n{v}\n}}\n}}")
         };
         let mut out = match ensure {
             None if handler.is_none() => braces(&rescued(self)),
@@ -1073,7 +1124,7 @@ fn count(e: &HExpr, n: &mut HashMap<LocalId, usize>) {
     use HKind::*;
     match &e.kind {
         Local(l) => *n.entry(*l).or_default() += 1,
-        Nil | Bool(_) | Int(_) | Float(_) | Str(_) | Sym(_) | SelfRef | IVar(_) | Global(_) => {}
+        Nil | Bool(_) | Int(_) | Float(_) | Str(_) | Sym(_) | SelfRef | IVar(_) | Global(_) | Retry => {}
         Concat(v) | Array(v) | Tuple(v) | Block(v) | Yield(v) => v.iter().for_each(|e| count(e, n)),
         Hash(v) => v.iter().for_each(|(k, v)| {
             count(k, n);

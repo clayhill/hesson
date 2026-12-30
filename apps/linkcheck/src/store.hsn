@@ -1,0 +1,80 @@
+require "./bindings/sqlite"
+require "./crawler"
+
+class Run
+  attr_reader :id, :start, :time, :pages, :links, :broken
+
+  def initialize(@id, @start, @time, @pages, @links, @broken)
+  end
+end
+
+# How the problems differ from the previous run of the same site
+class Changes
+  attr_reader :added, :fixed, :remaining, :previous
+
+  def initialize(before, now, @previous)
+    old = before.map { |p| [p.key, p] }.to_h
+    new = now.map { |p| [p.key, p] }.to_h
+    @added = now.reject { |p| old.key?(p.key) }
+    @remaining = now.select { |p| old.key?(p.key) }
+    @fixed = before.reject { |p| new.key?(p.key) }
+  end
+
+  def first? = previous.nil?
+end
+
+# Remembers earlier runs in a SQLite database
+class Store
+  KEEP = 50
+
+  SCHEMA = [
+    "CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, start TEXT NOT NULL, time INTEGER NOT NULL, pages INTEGER NOT NULL, links INTEGER NOT NULL, broken INTEGER NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS problems (run INTEGER NOT NULL REFERENCES runs(id), page TEXT NOT NULL, line INTEGER NOT NULL, target TEXT NOT NULL, kind TEXT NOT NULL, reason TEXT NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS problems_run ON problems (run)",
+  ]
+
+  def initialize(path)
+    @db = Database.open(path)
+    SCHEMA.each { |sql| @db.execute_all(sql) }
+  end
+
+  # Saves a crawl and compares it with the previous one
+  def save(start, crawl)
+    previous = runs(start).first?
+    before = previous ? problems(previous.id) : []
+    @db.transaction do
+      @db.execute("INSERT INTO runs (start, time, pages, links, broken) VALUES (?, ?, ?, ?, ?)", row(start, Time.now.to_i, crawl.pages, crawl.links, crawl.broken.size))
+      id = @db.last_id
+      crawl.problems.each do |p|
+        @db.execute("INSERT INTO problems VALUES (?, ?, ?, ?, ?, ?)", row(id, p.page, p.line, p.target, p.kind, p.reason))
+      end
+    end
+    forget_old_runs(start)
+    Changes.new(before, crawl.problems, previous)
+  end
+
+  # Newest first
+  def runs(start = nil)
+    where = start ? "WHERE start = ?" : ""
+    rows = @db.query("SELECT id, start, time, pages, links, broken FROM runs #{where} ORDER BY id DESC", start ? [start] : [])
+    rows.map { |r| Run.new(r[0].to_i, r[1], r[2].to_i, r[3].to_i, r[4].to_i, r[5].to_i) }
+  end
+
+  def run(id) = runs.find { |r| r.id == id }
+
+  def problems(run)
+    rows = @db.query("SELECT page, line, target, kind, reason FROM problems WHERE run = ? ORDER BY page, line, target", row(run))
+    rows.map { |r| Problem.new(r[0], r[1].to_i, r[2], r[3].to_sym, r[4]) }
+  end
+
+  private
+
+  def row(*values) = values.map { |v| v.to_s }
+
+  def forget_old_runs(start)
+    runs(start).drop(KEEP).each do |run|
+      @db.execute("DELETE FROM problems WHERE run = ?", row(run.id))
+      @db.execute("DELETE FROM runs WHERE id = ?", row(run.id))
+    end
+  end
+end

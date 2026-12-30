@@ -1,0 +1,32 @@
+require "../src/report"
+
+def problem(target) = Problem.new("http://a/", 3, target, :broken, "not found (404)")
+def crawl(problems) = Crawl.new(1, 2, 0, 0, problems, 0.5)
+
+describe "Store" do
+  it "compares a run with the one before" do
+    store = Store.new(":memory:")
+    expect(store.save("http://a/", crawl([problem("x"), problem("y")])).first?).to eq(true)
+    changes = store.save("http://a/", crawl([problem("y"), problem("z")]))
+    expect(changes.added.map { |p| p.target }).to eq(["z"])
+    expect(changes.fixed.map { |p| p.target }).to eq(["x"])
+    expect(changes.remaining.map { |p| p.target }).to eq(["y"])
+  end
+
+  it "keeps sites apart" do
+    store = Store.new(":memory:")
+    store.save("http://a/", crawl([problem("x")]))
+    expect(store.save("http://b/", crawl([problem("x")])).first?).to eq(true)
+    expect(store.runs.size).to eq(2)
+    expect(store.runs("http://b/").size).to eq(1)
+  end
+end
+
+describe "Report" do
+  it "quotes CSV and escapes HTML" do
+    found = crawl([problem("a,\"<b>")])
+    changes = Changes.new([] of Problem, found.problems, nil)
+    expect(Report.for("csv", "http://a/", found, changes, false).to_s.lines.last).to eq("http://a/,3,\"a,\"\"<b>\",broken,not found (404),false")
+    expect(Report.for("html", "http://a/", found, changes, false).to_s.include?("a,&quot;&lt;b&gt;")).to eq(true)
+  end
+end

@@ -77,6 +77,8 @@ pub struct Begin {
     pub rescues: Vec<Rescue>,
     pub else_: Option<Vec<Expr>>,
     pub ensure: Option<Vec<Expr>>,
+    /// A `rescue` starts it over with `retry`
+    pub retry: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -201,6 +203,7 @@ pub enum ExprKind {
     Begin(Box<Begin>),
     Block(Vec<Expr>),
     Return(Option<Box<Expr>>),
+    Retry,
     Break(Option<Box<Expr>>),
     Next(Option<Box<Expr>>),
     Yield(Vec<Expr>),

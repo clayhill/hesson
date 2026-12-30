@@ -1,0 +1,138 @@
+require "./bindings/http"
+require "./bindings/url"
+require "./settings"
+
+# What came back for an address, after following redirects
+class Answer
+  attr_reader :url, :status, :type, :body, :error, :hops
+
+  def initialize(@url, @status, @type = "", @body = "", @error = nil, @hops = [])
+  end
+
+  def ok? = error.nil? && status.between?(200, 299)
+  def html? = type.include?("text/html") || type.include?("application/xhtml")
+  def css? = type.include?("text/css")
+  def redirected? = !hops.empty?
+  # Every step says that the page moved for good
+  def moved? = redirected? && hops.all? { |status| status == 301 || status == 308 }
+
+  def reason
+    return error if error
+    REASONS[status]? || "status #{status}"
+  end
+
+  REASONS = {
+    400 => "bad request (400)",
+    401 => "needs a login (401)",
+    403 => "forbidden (403)",
+    404 => "not found (404)",
+    405 => "method not allowed (405)",
+    410 => "gone (410)",
+    429 => "too many requests (429)",
+    500 => "server error (500)",
+    502 => "bad gateway (502)",
+    503 => "unavailable (503)",
+    504 => "gateway timeout (504)",
+  }
+end
+
+class Fetcher
+  AGENT = "linkcheck"
+  MAX_HOPS = 10
+  MAX_BODY = 10_000_000
+  REDIRECTS = [301, 302, 303, 307, 308]
+
+  attr_reader :requests
+
+  def initialize(@settings)
+    @http = HttpAgent.new("#{AGENT}/0.1", settings.timeout)
+    @last_visit = {}
+    @requests = 0
+  end
+
+  # The whole page
+  def get(url) = fetch(url, true)
+
+  # Only whether it is there. Some servers refuse HEAD, so they get a second chance.
+  def probe(url)
+    answer = fetch(url, false)
+    answer.ok? || answer.status == 404 || answer.status == 410 ? answer : fetch(url, true)
+  end
+
+  private
+
+  def fetch(url, whole)
+    hops = []
+    seen = Set.new([url.to_s])
+    loop do
+      answer = attempt(url, whole)
+      target = answer.redirect
+      return Answer.new(url, answer.status, answer.type, answer.body, answer.error, hops) unless target
+
+      hops << answer.status
+      url = url.join(target)
+      return failed(url, "redirects in a circle", hops) unless seen.add?(url.to_s)
+      return failed(url, "more than #{MAX_HOPS} redirects", hops) if hops.size > MAX_HOPS
+      return failed(url, "redirects to #{url}", hops) unless url.web?
+    end
+  end
+
+  def failed(url, error, hops) = Answer.new(url, 0, "", "", error, hops)
+
+  def attempt(url, whole)
+    tries = 0
+    begin
+      tries += 1
+      wait_for(url)
+      @requests += 1
+      reply = request(url, whole)
+      raise "status #{reply.status}" if reply.status >= 500 && tries <= @settings.retries
+      reply
+    rescue e
+      retry if tries <= @settings.retries
+      Reply.new(0, "", "", explain(e.message), nil)
+    end
+  end
+
+  def request(url, whole)
+    response = whole ? @http.get(url.to_s) : @http.head(url.to_s)
+    status = response.status
+    type = (response.header("content-type") || "").downcase
+    readable = type.start_with?("text/") || type.include?("xml")
+    body = whole && status < 300 && readable ? response.read(MAX_BODY) : ""
+    target = REDIRECTS.include?(status) ? response.header("location") : nil
+    Reply.new(status, type, body, nil, target)
+  end
+
+  # Leaves time between two requests to the same server
+  def wait_for(url)
+    return if @settings.delay == 0
+    if last = @last_visit[url.origin]?
+      left = @settings.delay - (Time.now - last)
+      sleep(left) if left > 0
+    end
+    @last_visit[url.origin] = Time.now
+  end
+
+  def explain(message)
+    if message.include?("timeout")
+      "no answer within #{@settings.timeout} seconds"
+    elsif message.include?("lookup")
+      "unknown server"
+    elsif message.include?("refused")
+      "connection refused"
+    elsif message.include?("certificate")
+      "bad certificate"
+    else
+      message.delete_prefix("io: ")
+    end
+  end
+end
+
+# One answer from a server
+class Reply
+  attr_reader :status, :type, :body, :error, :redirect
+
+  def initialize(@status, @type, @body, @error, @redirect)
+  end
+end

@@ -33,7 +33,7 @@ impl Str {
         if i < 0 {
             return None;
         }
-        self.chars().nth(i as usize).map(|c| Str::from(c.to_string()))
+        self.chars().nth(i as usize).map(Str::from)
     }
     #[track_caller]
     pub fn index(&self, i: i64) -> Str {
@@ -55,7 +55,7 @@ impl Str {
         self.sub(a, b - a)
     }
     pub fn chars_a(&self) -> Array<Str> {
-        Array::from(self.chars().map(|c| Str::from(c.to_string())).collect::<Vec<_>>())
+        Array::from(self.chars().map(Str::from).collect::<Vec<_>>())
     }
     pub fn split_a(&self, sep: &str) -> Array<Str> {
         let mut v: Vec<Str> = if sep.is_empty() {
@@ -75,7 +75,7 @@ impl Str {
         }
         let n = usize::try_from(limit).unwrap_or(usize::MAX);
         if sep.is_empty() {
-            let mut v: Vec<Str> = self.chars().take(n - 1).map(|c| Str::from(c.to_string())).collect();
+            let mut v: Vec<Str> = self.chars().take(n - 1).map(Str::from).collect();
             v.push(Str::from(self.chars().skip(n - 1).collect::<String>()));
             return Array::from(v);
         }
@@ -243,7 +243,7 @@ impl Str {
 #[track_caller]
 pub fn chr(n: i64) -> Str {
     match u32::try_from(n).ok().and_then(char::from_u32) {
-        Some(c) => Str::from(c.to_string()),
+        Some(c) => Str::from(c),
         None => error("ArgumentError", format!("{n} is not a character")),
     }
 }
@@ -267,6 +267,24 @@ impl From<String> for Str {
 impl From<&str> for Str {
     fn from(s: &str) -> Str {
         Str(Repr::Own(s.into()))
+    }
+}
+/// Text is often read one character at a time, so the common ones take no memory.
+static ASCII: [u8; 128] = {
+    let mut t = [0; 128];
+    let mut i = 0;
+    while i < 128 {
+        t[i] = i as u8;
+        i += 1;
+    }
+    t
+};
+impl From<char> for Str {
+    fn from(c: char) -> Str {
+        match ASCII.get(c as usize..c as usize + 1).and_then(|b| std::str::from_utf8(b).ok()) {
+            Some(s) => Str(Repr::Lit(s)),
+            None => Str::from(c.encode_utf8(&mut [0; 4]) as &str),
+        }
     }
 }
 impl PartialEq for Str {

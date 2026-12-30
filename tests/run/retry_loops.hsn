@@ -1,0 +1,93 @@
+# `retry` starts the `begin` over; `next` and `break` belong to the loop around it
+def fetch(n)
+  tries = 0
+  begin
+    tries += 1
+    raise "down" if tries < n
+    tries
+  rescue
+    retry if tries < 3
+    0
+  end
+end
+puts fetch(2) + 1, fetch(9) + 1
+
+[1, 2, 3, 4, 5].each do |i|
+  tries = 0
+  begin
+    tries += 1
+    next if i == 2
+    break if i == 5
+    raise "again" if i == 3 && tries < 3
+    puts "#{i} after #{tries}"
+  rescue
+    retry
+  ensure
+    puts "done with #{i}"
+  end
+end
+
+i = 0
+while i < 4
+  i += 1
+  begin
+    failed ||= false
+    if i == 2 && !failed
+      failed = true
+      raise "once"
+    end
+    next if i == 3
+    puts "round #{i}"
+  rescue => e
+    puts e.message
+    next if i > 2
+    retry
+  end
+end
+
+# In a block that is not a plain loop, and nested
+sizes = %w[a bb ccc].map do |word|
+  count = 0
+  begin
+    count += 1
+    next -1 if word == "bb"
+    begin
+      raise "inner" if count < 2
+    rescue
+      raise "outer"
+    end
+    word.size * count
+  rescue
+    retry if count < 5
+    0
+  end
+end
+p sizes
+
+def first_even(list)
+  list.each do |x|
+    seen = false
+    begin
+      return x if x.even? && seen
+      unless seen
+        seen = true
+        raise "look again"
+      end
+    rescue
+      retry
+    end
+  end
+  nil
+end
+p first_even([1, 3, 4, 6]), first_even([1])
+
+name = nil
+turn = 0
+begin
+  puts name.size if name
+  name = "set"
+  turn += 1
+  raise "x" if turn < 2
+rescue
+  retry
+end

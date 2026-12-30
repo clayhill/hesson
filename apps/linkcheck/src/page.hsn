@@ -1,0 +1,94 @@
+require "./html"
+require "./bindings/regex"
+require "./bindings/url"
+
+# A link as it is written on a page
+record Link, target : String, kind : Symbol, line : Int
+
+# The links and anchors on one page
+class Page
+  CSS_URL = Regex.new("url\\(\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\"')\\s]+))\\s*\\)")
+  IGNORED_SCHEMES = ["mailto:", "tel:", "javascript:", "data:", "sms:", "blob:"]
+
+  attr_reader :links, :anchors, :title
+
+  def initialize(url, html)
+    @base = url
+    @links = []
+    @anchors = Set(String).new
+    HtmlScanner.tags(html).each { |tag| read(tag) }
+  end
+
+  # The full address of a link, or nil if there is nothing to check
+  def resolve(link)
+    target = link.target.strip
+    return nil if IGNORED_SCHEMES.any? { |s| target.downcase.start_with?(s) }
+    url = @base.join(target)
+    url.web? ? url : nil
+  end
+
+  # Addresses in a style sheet
+  def self.css_links(css)
+    found = []
+    css.lines.each_with_index do |text, i|
+      CSS_URL.scan(text).each do |groups|
+        target = groups[1] || groups[2] || groups[3]
+        found << Link.new(target, :style, i + 1) if target
+      end
+    end
+    found
+  end
+
+  private
+
+  def read(tag)
+    if id = tag["id"]
+      @anchors << id
+    end
+
+    case tag.name
+    when "a", "area"
+      add(tag, "href", :link)
+      if name = tag["name"]
+        @anchors << name
+      end
+    when "base"
+      if href = tag["href"]
+        @base = @base.join(href)
+      end
+    when "link"
+      add(tag, "href", stylesheet?(tag) ? :stylesheet : :resource) unless hint?(tag)
+    when "img", "source"
+      add(tag, "src", :image)
+      add_srcset(tag)
+    when "script", "iframe", "audio", "video", "embed", "track"
+      add(tag, "src", tag.name.to_sym)
+    when "form"
+      add(tag, "action", :form) if (tag["method"] || "get").downcase == "get"
+    end
+
+    if style = tag["style"]
+      Page.css_links(style).each { |l| @links << Link.new(l.target, l.kind, tag.line) }
+    end
+  end
+
+  def add(tag, attribute, kind)
+    target = tag[attribute]
+    @links << Link.new(target, kind, tag.line) if target
+  end
+
+  # `srcset="small.png 1x, large.png 2x"`
+  def add_srcset(tag)
+    srcset = tag["srcset"]
+    return unless srcset
+    srcset.split(",").each do |part|
+      target = part.split.first?
+      @links << Link.new(target, :image, tag.line) if target
+    end
+  end
+
+  def rel(tag) = (tag["rel"] || "").downcase.split
+  def stylesheet?(tag) = rel(tag).include?("stylesheet")
+  # These name a server, not a page
+  def hint?(tag) = rel(tag).any? { |r| r == "preconnect" || r == "dns-prefetch" }
+end

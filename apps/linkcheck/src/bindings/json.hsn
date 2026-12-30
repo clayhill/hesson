@@ -1,0 +1,17 @@
+# Handwritten bindings for the `serde_json` crate
+
+extern class JsonValue = "serde_json::Value"
+  extern def self.parse(text : String) : JsonValue = "serde_json::from_str::<serde_json::Value>({&text}.as_str())"
+  extern def []?(key : String) : JsonValue? = "{&self}.get({&key}.as_str()).cloned()"
+  extern def keys : Array(String) = "{&self}.as_object().map(|o| o.keys().cloned().collect::<Vec<String>>()).unwrap_or_default()"
+  extern def items? : Array(JsonValue)? = "{&self}.as_array().map(|a| hesson_std::Array::from(a.clone()))"
+  extern def string? : String? = "{&self}.as_str().map(String::from)"
+  extern def int? : Int? = "{&self}.as_i64()"
+  extern def float? : Float? = "{&self}.as_f64()"
+  extern def bool? : Bool? = "{&self}.as_bool()"
+  extern def to_s : String = "{&self}.to_string()"
+
+  def [](key : String) : JsonValue = self[key]? || raise KeyError.new("no #{key} in this JSON object")
+end
+
+extern def json_quote(text : String) : String = "serde_json::Value::from({&text}.as_str()).to_string()"
