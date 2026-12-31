@@ -14,8 +14,7 @@ lets others depend on it. The results of step 1 are in this order already.
 
 Hardening goes on during every step, whenever a new program shows a gap. Known gaps:
 
-- `**options`, `define_method` and regular expression literals; see
-  [Ruby DSL techniques](#ruby-dsl-techniques)
+- `define_method`, `send` and others; see [Ruby DSL techniques](#ruby-dsl-techniques)
 - Nested targets (`(a, b), c = ...`), lazy enumerators and `Hash#default=`
 - No name for a union (`alias`)
 - An instance variable has one type for all objects of a class, so a `Stack` used for
@@ -31,29 +30,37 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
 2. **A decision on threads and async.** Objects use single-threaded reference counts.
    Decide the design now, because it shapes the crate bindings and the standard library;
    building it is step 11.
+   *Done: threads share objects and take turns, heavy work runs on copies, and there is no
+   `async`. [CONCURRENCY.md](CONCURRENCY.md) has the reasons and the rules.*
 3. **Automatic crate bindings.** Add a crate to `Hesson.toml` and call it, without
    writing `extern def` by hand. This is the clearest advantage Hesson could have.
-   - Read a crate's public API and generate the classes and methods, with their docs.
-     Rustdoc's JSON output is the likely source; check first whether it needs a nightly
-     Rust toolchain.
-   - Map the common types: `String`/`&str`, numbers, `Option` to `T?`, `Result` to an
-     exception, `Vec`, `HashMap`, structs, enums and closures.
-   - Borrowed results, lifetimes, generics and traits have no direct match in Hesson.
-     Decide what is copied, what is wrapped and what is skipped, and say so clearly when
-     something is skipped.
-   - Handwritten `extern def` stays, to fix or extend what is generated. Let a binding
-     span several lines, or call a function in a Rust file.
-   - Wrap types that cannot be copied automatically. Today that takes `Rc` and `RefCell`
-     by hand.
-   - Done when a few popular crates of different kinds, such as `regex`, `serde_json`,
-     `rusqlite` and `ureq`, work without a handwritten binding. Async crates wait for
-     step 11.
+   *Done: `require "regex"` is enough, and `hsn bind regex` shows what it offers.
+   `regex`, `serde_json`, `rusqlite`, `ureq` and `url` work, and the link checker from step 1
+   has no handwritten Rust left. [BINDINGS.md](BINDINGS.md) describes how it works and what it
+   leaves out.* Still open:
+   - It uses an unsupported switch of stable Rust (`RUSTC_BOOTSTRAP`) and a format that can
+     change between Rust versions.
+   - Async methods wait for step 11, and with them giving up the turn during a call.
+   - Traits that the program would have to implement, fixed-size arrays and `Read`/`Write`
+     parameters are left out.
+   - A borrowed parameter that another object stores is left out.
 4. **The library every tool needs**: JSON, regular expressions, an HTTP client and
    command-line options, with Ruby's names where they fit. Mostly thin layers over good
    crates, so it builds on step 3.
+   *Done: they come with `hsn`, and the link checker uses all four. [LIBRARY.md](LIBRARY.md)
+   shows how they work.* Still open:
+   - A build with one of them compiles its crates again for every new project.
+   - `JSON::Serializable` does not know dates, unions or other names for a key.
+   - HTTP has no cookies, file uploads or proxies.
 5. **The core of Ruby's DSLs**: blocks with their own `self`, calls in a class body and
    `**options`. They are the first three items under
    [Ruby DSL techniques](#ruby-dsl-techniques), and most of what makes Ruby feel like Ruby.
+   *Done: [web.hsn](../examples/web.hsn) is a small Sinatra made with them, and
+   [DESIGN.md](DESIGN.md#blocks-with-their-own-self) explains the types.* Still open:
+   - The type of `self` in a block cannot be written down; it is always inferred.
+   - A block is either run with another `self` everywhere or nowhere.
+   - `**hash` cannot fill ordinary parameters, because its keys are only known at run time.
+   - A class body accepts calls and assignments, but no `if` or loop.
 
 ## Phase 2: pleasant every day
 
@@ -76,7 +83,7 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
 10. **Easy installation and shipping.** Install `hsn` without cloning the repository, and
     set up the Rust toolchain if it is missing. Build for other platforms with one option,
     make static Linux programs, and support Windows, which CI does not test today.
-11. **Threads or async**, as decided in step 2.
+11. **Threads**: `Thread`, `Queue`, `Mutex` and `Parallel`, as decided in step 2.
 
 ## Phase 3: something others can depend on
 
@@ -100,31 +107,22 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
 
 ## Ruby DSL techniques
 
-What Ruby DSLs commonly use and Hesson cannot do yet, most important first. Items 1 to 3
-are step 5 above. The rest have no step of their own: add them when a real program needs
-them.
+What Ruby DSLs commonly use and Hesson cannot do yet, most important first. These have no
+step of their own: add them when a real program needs them.
 
-1. **Blocks with their own `self`**: `instance_eval` and `instance_exec`, so
-   `configure { port 80 }` works without a block parameter. The compiler must know the
-   type of `self` in the block; stored blocks are the harder case.
-2. **Calls in a class body**: `rule "x"` or `before { ... }` where `rule` and `before`
-   are class methods, run at program start in source order. Only definitions and macro
-   calls are allowed there today.
-3. **`**options`** in parameters, for HTML attributes or `where(a: 1, b: 2)`.
-4. **Generated methods**: `define_method`, also in a loop over names in a class body,
+1. **Generated methods**: `define_method`, also in a loop over names in a class body,
    with names known at compile time. Macros cover this today.
-5. **Dispatch by name**: `send` and `public_send`, for names from a known set of methods.
-6. **Module hooks**: `self.included(base)` with `base.extend(ClassMethods)`, and
+2. **Dispatch by name**: `send` and `public_send`, for names from a known set of methods.
+3. **Module hooks**: `self.included(base)` with `base.extend(ClassMethods)`, and
    `self.inherited(subclass)`. Only the `macro included` and `macro inherited` forms work.
-7. **Wrapping and scoped extensions**: `prepend`, and refinements (`refine`, `using`).
-8. **Regular expression literals** and `=~`.
-9. **Operators a class can define**: unary `+`, `~`, `!` and `=~`; and `===` used by
+4. **Wrapping and scoped extensions**: `prepend`, and refinements (`refine`, `using`).
+5. **Operators a class can define**: unary `+`, `~` and `!`; and `===` used by
    `when` on a value of another type.
-10. **Procs**: `f >> g`, `f << g`, `curry` and `arity`.
-11. **Classes and methods made on the spot**: `Class.new(Parent) { ... }`, `class_eval`
-    and methods on one object (`def obj.name`).
-12. **Reflection**: `instance_variable_get` and `instance_variable_set`, with names known
-    at compile time, and `const_missing`.
+6. **Procs**: `f >> g`, `f << g`, `curry` and `arity`.
+7. **Classes and methods made on the spot**: `Class.new(Parent) { ... }`, `class_eval`
+   and methods on one object (`def obj.name`).
+8. **Reflection**: `instance_variable_get` and `instance_variable_set`, with names known
+   at compile time, and `const_missing`.
 
 Gaps in macros:
 

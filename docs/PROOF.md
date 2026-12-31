@@ -14,6 +14,10 @@ it can report what is new. It writes text, JSON, CSV or HTML.
   and a handwritten SQLite binding
 - [`apps/testsite`](../apps/testsite): a small website with one of every problem
 
+This page describes the first version of the tool, from before bindings were generated
+(commit `62c7931`). The tool now uses generated bindings; see the
+[note at the end](#afterwards).
+
 On the test site both give the same report in all four formats, apart from the wording of
 one message that comes from a library.
 
@@ -124,3 +128,14 @@ Writing real programs should go on. This one found three bugs that could give wr
 answers without an error, after 23 test programs had passed.
 
 Still open from step 1: letting a few Ruby developers try Hesson without help.
+
+## Afterwards
+
+Step 3 of the roadmap gave Hesson generated bindings, and the link checker moved to them.
+Its `extern def`s are gone. On a site of 301 pages the report is the same as before, and so
+are the time (0.14 s) and memory (19 MB). The first check of the project takes about 10
+seconds longer, to read the five crates.
+
+Since step 4 of the roadmap, JSON, regular expressions, HTTP and options come with Hesson, and
+the link checker uses those. Only `url` and `rusqlite` are still crates in its `Hesson.toml`,
+and its own option parser is gone.

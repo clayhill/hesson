@@ -99,9 +99,9 @@ user code runs. A Hesson program therefore cannot hit `BorrowMutError`, even whe
 it mutates an array while iterating over it. One `RefCell` around the whole
 object would not give that guarantee.
 
-`Rc`, not `Arc<Mutex<_>>`: Hesson programs are single-threaded today, and atomic
-reference counts would tax all code for a feature that does not exist yet.
-Reference cycles leak.
+`Rc`, not `Arc<Mutex<_>>`: atomic reference counts would slow down all code, up to
+twice in our tests. Threads will take turns instead; see [CONCURRENCY.md](CONCURRENCY.md).
+Programs are single-threaded today. Reference cycles leak.
 
 Strings are immutable, as in Crystal. Use `+` or interpolation.
 
@@ -127,6 +127,32 @@ A block that is stored (`@listeners << block`, `->(x) { ... }`) keeps one type,
 which may become known only when it is called. Stored blocks whose results are
 never used may each return something else.
 
+### Blocks with their own `self`
+`instance_eval` passes `self` to the block as a hidden first value, so the type of `self`
+is inferred like the type of any block parameter. A stored block carries it in its
+type. If nothing ever runs the block with another `self`, the hidden value disappears and
+it is an ordinary proc. Inside the block, a call without a receiver goes to the new `self`
+first, and then to a function. It does not fall back to the object outside, and neither does
+Ruby. Local variables from outside remain visible.
+
+### Code in a class body
+`get "/books" do ... end` in a class body becomes a hidden class method, called from the main
+program at that point. So it runs in source order, with the class as `self`. The method must
+be defined above it. `@name` in a class method is a variable of that one class, and a
+subclass has its own, as in Ruby. `@name = 1` directly in a class body is different: it is the
+default for new objects.
+
+### `**options`
+The named arguments that no parameter takes become a `Hash(Symbol, T)`, where `T` can be a
+union. `f(**hash)` needs a method with `**`. If one of its other parameters is still open,
+that is an error, because the hash might hold a key with that name.
+
+### Libraries that come with `hsn`
+JSON, HTTP, options and regular expressions are Hesson files inside `hsn`, over small Rust
+modules of the runtime. Each module is behind a Cargo feature, so a program only
+compiles the crates it uses.
+
+### Collections are eager
 Collection methods are eager, as in Ruby: `map` allocates an array.
 
 ### The core library is written in Hesson
@@ -137,6 +163,12 @@ calling crates:
 ```ruby
 extern def sqrt(x : Float) : Float = "{x}.sqrt()"
 ```
+
+### Crate bindings are proposed, then checked by rustc
+`require "regex"` reads the crate's API from rustdoc's JSON and proposes a Rust function for
+each method. `cargo check` then rejects the ones that do not compile. The generator can
+therefore try several types for a generic parameter without knowing Rust's trait rules.
+[BINDINGS.md](BINDINGS.md) has the details, including what keeps borrowed values safe.
 
 ### Hand-written lexer and parser
 Ruby's grammar is context-sensitive (`foo -1` against `foo - 1`, newlines before

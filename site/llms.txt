@@ -86,11 +86,12 @@ number 2 A nothing
 - Strings are immutable: `s += "x"`, not `s << "x"`.
 - `Int` is 64-bit and raises on overflow.
 - Types are optional: `def add(a : Int, b : Int) : Int`.
-- There is no `eval`, `send`, global variable, regex literal, thread or async.
+- There is no `eval`, `send`, global variable, `$1`, thread or async.
+- Regular expressions work as in Ruby (`text =~ /a/`, `match`, `scan`, `gsub`), without look-around and backreferences. `m[1]` raises for a group that did not match; `m[1]?` gives nil.
 
 ## Macros and small languages
 
-Macros run in the compiler and write Hesson code. `method_missing` must be a macro, not a `def`. Its parameter has `name` and `args`. `yield` and `block_given?` work inside it. `{% raise "..." %}` reports a compile error at the caller's line. A block does not change `self`, so call builder methods on an object.
+Macros run in the compiler and write Hesson code. `method_missing` must be a macro, not a `def`. Its parameter has `name` and `args`. `yield` and `block_given?` work inside it. `{% raise "..." %}` reports a compile error at the caller's line.
 
 ```ruby
 class HTML
@@ -124,7 +125,81 @@ puts page.source
 
 [form.hsn](https://github.com/clayhill/hesson/blob/main/examples/form.hsn) shows a class macro with keyword arguments and `@type.instance_vars`.
 
+`instance_eval(&block)` and `instance_exec(value, &block)` run a block with another `self`. Class methods can be called in a class body, and `@name` in a class method belongs to that class. `**options` is a `Hash(Symbol, T)`.
+
+```ruby
+class Server
+  def initialize
+    @port = 80
+    @hosts = []
+  end
+
+  def port(n)
+    @port = n
+  end
+
+  def host(name, **options)
+    @hosts << "#{name} #{options}"
+  end
+
+  def to_s = "port #{@port}: #{@hosts.join(", ")}"
+end
+
+def server(&block)
+  s = Server.new
+  s.instance_eval(&block)
+  s
+end
+
+puts server {
+  port 8080
+  host "example.org", https: true
+}
+```
+
+It prints `port 8080: example.org {https: true}`. [web.hsn](https://github.com/clayhill/hesson/blob/main/examples/web.hsn) is a small Sinatra.
+
+## Library
+
+`require "json"`, `require "http"` and `require "optparse"` come with Hesson. [The library](https://github.com/clayhill/hesson/blob/main/docs/LIBRARY.md) has the details.
+
+```ruby
+require "json"
+
+class Author
+  include JSON::Serializable
+  getter name : String
+end
+
+class Book
+  include JSON::Serializable
+  getter title : String
+  getter pages : Int?
+  getter tags : Array(String) = [] of String
+  getter author : Author
+end
+
+book = Book.from_json(%q({"title": "Emma", "author": {"name": "Jane Austen"}}))
+puts "#{book.title} by #{book.author.name}"
+puts book.to_json
+```
+
+`JSON.parse(text)["key"].as_s` reads JSON without a class. `HTTP.get(url, params: {q: "x"}).json` fetches it.
+
 ## Calling Rust
+
+Add a crate under `[dependencies]` in `Hesson.toml`, then require it by name. Hesson generates the classes and methods:
+
+```ruby
+require "regex"
+
+words = Regex.new("[a-z]+")
+puts words.replace_all("ruby and rust") { |found| found[0]&.as_str&.upcase || "" }
+```
+
+`hsn bind regex` prints all signatures and what was left out. Rust names stay, except that `is_match` is `match?`, `len` is `size` and `iter` is `to_a`. `Option` is `T?`, and an `Err` is raised as an exception. Async functions are left out. [Using Rust crates](https://github.com/clayhill/hesson/blob/main/docs/BINDINGS.md) has the details.
+
+You can also write a binding by hand:
 
 ```ruby
 extern def hypot(x : Float, y : Float) : Float = "{x}.hypot({y})"
@@ -132,7 +207,7 @@ extern def hypot(x : Float, y : Float) : Float = "{x}.hypot({y})"
 puts hypot(3.0, 4.0)
 ```
 
-Crates go under `[dependencies]` in `Hesson.toml`. `{x}` passes a value and `{&x}` a reference. A Rust `Err` is raised as an exception.
+`{x}` passes a value and `{&x}` a reference.
 
 ## More
 

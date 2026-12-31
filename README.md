@@ -53,6 +53,7 @@ cargo install --path crates/hesson-cli
 | `hsn test` | Run `*_spec.hsn` files |
 | `hsn fmt [--check]` | Fix indentation |
 | `hsn emit` | Show the generated Rust |
+| `hsn bind regex` | Show what a crate offers |
 
 Build files go in `.hesson/` for a project and in `~/.cache/hesson` for a single file.
 
@@ -119,8 +120,7 @@ so it can reject a call it doesn't know at compile time. For something bigger,
 
 ### Rust crates
 
-Add the crate to `Hesson.toml`, then describe the calls you need with short Rust
-templates:
+Add the crate to `Hesson.toml` and require it by name:
 
 ```toml
 [dependencies]
@@ -128,16 +128,77 @@ regex = "1"
 ```
 
 ```ruby
-extern class Regex = "regex::Regex"
-  extern def self.new(pattern : String) : Regex = "regex::Regex::new({&pattern})"
-  extern def match?(text : String) : Bool = "{&self}.is_match({&text})"
-end
+require "regex"
 
-puts Regex.new("[0-9]+").match?("room 101")
+dates = Regex.new("(\\d{4})-(\\d{2})")
+puts dates.match?("in 2026-12")
+puts dates.replace_all("from 2024-01 to 2025-02") { |found| found[1]&.as_str || "" }
 ```
 
-`{x}` passes a value and `{&x}` passes a reference. If the Rust code returns an `Err`,
-Hesson raises it as an exception.
+`hsn` reads the crate's API and makes the classes and methods for it. This takes a few
+seconds the first time. `hsn bind regex` prints what you can call, with the first
+paragraph of each comment, and lists what was left out and why.
+
+The names are the ones from the Rust documentation, with a few changes: `is_match` is
+`match?`, `len` is `size` and `iter` is `to_a`. An `Option` is a value or nil, and an `Err`
+is raised as an exception.
+[docs/BINDINGS.md](docs/BINDINGS.md) explains the rest, including how to write a binding
+by hand when you need Rust that the generated ones don't cover.
+
+### JSON, HTTP and the command line
+
+Regular expressions work as they do in Ruby, and JSON, an HTTP client and an option parser
+come with `hsn`:
+
+```ruby
+require "http"
+
+release = HTTP.get("https://api.github.com/repos/rust-lang/rust/releases/latest").json
+if m = release["tag_name"].as_s.match(/(\d+)\.(\d+)/)
+  puts "The latest Rust is #{m[0]}"
+end
+```
+
+[docs/LIBRARY.md](docs/LIBRARY.md) describes them.
+
+### Your own small languages
+
+A block can run with another object as `self`, a class body can call class methods, and
+`**options` collects named arguments. Those three make up most Ruby DSLs:
+
+```ruby
+class Server
+  def initialize
+    @port = 80
+    @hosts = []
+  end
+
+  def port(n)
+    @port = n
+  end
+
+  def host(name, **options)
+    @hosts << "#{name} #{options}"
+  end
+
+  def to_s = "port #{@port}: #{@hosts.join(", ")}"
+end
+
+def server(&block)
+  s = Server.new
+  s.instance_eval(&block)
+  s
+end
+
+puts server {
+  port 8080
+  host "example.org", https: true
+}
+```
+
+This prints `port 8080: example.org {https: true}`. The types are still checked: `prt 8080` is a
+compile error that suggests `port`. [examples/web.hsn](examples/web.hsn) is a small web
+framework in the style of Sinatra.
 
 ### Specs
 
@@ -173,8 +234,8 @@ end
 ## What is missing
 
 - Threads or async
-- `**options`, nested targets such as `(a, b), c = ...`, and lazy enumerators
-- Built-in regular expressions (use the `regex` crate as above)
+- Nested targets such as `(a, b), c = ...`, and lazy enumerators
+- An HTTP server
 - A language server for editors
 - Incremental checking. Every run checks the whole program again.
 - Cleaning up reference cycles. Objects that refer to each other in a circle are never
