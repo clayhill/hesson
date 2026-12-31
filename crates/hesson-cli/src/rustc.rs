@@ -1,7 +1,7 @@
 //! Runs cargo on generated code and translates its errors.
 use crate::project::Project;
-use crate::{color, fail};
-use hesson_syntax::{Diag, Span};
+use crate::{bind, color, fail};
+use hesson_syntax::{Diag, SourceFile, Span};
 use hesson_typeck::hir::Program;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -10,10 +10,10 @@ use std::process::{exit, Command, Stdio};
 macro_rules! runtime {
     ($($f:literal)*) => { &[$(($f, include_str!(concat!("../../hesson-std/", $f)))),*] };
 }
-const RUNTIME: &[(&str, &str)] = runtime!("Cargo.toml" "src/lib.rs" "src/array.rs" "src/convert.rs" "src/error.rs" "src/hash.rs" "src/io.rs" "src/num.rs" "src/string.rs");
+const RUNTIME: &[(&str, &str)] = runtime!("Cargo.toml" "src/lib.rs" "src/array.rs" "src/convert.rs" "src/error.rs" "src/foreign.rs" "src/hash.rs" "src/io.rs" "src/num.rs" "src/string.rs");
 
 /// Leave unchanged files alone, so cargo does not rebuild them.
-fn write(p: &Path, text: &str) {
+pub fn write(p: &Path, text: &str) {
     if std::fs::read_to_string(p).is_ok_and(|t| t == text) {
         return;
     }
@@ -27,7 +27,7 @@ fn write(p: &Path, text: &str) {
     }
 }
 
-fn manifest(pr: &Project) -> String {
+pub fn manifest(pr: &Project) -> String {
     let mut deps = pr.deps.clone();
     let mut std = toml::Table::new();
     std.insert("path".into(), pr.std.display().to_string().into());
@@ -43,14 +43,42 @@ fn manifest(pr: &Project) -> String {
     )
 }
 
-/// Compile the program and return the path of the binary.
-pub fn build(pr: &Project, p: &Program, release: bool) -> PathBuf {
-    let out = hesson_codegen::generate(p);
+pub fn write_runtime(pr: &Project) {
     for (f, text) in RUNTIME {
         write(&pr.std.join(f), text);
     }
+}
+
+/// Rust files that the program requires, with the names of their modules.
+fn native(p: &Program) -> Vec<(String, &SourceFile)> {
+    let mut out: Vec<(String, &SourceFile)> = vec![];
+    for f in p.sm.files.iter().filter(|f| f.name.ends_with(".rs")) {
+        let name = Path::new(&f.name).file_stem().unwrap().to_string_lossy().to_string();
+        if !name.starts_with(|c: char| c.is_ascii_lowercase()) || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') || name == "main" {
+            fail(format!("{}: `{name}` cannot be the name of a Rust module", f.name));
+        }
+        if let Some((_, other)) = out.iter().find(|o| o.0 == name) {
+            fail(format!("{} and {} would be the same Rust module", other.name, f.name));
+        }
+        out.push((name, f));
+    }
+    out
+}
+
+/// Compile the program and return the path of the binary.
+pub fn build(pr: &Project, p: &Program, release: bool) -> PathBuf {
+    let out = hesson_codegen::generate(p);
+    write_runtime(pr);
     write(&pr.dir.join("Cargo.toml"), &manifest(pr));
-    write(&pr.dir.join("src/main.rs"), &out.rust);
+    let mut main = out.rust.clone();
+    let native = native(p);
+    let own = native.iter().map(|(n, f)| (n.clone(), f.text.to_string()));
+    for (name, text) in bind::used(pr, &main).into_iter().chain(own) {
+        write(&pr.dir.join(format!("src/{name}.rs")), &text);
+        main.push_str(&format!("\nmod {name};\n"));
+    }
+    write(&pr.dir.join("src/main.rs"), &main);
+    pr.take_lock();
     let mut c = Command::new("cargo");
     c.arg("build").arg("--quiet").arg("--message-format=json").arg("--manifest-path").arg(pr.dir.join("Cargo.toml"));
     c.env("CARGO_TARGET_DIR", &pr.target).stderr(Stdio::piped());
@@ -63,6 +91,7 @@ pub fn build(pr: &Project, p: &Program, release: bool) -> PathBuf {
     };
     let bin = pr.target.join(if release { "release" } else { "debug" }).join(format!("{}{}", pr.name, std::env::consts::EXE_SUFFIX));
     if r.status.success() {
+        pr.keep_lock();
         return bin;
     }
     report(pr, p, &out, &String::from_utf8_lossy(&r.stdout), &String::from_utf8_lossy(&r.stderr));
@@ -72,6 +101,7 @@ pub fn build(pr: &Project, p: &Program, release: bool) -> PathBuf {
 fn report(pr: &Project, p: &Program, out: &hesson_codegen::Output, json: &str, stderr: &str) {
     let mut shown = 0;
     let mut own = false;
+    let mut in_native = false;
     for line in json.lines() {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
         let m = &v["message"];
@@ -79,6 +109,15 @@ fn report(pr: &Project, p: &Program, out: &hesson_codegen::Output, json: &str, s
             continue;
         }
         let Some(sp) = m["spans"].as_array().and_then(|s| s.iter().find(|s| s["is_primary"] == true)) else { continue };
+        // An error in a Rust file of the program is one for its author to read
+        let file = sp["file_name"].as_str().unwrap_or("");
+        if let Some((n, f)) = native(p).iter().find(|(n, _)| file.ends_with(&format!("src/{n}.rs"))) {
+            let text = m["rendered"].as_str().unwrap_or("");
+            eprintln!("{}", text.replace(&format!("src/{n}.rs"), &f.name).trim_end());
+            shown += 1;
+            in_native = true;
+            continue;
+        }
         let at = sp["line_start"].as_u64().unwrap_or(0) as u32;
         let i = out.lines.partition_point(|l| l.0 <= at);
         let code = sp["text"][0]["text"].as_str().unwrap_or("").trim().to_string();
@@ -101,6 +140,9 @@ fn report(pr: &Project, p: &Program, out: &hesson_codegen::Output, json: &str, s
     if shown == 0 {
         // Dependency resolution and linking problems have no source position
         eprint!("{stderr}");
+        return;
+    }
+    if in_native && !own {
         return;
     }
     if own {

@@ -1,0 +1,10 @@
+[package]
+name = "hesson-bind"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Generates Hesson bindings from the public API of a Rust crate"
+
+[dependencies]
+hesson-syntax.workspace = true
+serde_json = "1"

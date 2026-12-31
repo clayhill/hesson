@@ -1,0 +1,79 @@
+require "tiny_box"
+require "./native.rs"
+
+# Handwritten additions to a generated class
+class TinyBox::Shelf
+  extern def shout : String = "native::shout({self}.get().label.as_str())"
+  extern def longest : Int = <<~RUST
+  {
+  let shelf = {self};
+  let shelf = shelf.get();
+  shelf.iter().map(|w| w.text().len()).max().unwrap_or(0)
+  }
+  RUST
+
+  def first = self[0]
+end
+
+def message
+  yield
+  "no error"
+rescue e
+  e.message
+end
+
+shelf = TinyBox::Shelf.new("fruit")
+puts shelf.empty?, shelf.add("apple"), shelf.add("pear"), shelf.size
+puts message { shelf.add("") }
+puts message { shelf.add("strawberries") }
+puts shelf.label
+shelf.label = "food"
+puts shelf.label, shelf.shout, shelf.longest
+
+# A borrowed result keeps its owner, also when nothing else does
+def lost = TinyBox::Shelf.new("x").tap { |s| s.add("kiwi") }.get(0)
+p lost.try { |w| w.after(2).text }
+p shelf["pear"].try { |w| w.text }, shelf[9].nil?, shelf.first.try { |w| w.text }
+puts shelf.to_a.map { |w| w.text }.join(", ")
+
+# The owner cannot change while a borrowed result is alive
+word = shelf.get(0)
+puts message { shelf.add("fig") }
+puts word.try { |w| w.text }
+word = nil
+puts shelf.add("fig")
+
+editor = shelf.edit
+editor.push("plum").push("lime")
+puts message { shelf.size }
+editor.push("nut")
+editor = nil
+puts shelf.size
+p shelf.counts.to_a.sort
+
+# Blocks
+p shelf.visit { |w| w.text.size }
+kept = [] of TinyBox::Word
+shelf.visit { |w| kept << w; nil }
+puts message { kept[0].text }
+p shelf.visit { |w| w.after(1).after(1).text }
+parts = shelf.visit { |w| w.after(1) }
+puts message { parts[0].text }
+puts message { shelf.visit { |w| raise "stop at #{w.text}" } }
+puts shelf.size
+
+# Settings by value
+setup = TinyBox::Setup.new
+done = setup.size(3).name("crate")
+puts done.describe, TinyBox::Setup.new.name(nil).describe
+puts message { setup.describe }
+puts message { done.size(300) }
+
+# Copies, comparison, enums, plain functions
+copy = shelf.dup
+puts copy == shelf, copy.add("nut"), copy == shelf
+problem = TinyBox::Problem.too_long(12)
+puts problem.to_s, problem.empty?, problem.too_long?, problem.as_too_long, problem == TinyBox::Problem.empty
+puts TinyBox.total([1, 2, 3])
+p copy.into_words
+puts TinyBox::Shelf.default.label.empty?

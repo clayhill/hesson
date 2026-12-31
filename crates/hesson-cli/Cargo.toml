@@ -9,6 +9,7 @@ description = "The hsn command-line tool"
 hesson-syntax.workspace = true
 hesson-typeck.workspace = true
 hesson-codegen.workspace = true
+hesson-bind.workspace = true
 serde_json = "1"
 toml = "0.8"
 

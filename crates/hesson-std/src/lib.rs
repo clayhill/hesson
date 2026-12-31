@@ -7,6 +7,7 @@
 mod array;
 mod convert;
 mod error;
+mod foreign;
 mod hash;
 mod io;
 mod num;
@@ -15,6 +16,7 @@ mod string;
 pub use array::*;
 pub use convert::*;
 pub use error::*;
+pub use foreign::*;
 pub use hash::Hash;
 pub use io::*;
 pub use num::*;

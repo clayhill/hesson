@@ -344,6 +344,12 @@ impl Gen<'_> {
             }
         }
         self.types_out[slot] = format!("#[derive({derive})]\npub enum {name} {{\n{body}}}\n");
+        // Lets `[name, 3, nil]` go to a crate that takes values of any simple type
+        let simple = |t: &Ty| *t == Ty::Nil || [INT, FLOAT, STR, BOOL, SYM].iter().any(|c| t.is(*c));
+        if ts.iter().all(simple) {
+            let arms: String = variants.iter().map(|v| format!("{name}::{v}(v) => v.scalar(), ")).collect();
+            self.types_out[slot] += &format!("impl rt::ToScalar for {name} {{ fn scalar(&self) -> rt::Scalar {{ match self {{ {arms}}} }} }}\n");
+        }
         (name, variants)
     }
 

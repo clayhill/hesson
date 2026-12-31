@@ -23,32 +23,58 @@ fn sanitize(n: &str) -> String {
     if s.starts_with(|c: char| c.is_ascii_alphabetic()) { s } else { format!("hsn_{s}") }
 }
 
+fn settings(root: &Path) -> toml::Table {
+    let file = root.join("Hesson.toml");
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|e| fail(format!("cannot read {}: {e}", file.display())));
+    text.parse().unwrap_or_else(|e| fail(format!("{}: {e}", file.display())))
+}
+
 impl Project {
+    fn locks(&self) -> (PathBuf, PathBuf) {
+        (self.std.with_file_name("Cargo.lock"), self.dir.join("Cargo.lock"))
+    }
+    /// Bindings and programs of a project must agree on the versions of crates.
+    pub fn take_lock(&self) {
+        let (shared, own) = self.locks();
+        if !self.deps.is_empty() {
+            if shared.is_file() && std::fs::read(&shared).ok() != std::fs::read(&own).ok() {
+                let _ = std::fs::copy(shared, own);
+            }
+        }
+    }
+    pub fn keep_lock(&self) {
+        let (shared, own) = self.locks();
+        if !self.deps.is_empty() && std::fs::read(&shared).ok() != std::fs::read(&own).ok() {
+            let _ = std::fs::copy(own, shared);
+        }
+    }
+
+    pub fn in_root(root: &Path, name: &str) -> Project {
+        let mut deps = match settings(root).get("dependencies") {
+            None => toml::Table::new(),
+            Some(toml::Value::Table(d)) => d.clone(),
+            Some(_) => fail(format!("{}: `dependencies` must be a table", root.join("Hesson.toml").display())),
+        };
+        // Paths are relative to the project, not to the generated crate
+        for (_, d) in deps.iter_mut() {
+            if let Some(toml::Value::String(p)) = d.get_mut("path") {
+                *p = root.join(&*p).display().to_string();
+            }
+        }
+        let out = root.join(".hesson");
+        Project { name: name.into(), dir: out.join(name), target: out.join("target"), std: out.join("hesson-std"), deps }
+    }
     pub fn of(entry: &Path) -> Project {
         let entry = entry.canonicalize().unwrap();
         let stem = sanitize(&entry.file_stem().unwrap().to_string_lossy());
         if let Some(root) = find_root(entry.parent().unwrap()) {
-            let file = root.join("Hesson.toml");
-            let text = std::fs::read_to_string(&file).unwrap_or_else(|e| fail(format!("cannot read {}: {e}", file.display())));
-            let t: toml::Table = text.parse().unwrap_or_else(|e| fail(format!("{}: {e}", file.display())));
+            let t = settings(&root);
             let name = t.get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str());
             let name = match name {
                 Some(n) if entry == root.join("src/main.hsn") => sanitize(n),
                 _ => stem,
             };
-            let mut deps = match t.get("dependencies") {
-                None => toml::Table::new(),
-                Some(toml::Value::Table(d)) => d.clone(),
-                Some(_) => fail(format!("{}: `dependencies` must be a table", file.display())),
-            };
-            // Paths are relative to the project, not to the generated crate
-            for (_, d) in deps.iter_mut() {
-                if let Some(toml::Value::String(p)) = d.get_mut("path") {
-                    *p = root.join(&*p).display().to_string();
-                }
-            }
-            let out = root.join(".hesson");
-            return Project { dir: out.join(&name), target: out.join("target"), std: out.join("hesson-std"), name, deps };
+            return Project::in_root(&root, &name);
         }
         // Loose files build in a cache directory that shares the compiled runtime
         let cache = std::env::var_os("HESSON_CACHE").and_then(|p| std::path::absolute(p).ok()).unwrap_or_else(|| {
@@ -69,7 +95,7 @@ pub fn create(name: &str) {
     }
     let pkg = sanitize(&dir.file_name().map_or("app".into(), |n| n.to_string_lossy()));
     let files = [
-        ("Hesson.toml", format!("[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\n\n# Crates from crates.io, for use in `extern def`\n[dependencies]\n")),
+        ("Hesson.toml", format!("[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\n\n# Crates from crates.io; `require \"name\"` makes one available\n[dependencies]\n")),
         (".gitignore", ".hesson/\n".into()),
         ("src/greeter.hsn", "class Greeter\n  attr_reader :name\n\n  def initialize(@name : String)\n  end\n\n  def greeting\n    \"Hello, #{name}!\"\n  end\nend\n".into()),
         ("src/main.hsn", "require \"./greeter\"\n\nputs Greeter.new(\"Hesson\").greeting\n".into()),

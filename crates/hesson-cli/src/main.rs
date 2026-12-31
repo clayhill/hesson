@@ -1,4 +1,5 @@
 //! `hsn`, the Hesson command-line tool.
+mod bind;
 mod project;
 mod rustc;
 
@@ -26,6 +27,7 @@ Usage: hsn <command> [options]
   test [files]          run *_spec.hsn files
   fmt [files]           fix indentation; --check only reports
   emit [file]           print the generated Rust
+  bind <crate>          show what a crate offers to Hesson
 
 Options for run, build and test:
   --release             optimise the program";
@@ -113,6 +115,10 @@ fn real_main() {
             let body = rust.split("static FILES").next().unwrap();
             print!("{}", rustc::pretty(body));
         }
+        "bind" => match args.first() {
+            Some(n) => bind::show(n),
+            None => fail("usage: hsn bind <crate>"),
+        },
         "test" => test(args, release),
         "fmt" => format_files(args, only_check),
         "help" | "--help" | "-h" => println!("{USAGE}"),
@@ -160,58 +166,87 @@ fn stop(d: &Diag, sm: &SourceMap) -> ! {
 }
 
 /// Read a file and everything it requires; dependencies come first.
-fn load(sm: &mut SourceMap, path: &Path, seen: &mut HashSet<PathBuf>, out: &mut Vec<Vec<Expr>>, from: Option<Span>) {
-    let bad = |sm: &SourceMap, why: String| match from {
-        Some(s) => stop(&Diag::new(s, why), sm),
-        None => fail(why),
-    };
-    let Ok(real) = path.canonicalize() else {
-        bad(sm, format!("cannot find {}", path.display()))
-    };
-    if !seen.insert(real) {
-        return;
-    }
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) => bad(sm, format!("cannot read {}: {e}", path.display())),
-    };
-    let f = sm.add(&path.display().to_string(), &text, false, None);
-    let ast = match parser::parse_file(sm, f) {
-        Ok(a) => a,
-        Err(d) => stop(&d, sm),
-    };
-    for e in &ast {
-        if let ExprKind::Require(r) = &e.kind {
-            let mut p = path.parent().unwrap_or(Path::new("")).join(r.trim_start_matches("./"));
-            if p.extension().is_none_or(|e| e != "hsn") {
-                p.as_mut_os_string().push(".hsn");
-            }
-            load(sm, &p, seen, out, Some(e.span));
-        }
-    }
-    out.push(ast);
+/// Reads a program and everything it requires.
+#[derive(Default)]
+struct Loader {
+    sm: SourceMap,
+    prelude: Vec<Vec<Expr>>,
+    user: Vec<Vec<Expr>>,
+    seen: HashSet<PathBuf>,
 }
 
-fn internal(sm: &mut SourceMap, name: &str, text: &str) -> Vec<Expr> {
-    let f = sm.add(name, text, true, None);
-    parser::parse_file(sm, f).unwrap_or_else(|d| stop(&d, sm))
+impl Loader {
+    fn load(&mut self, path: &Path, from: Option<Span>) {
+        let bad = |sm: &SourceMap, why: String| match from {
+            Some(s) => stop(&Diag::new(s, why), sm),
+            None => fail(why),
+        };
+        let Ok(real) = path.canonicalize() else {
+            bad(&self.sm, format!("cannot find {}", path.display()))
+        };
+        if !self.seen.insert(real) {
+            return;
+        }
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => bad(&self.sm, format!("cannot read {}: {e}", path.display())),
+        };
+        let f = self.sm.add(&path.display().to_string(), &text, false, None);
+        // Rust next to the program: `rustc::build` compiles it as a module
+        if path.extension().is_some_and(|e| e == "rs") {
+            return;
+        }
+        let ast = parser::parse_file(&self.sm, f).unwrap_or_else(|d| stop(&d, &self.sm));
+        for e in &ast {
+            if let ExprKind::Require(r) = &e.kind {
+                self.require(path, r, e.span);
+            }
+        }
+        self.user.push(ast);
+    }
+
+    fn require(&mut self, path: &Path, r: &str, at: Span) {
+        // `require "regex"` is a crate, `require "./regex"` a file
+        if let Some((root, name)) = bind::wanted(path, r) {
+            let p = bind::file(&root, &name).unwrap_or_else(|why| stop(&Diag::new(at, why), &self.sm));
+            return self.load(&p, Some(at));
+        }
+        let mut p = path.parent().unwrap_or(Path::new("")).join(r.trim_start_matches("./"));
+        if p.extension().is_none_or(|e| e != "hsn" && e != "rs") {
+            p.as_mut_os_string().push(".hsn");
+        }
+        if !r.contains(['/', '.']) {
+            if !p.exists() {
+                let d = Diag::new(at, format!("cannot find {}", p.display()));
+                let d = d.help(format!("if `{r}` is a crate, add it to [dependencies] in Hesson.toml"));
+                stop(&d, &self.sm);
+            }
+        }
+        self.load(&p, Some(at))
+    }
+
+    fn internal(&mut self, name: &str, text: &str) -> Vec<Expr> {
+        let f = self.sm.add(name, text, true, None);
+        parser::parse_file(&self.sm, f).unwrap_or_else(|d| stop(&d, &self.sm))
+    }
 }
 
 fn analyse(entry: &Path, specs: &[PathBuf]) -> Program {
-    let mut sm = SourceMap::default();
-    let mut prelude = vec![internal(&mut sm, "<prelude>", PRELUDE)];
-    let mut user = vec![];
-    let mut seen = HashSet::new();
+    let mut l = Loader::default();
+    let ast = l.internal("<prelude>", PRELUDE);
+    l.prelude.push(ast);
     if specs.is_empty() {
-        load(&mut sm, entry, &mut seen, &mut user, None);
+        l.load(entry, None);
     } else {
-        prelude.push(internal(&mut sm, "<spec>", SPEC));
+        let ast = l.internal("<spec>", SPEC);
+        l.prelude.push(ast);
         for s in specs {
-            load(&mut sm, s, &mut seen, &mut user, None);
+            l.load(s, None);
         }
-        user.push(internal(&mut sm, "<spec end>", "Spec.finish"));
+        let ast = l.internal("<spec end>", "Spec.finish");
+        l.user.push(ast);
     }
-    match check(Input { sm, prelude, user }) {
+    match check(Input { sm: l.sm, prelude: l.prelude, user: l.user }) {
         Ok(p) => p,
         Err((d, sm)) => stop(&d, &sm),
     }

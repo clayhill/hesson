@@ -97,6 +97,41 @@ fn project() {
     assert_eq!(output(hsn().current_dir(&demo).arg("run")), ("HI\n#<RuntimeError: empty>\ntoto\ntoo big\nstuck\n".into(), true));
 }
 
+/// Bindings generated from a crate that has a bit of everything.
+#[test]
+fn crates() {
+    let tmp = root().join("target/test-crates");
+    let _ = std::fs::remove_dir_all(&tmp);
+    let krate = tmp.join("tiny-box");
+    for d in [krate.join("src"), tmp.join("app/src")] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(krate.join("Cargo.toml"), "[package]\nname = \"tiny-box\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[workspace]\n").unwrap();
+    std::fs::copy(root().join("tests/crate/lib.rs"), krate.join("src/lib.rs")).unwrap();
+    let app = tmp.join("app");
+    std::fs::write(app.join("Hesson.toml"), "[package]\nname = \"app\"\n[dependencies]\ntiny-box = { path = \"../tiny-box\" }\n").unwrap();
+    for f in ["main.hsn", "native.rs"] {
+        std::fs::copy(root().join("tests/crate").join(f), app.join("src").join(f)).unwrap();
+    }
+    let want = std::fs::read_to_string(root().join("tests/crate/main.out")).unwrap();
+    let run = || {
+        let (o, ok) = output(hsn().current_dir(&app).arg("run"));
+        (o.replace("Reading the crate tiny-box, once...\n", ""), ok)
+    };
+    assert_eq!(run(), (want, true));
+
+    let (text, ok) = output(hsn().current_dir(&app).args(["bind", "tiny_box"]));
+    assert!(ok);
+    let left: String = text.lines().filter_map(|l| l.strip_prefix("# Left out: ")).map(|l| format!("{l}\n")).collect();
+    assert_eq!(left, std::fs::read_to_string(root().join("tests/crate/left_out.txt")).unwrap());
+
+    // A change in a local crate shows up at once
+    let lib = std::fs::read_to_string(krate.join("src/lib.rs")).unwrap();
+    std::fs::write(krate.join("src/lib.rs"), lib + "\npub fn added() -> i32 { 7 }\n").unwrap();
+    std::fs::write(app.join("src/main.hsn"), "require \"tiny_box\"\nputs TinyBox.added\n").unwrap();
+    assert_eq!(run(), ("7\n".into(), true));
+}
+
 #[test]
 fn formatting() {
     let dir = root().join("target/test-fmt");

@@ -11,6 +11,7 @@ license = "MIT OR Apache-2.0"
 hesson-syntax = { path = "crates/hesson-syntax" }
 hesson-macro = { path = "crates/hesson-macro" }
 hesson-typeck = { path = "crates/hesson-typeck" }
+hesson-bind = { path = "crates/hesson-bind" }
 hesson-codegen = { path = "crates/hesson-codegen" }
 
 [profile.dev]

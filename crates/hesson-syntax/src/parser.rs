@@ -650,6 +650,11 @@ impl<'a> Parser<'a> {
                             self.pos -= 1;
                             "call".into()
                         }
+                        // `found&.[](1)`
+                        Tok::Op("[") if self.is_op("]") => {
+                            self.next();
+                            "[]".into()
+                        }
                         Tok::Op("+") => "+".into(),
                         Tok::Op("-") => "-".into(),
                         _ => {

@@ -1,0 +1,7 @@
+1 unsafe functions
+.leak (a parameter that must live for the whole program)
+.leak_any (it has rules for lifetimes)
+Borrowing#keep (it ties the lifetimes of its parameters together)
+Borrowing#keep_word (it ties the lifetimes of its parameters together)
+Shelf#later (it is async)
+Shelf#raw (a raw pointer)
