@@ -76,6 +76,12 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
    Measure it at 10,000 and 50,000 lines too. Then add incremental checking and generate
    Rust in pieces, so that a small change does not rebuild everything. Every run checks
    the whole program today, and the language server needs this first.
+   *Done, except that checking is not incremental: it became fast enough without. A check
+   takes 0.1 s at 10,000 lines and 0.6 s at 50,000, and a build after an edit 0.9 s and
+   3.2 s. Before, `hsn` gave up on the 10,000 lines we tried.
+   [DESIGN.md](DESIGN.md#large-programs) has the rest.* Still open:
+   - Keep the types of unchanged methods, if programs get so large that it matters.
+   - `rustc` goes through the whole program for every build.
 8. **Language server and local playground.** Both need the type of every expression, so
    build that part once.
    - `hesson-lsp`: live errors, hover types, go to definition.

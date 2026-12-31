@@ -1,5 +1,6 @@
 //! Collects declarations, expands macros and drives inference.
 use crate::hir::*;
+use crate::unify::Undo;
 use crate::unify::Slot;
 use hesson_macro::{Env, TypeInfo, Val};
 use hesson_syntax::ast::*;
@@ -89,6 +90,15 @@ pub struct Obj {
     pub ivars: Vec<(String, Ty)>,
 }
 
+/// The instances of one method.
+#[derive(Default)]
+pub struct Insts {
+    /// By the types of `self` and the arguments
+    pub closed: HashMap<Vec<Option<Ty>>, Vec<InstId>>,
+    /// Those with types that are not known yet
+    pub open: Vec<InstId>,
+}
+
 pub struct Checker {
     pub sm: SourceMap,
     pub classes: Vec<Class>,
@@ -143,13 +153,21 @@ pub struct Checker {
     /// `when` tests, with whether the method may get values that such a test never matches
     pub whens: HashMap<Span, bool>,
     pub subst: Vec<Option<Ty>>,
+    /// Set while something is tried out
+    pub undo: Option<Undo>,
+    /// A type was widened after it had been used. The rest of the round looks for more of those,
+    /// and then inference starts over. Errors do not count until it runs without this.
+    pub stale: bool,
+    pub repinned: bool,
+    /// Literals widened since the last `repin`
+    pub pinned: Vec<Span>,
     pub progress: usize,
     /// How many type variables there were when this round of `settle` began
     pub round_vars: usize,
     pub round_insts: usize,
     pub insts: Vec<Inst>,
     pub states: Vec<InstState>,
-    pub by_def: HashMap<*const Def, Vec<InstId>>,
+    pub by_def: HashMap<*const Def, Insts>,
     pub objs: Vec<Obj>,
     pub globals: Vec<Global>,
     pub global_state: Vec<Option<State>>,
@@ -205,6 +223,10 @@ pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
         global_fx: HashMap::new(),
         keys: vec![],
         subst: vec![],
+        undo: None,
+        stale: false,
+        repinned: false,
+        pinned: vec![],
         progress: 0,
         round_vars: 0,
         round_insts: 0,
@@ -270,6 +292,7 @@ impl Checker {
             self.trace_reset();
             self.reset();
             match self.infer_program() {
+                _ if self.stale => {}
                 Ok(main) => return Ok(main),
                 Err(Stop::Err(d)) | Err(Stop::Stuck(d)) => {
                     // Trying `[]` as a list of nil is a guess; do not report what follows from it
@@ -287,6 +310,14 @@ impl Checker {
 
     fn reset(&mut self) {
         self.subst.clear();
+        self.undo = None;
+        self.pinned.clear();
+        self.stale = false;
+        if std::mem::take(&mut self.repinned) {
+            self.global_over.clear();
+            self.ret_over.clear();
+            self.param_over.clear();
+        }
         self.origins.clear();
         self.links.clear();
         self.looking = false;

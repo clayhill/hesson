@@ -1,5 +1,5 @@
 //! Turning Hesson names into Rust names.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Rust prelude names that a class must not shadow.
 pub const TYPES: &[&str] = &[
@@ -81,19 +81,27 @@ pub fn constant(n: &str) -> String {
 }
 
 /// Hands out unique names.
-pub struct Names(HashSet<String>);
+pub struct Names {
+    taken: HashSet<String>,
+    /// The number to try next, by name
+    next: HashMap<String, usize>,
+}
 
 impl Names {
     pub fn new(reserved: &[&str]) -> Self {
-        Names(reserved.iter().map(|s| s.to_string()).collect())
+        Names { taken: reserved.iter().map(|s| s.to_string()).collect(), next: HashMap::new() }
     }
     pub fn pick(&mut self, base: &str) -> String {
-        let mut n = base.to_string();
-        let mut i = 2;
-        while !self.0.insert(n.clone()) {
-            n = format!("{base}_{i}");
-            i += 1;
+        if self.taken.insert(base.into()) {
+            return base.into();
         }
-        n
+        let i = self.next.entry(base.into()).or_insert(2);
+        loop {
+            let n = format!("{base}_{i}");
+            *i += 1;
+            if self.taken.insert(n.clone()) {
+                return n;
+            }
+        }
     }
 }

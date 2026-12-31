@@ -668,6 +668,25 @@ impl Checker {
         }
     }
 
+    /// Instances of a method that may have these types (`self` first).
+    fn known_insts(&mut self, d: *const Def, types: &[Option<Ty>]) -> Vec<InstId> {
+        let Some(mut all) = self.by_def.remove(&d) else { return vec![] };
+        // File those whose types are complete by now. Nothing changes them any more.
+        all.open.retain(|&i| {
+            let ts: Vec<Option<Ty>> = [&self.insts[i].self_ty].into_iter().chain(&self.insts[i].args).map(|t| t.as_ref().map(|t| self.resolve(t))).collect();
+            let open = ts.iter().flatten().any(|t| self.has_vars(t));
+            if !open {
+                all.closed.entry(ts).or_default().push(i);
+            }
+            open
+        });
+        let mut out = all.closed.get(types).cloned().unwrap_or_default();
+        out.extend(&all.open);
+        out.sort();
+        self.by_def.insert(d, all);
+        out
+    }
+
     /// The source text of a value if it is one word, to use in an example.
     fn word(&self, s: Span, other: &str) -> String {
         let t = self.sm.text(s);
@@ -934,7 +953,7 @@ impl Checker {
             let h = match f(self, fx, hx(HKind::Local(l), t, sp)) {
                 // Only a class that exists at run time has to understand the call. A base class
                 // like `Node` often leaves its methods to its subclasses.
-                Err(Stop::Err(_)) if d > EXCEPTION && !self.created.contains(&d) && !self.live.contains(&d) => {
+                Err(Stop::Err(_)) if !self.stale && d > EXCEPTION && !self.created.contains(&d) && !self.live.contains(&d) => {
                     self.dead.insert(d);
                     return Err(Stop::Restart);
                 }
@@ -1803,14 +1822,15 @@ impl Checker {
         let me = self_ty.as_ref().map(|t| self.resolve(t));
         // Reuse an instance with the same types. With a block, only a recursive call can.
         let mut found = None;
-        for &i in self.by_def.get(&Rc::as_ptr(&d)).into_iter().flatten() {
+        let mine: Vec<Option<Ty>> = std::iter::once(me.clone()).chain(atys.iter().map(|a| a.as_ref().map(|t| self.resolve(t)))).collect();
+        for i in self.known_insts(Rc::as_ptr(&d), &mine) {
             let n = &self.insts[i];
             if self.states[i].state == State::Dropped || n.args.len() != atys.len() {
                 continue;
             }
             let same = n.on_self == on_self
                 && n.self_ty.as_ref().map(|t| self.resolve(t)) == me
-                && n.args.iter().map(|a| a.as_ref().map(|t| self.resolve(t))).eq(atys.iter().map(|a| a.as_ref().map(|t| self.resolve(t))))
+                && n.args.iter().map(|a| a.as_ref().map(|t| self.resolve(t))).eq(mine[1..].iter().cloned())
                 && n.block.is_some() == has_block
                 && (!has_block || self.states[i].state == State::Running);
             if same {
@@ -1899,7 +1919,7 @@ impl Checker {
                         self.insts[i].ret = self.freshen(&t);
                     }
                 }
-                self.by_def.entry(Rc::as_ptr(&d)).or_default().push(i);
+                self.by_def.entry(Rc::as_ptr(&d)).or_default().open.push(i);
                 i
             }
         };
@@ -1922,7 +1942,7 @@ impl Checker {
                     let set = sig.is_none() && !matches!(self.shallow(&r), Ty::Var(_) | Ty::Void);
                     match self.proc_arg(fx, b, p, *r) {
                         // `Again`: nil and a value, which only a wider type could hold
-                        Err(Stop::Err(_) | Stop::Again) if set && self.void_blocks.insert(Rc::as_ptr(&d)) => return Err(Stop::Restart),
+                        Err(Stop::Err(_) | Stop::Again) if set && !self.stale && self.void_blocks.insert(Rc::as_ptr(&d)) => return Err(Stop::Restart),
                         r => r?,
                     }
                 }
@@ -2041,7 +2061,8 @@ impl Checker {
         match self.join(&a[0], &b[0]) {
             Some(j) if self.param_over.get(&slot) != Some(&Ty::array(j.clone())) => {
                 self.param_over.insert(slot, Ty::array(j));
-                Err(Stop::Restart)
+                self.stale = true;
+                Ok(())
             }
             _ => Ok(()),
         }

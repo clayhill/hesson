@@ -32,6 +32,9 @@ fn settings(root: &Path) -> toml::Table {
 }
 
 impl Project {
+    pub fn binary(&self, release: bool) -> PathBuf {
+        self.target.join(if release { "release" } else { "debug" }).join(format!("{}{}", self.name, std::env::consts::EXE_SUFFIX))
+    }
     fn locks(&self) -> (PathBuf, PathBuf) {
         // Cargo drops what a program does not use, so each set of libraries has its own file
         let name = if self.libs.is_empty() { "Cargo.lock".into() } else { format!("Cargo-{}.lock", self.libs.join("-")) };

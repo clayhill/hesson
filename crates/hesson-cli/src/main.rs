@@ -3,6 +3,7 @@ mod bind;
 mod pattern;
 mod project;
 mod rustc;
+mod stamp;
 
 use hesson_syntax::ast::{Expr, ExprKind};
 use hesson_syntax::{fmt, parser, Diag, SourceMap, Span};
@@ -121,7 +122,7 @@ fn real_main() {
         }
         "emit" => {
             let rust = hesson_codegen::generate(&analyse(&entry(args.pop()), &[])).rust;
-            let body = rust.split("static FILES").next().unwrap();
+            let body = rust.split("pub static FILES").next().unwrap();
             print!("{}", rustc::pretty(body));
         }
         "bind" => match args.first() {
@@ -295,8 +296,14 @@ fn analyse(entry: &Path, specs: &[PathBuf]) -> Program {
 }
 
 fn compile(entry: &Path, release: bool) -> PathBuf {
+    let pr = Project::of(entry);
+    if let Some(bin) = stamp::fresh(&pr, release) {
+        return bin;
+    }
     let p = analyse(entry, &[]);
-    rustc::build(Project::of(entry), &p, release)
+    let bin = rustc::build(Project::of(entry), &p, release);
+    stamp::save(&pr, &p.sm, release);
+    bin
 }
 
 fn walk(dir: &Path, want: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) {

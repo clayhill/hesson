@@ -241,6 +241,9 @@ impl Checker {
         // Methods that are still waiting may make sense once ambiguities get a default.
         // Take the newest first: what it settles can make the others clear by themselves.
         while self.pending() > 0 {
+            if self.stale {
+                return Err(Stop::Restart);
+            }
             self.force = true;
             let waiting: Vec<InstId> = (0..self.insts.len()).rev().filter(|i| self.states[*i].state == State::Pending).collect();
             let mut settled = false;
@@ -638,11 +641,13 @@ impl Checker {
         if matches!(self.shallow(&ty), Ty::Var(_)) && matches!(self.shallow(target), Ty::Nil | Ty::Opt(_)) {
             self.known(&ty, span)?;
         }
-        if let Ok(h) = self.try_coerce(h, target) {
-            return Ok(h);
-        }
+        let h = match self.try_coerce(h, target) {
+            Ok(h) => return Ok(h),
+            Err(h) => h,
+        };
         if self.even_out(&ty, target, true) {
-            return Err(self.repin(None));
+            self.repin(None);
+            return Ok(self.pretend(h, target));
         }
         let t = self.resolve(target);
         let j = if t.is(INT) && self.shallow(&ty).is(FLOAT) { Some(Ty::float()) } else { self.join(&t, &ty) };
@@ -656,7 +661,8 @@ impl Checker {
                 if self.states[id].ret_used {
                     let key = self.states[id].key.clone();
                     self.ret_over.insert(key, j);
-                    return Err(Stop::Restart);
+                    self.stale = true;
+                    return Ok(self.pretend(h, target));
                 }
                 fx.over.insert(slot, j);
                 Err(Stop::Again)
@@ -667,7 +673,8 @@ impl Checker {
             }
             _ => {
                 self.global_over.insert(slot, j);
-                Err(Stop::Restart)
+                self.stale = true;
+                Ok(self.pretend(h, target))
             }
         }
     }
@@ -1498,7 +1505,10 @@ impl Checker {
 
     /// Do these values have no type in common? Binds no variables.
     pub fn mixed(&mut self, hs: &[HExpr]) -> bool {
-        let saved = (self.subst.clone(), self.progress, self.links.clone());
+        self.try_out(|s| s.mixed_items(hs))
+    }
+
+    fn mixed_items(&mut self, hs: &[HExpr]) -> bool {
         let mut acc = Ty::Never;
         let mut ok = true;
         for h in hs {
@@ -1513,7 +1523,6 @@ impl Checker {
                 None => ok = false,
             }
         }
-        (self.subst, self.progress, self.links) = saved;
         !ok
     }
 

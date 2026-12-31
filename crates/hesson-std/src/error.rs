@@ -6,9 +6,32 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe, Location};
 
 type Payload = Box<dyn Any + Send>;
 
+/// Per generated file, by its name without `.rs`: a line, and the file and line it came from.
+pub type Lines = &'static [(&'static str, &'static [(u32, u32, u32)])];
+
+/// A place in the generated code.
+#[derive(Clone, Copy)]
+pub struct At(&'static str, u32);
+
+impl At {
+    #[track_caller]
+    fn caller() -> At {
+        let l = Location::caller();
+        At(l.file(), l.line())
+    }
+
+    fn source(self, files: &[&'static str], lines: Lines) -> Option<(&'static str, u32)> {
+        let name = self.0.rsplit(['/', '\\']).next()?.strip_suffix(".rs")?;
+        let lines = lines.iter().find(|l| l.0 == name)?.1;
+        let (_, f, l) = *lines.get(lines.partition_point(|l| l.0 <= self.1).checked_sub(1)?)?;
+        // Library code has line 0
+        (l > 0).then(|| (files[f as usize], l))
+    }
+}
+
 struct Raised {
     value: Box<dyn Any>,
-    line: u32,
+    at: At,
 }
 // SAFETY: a panic payload must be Send because panics can cross threads. A
 // Hesson program runs on one thread, and `run` never lets a payload leave it.
@@ -18,7 +41,7 @@ unsafe impl Send for Raised {}
 struct Native {
     kind: &'static str,
     msg: String,
-    line: u32,
+    at: At,
 }
 
 /// `break` or `return` leaving a closure.
@@ -31,22 +54,22 @@ pub const BREAK: u8 = 0;
 pub const RETURN: u8 = 1;
 
 thread_local! {
-    static LAST_PANIC: RefCell<(String, u32)> = const { RefCell::new((String::new(), 0)) };
+    static LAST_PANIC: RefCell<(String, At)> = const { RefCell::new((String::new(), At("", 0))) };
     static NEXT_ID: Cell<u64> = const { Cell::new(0) };
 }
 
 #[track_caller]
 pub fn raise<E: 'static>(value: E) -> ! {
-    raise_at(value, Location::caller().line())
+    raise_at(value, At::caller())
 }
-pub fn raise_at<E: 'static>(value: E, line: u32) -> ! {
-    resume_unwind(Box::new(Raised { value: Box::new(value), line }))
+pub fn raise_at<E: 'static>(value: E, at: At) -> ! {
+    resume_unwind(Box::new(Raised { value: Box::new(value), at }))
 }
 
 #[cold]
 #[track_caller]
 pub fn error(kind: &'static str, msg: impl Into<String>) -> ! {
-    resume_unwind(Box::new(Native { kind, msg: msg.into(), line: Location::caller().line() }))
+    resume_unwind(Box::new(Native { kind, msg: msg.into(), at: At::caller() }))
 }
 
 #[track_caller]
@@ -85,8 +108,8 @@ pub fn resume<T>(r: Result<T, Caught>) -> T {
     }
 }
 
-fn panic_text(p: &Payload) -> (&'static str, String, u32) {
-    let (msg, line) = LAST_PANIC.with(|l| l.borrow().clone());
+fn panic_text(p: &Payload) -> (&'static str, String, At) {
+    let (msg, at) = LAST_PANIC.with(|l| l.borrow().clone());
     let msg = if let Some(s) = p.downcast_ref::<&str>() {
         s.to_string()
     } else if let Some(s) = p.downcast_ref::<String>() {
@@ -95,30 +118,30 @@ fn panic_text(p: &Payload) -> (&'static str, String, u32) {
         msg
     };
     if msg.ends_with("with overflow") {
-        ("OverflowError", "the result does not fit in 64 bits".into(), line)
+        ("OverflowError", "the result does not fit in 64 bits".into(), at)
     } else {
-        ("RuntimeError", msg, line)
+        ("RuntimeError", msg, at)
     }
 }
 
 impl Caught {
     /// The exception object and the line it was raised on.
-    pub fn exception<E: 'static>(self, wrap: impl FnOnce(Str, Str) -> E) -> (E, u32) {
+    pub fn exception<E: 'static>(self, wrap: impl FnOnce(Str, Str) -> E) -> (E, At) {
         let p = match self.0.downcast::<Raised>() {
             Ok(r) => {
-                let line = r.line;
+                let at = r.at;
                 match r.value.downcast::<E>() {
-                    Ok(e) => return (*e, line),
+                    Ok(e) => return (*e, at),
                     Err(_) => unreachable!("only exceptions are raised"),
                 }
             }
             Err(p) => p,
         };
-        let (kind, msg, line) = match p.downcast_ref::<Native>() {
-            Some(n) => (n.kind, n.msg.clone(), n.line),
+        let (kind, msg, at) = match p.downcast_ref::<Native>() {
+            Some(n) => (n.kind, n.msg.clone(), n.at),
             None => panic_text(&p),
         };
-        (wrap(Str::from(kind), Str::from(msg)), line)
+        (wrap(Str::from(kind), Str::from(msg)), at)
     }
 }
 
@@ -157,11 +180,11 @@ impl Escape {
 
 pub(crate) struct Exit(pub i32);
 
-/// Entry point of every program. `lines` maps generated lines to source lines.
-pub fn run(main: fn(), files: &'static [&'static str], lines: &'static [(u32, u32, u32)], report: fn(&dyn Any) -> Option<String>) -> ! {
+/// Entry point of every program.
+pub fn run(main: fn(), files: &'static [&'static str], lines: Lines, report: fn(&dyn Any) -> Option<String>) -> ! {
     std::panic::set_hook(Box::new(|info| {
-        let line = info.location().map_or(0, |l| l.line());
-        LAST_PANIC.with(|l| *l.borrow_mut() = (info.payload_as_str().unwrap_or("panic").to_string(), line));
+        let at = info.location().map_or(At("", 0), |l| At(l.file(), l.line()));
+        LAST_PANIC.with(|l| *l.borrow_mut() = (info.payload_as_str().unwrap_or("panic").to_string(), at));
     }));
     // Recursive code needs far more stack than the default 8 MB; it is only reserved, not used
     let t = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
@@ -171,26 +194,22 @@ pub fn run(main: fn(), files: &'static [&'static str], lines: &'static [(u32, u3
         if let Some(e) = p.downcast_ref::<Exit>() {
             return e.0;
         }
-        let (text, line) = match p.downcast_ref::<Raised>() {
+        let (text, at) = match p.downcast_ref::<Raised>() {
             Some(r) => {
                 let text = catch_unwind(AssertUnwindSafe(|| report(&*r.value)));
-                (text.ok().flatten().unwrap_or_else(|| "exception".into()), r.line)
+                (text.ok().flatten().unwrap_or_else(|| "exception".into()), r.at)
             }
             None => {
-                let (kind, msg, line) = match p.downcast_ref::<Native>() {
-                    Some(n) => (n.kind, n.msg.clone(), n.line),
+                let (kind, msg, at) = match p.downcast_ref::<Native>() {
+                    Some(n) => (n.kind, n.msg.clone(), n.at),
                     None => panic_text(&p),
                 };
-                (format!("{msg} ({kind})"), line)
+                (format!("{msg} ({kind})"), at)
             }
         };
         eprintln!("Unhandled exception: {text}");
-        let i = lines.partition_point(|l| l.0 <= line);
-        if line > 0 && i > 0 {
-            let (_, f, l) = lines[i - 1];
-            if l > 0 {
-                eprintln!("  at {}:{l}", files[f as usize]);
-            }
+        if let Some((file, line)) = at.source(files, lines) {
+            eprintln!("  at {file}:{line}");
         }
         // Values still alive may be shared with the payload; skip destructors
         std::mem::forget(p);

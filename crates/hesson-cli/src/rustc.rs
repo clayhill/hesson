@@ -75,17 +75,24 @@ fn native(p: &Program) -> Vec<(String, &SourceFile)> {
 pub fn build(mut pr: Project, p: &Program, release: bool) -> PathBuf {
     pr.libs = FEATURES.iter().filter(|f| p.sm.files.iter().any(|s| s.internal && s.name == f.0)).map(|f| f.1).collect();
     let pr = &pr;
-    let out = hesson_codegen::generate(p);
+    let mut out = hesson_codegen::pieces(p);
     write_runtime(pr);
     write(&pr.dir.join("Cargo.toml"), &manifest(pr));
-    let mut main = out.rust.clone();
     let native = native(p);
     let own = native.iter().map(|(n, f)| (n.clone(), f.text.to_string()));
-    for (name, text) in bind::used(pr, &main).into_iter().chain(own) {
-        write(&pr.dir.join(format!("src/{name}.rs")), &text);
-        main.push_str(&format!("\nmod {name};\n"));
+    let texts: Vec<&str> = out.iter().map(|o| o.rust.as_str()).collect();
+    let extra: Vec<(String, String)> = bind::used(pr, &texts).into_iter().chain(own).collect();
+    let src = pr.dir.join("src");
+    for (name, text) in &extra {
+        write(&src.join(format!("{name}.rs")), text);
+        for o in &mut out {
+            // At the end, so that no lines move
+            o.rust.push_str(&if o.name == "main" { format!("\nmod {name};\n") } else { format!("\nuse crate::{name};\n") });
+        }
     }
-    write(&pr.dir.join("src/main.rs"), &main);
+    for o in &out {
+        write(&src.join(format!("{}.rs", o.name)), &o.rust);
+    }
     pr.take_lock();
     let mut c = Command::new("cargo");
     c.arg("build").arg("--quiet").arg("--message-format=json").arg("--manifest-path").arg(pr.dir.join("Cargo.toml"));
@@ -97,7 +104,7 @@ pub fn build(mut pr: Project, p: &Program, release: bool) -> PathBuf {
         Ok(r) => r,
         Err(_) => fail("cannot run `cargo`; install Rust from https://rustup.rs"),
     };
-    let bin = pr.target.join(if release { "release" } else { "debug" }).join(format!("{}{}", pr.name, std::env::consts::EXE_SUFFIX));
+    let bin = pr.binary(release);
     if r.status.success() {
         pr.keep_lock();
         return bin;
@@ -106,7 +113,7 @@ pub fn build(mut pr: Project, p: &Program, release: bool) -> PathBuf {
     exit(1)
 }
 
-fn report(pr: &Project, p: &Program, out: &hesson_codegen::Output, json: &str, stderr: &str) {
+fn report(pr: &Project, p: &Program, out: &[hesson_codegen::Piece], json: &str, stderr: &str) {
     let mut shown = 0;
     let mut own = false;
     let mut in_native = false;
@@ -127,12 +134,13 @@ fn report(pr: &Project, p: &Program, out: &hesson_codegen::Output, json: &str, s
             continue;
         }
         let at = sp["line_start"].as_u64().unwrap_or(0) as u32;
-        let i = out.lines.partition_point(|l| l.0 <= at);
+        let Some(piece) = out.iter().find(|o| Path::new(file).file_stem().is_some_and(|f| f == o.name.as_str())) else { continue };
+        let i = piece.lines.partition_point(|l| l.0 <= at);
         let code = sp["text"][0]["text"].as_str().unwrap_or("").trim().to_string();
         if i == 0 || shown >= 5 {
             continue;
         }
-        let (_, f, l) = out.lines[i - 1];
+        let (_, f, l) = piece.lines[i - 1];
         let file = p.sm.file(f);
         let lo: usize = file.text.split_inclusive('\n').take(l as usize - 1).map(|s| s.len()).sum();
         let text = p.sm.line_text(f, l as usize);
@@ -158,7 +166,7 @@ fn report(pr: &Project, p: &Program, out: &hesson_codegen::Output, json: &str, s
     } else {
         eprintln!("\nThis is a bug in the Hesson compiler, not in your program.");
     }
-    eprintln!("Generated code: {}", pr.dir.join("src/main.rs").display());
+    eprintln!("Generated code: {}", pr.dir.join("src").display());
 }
 
 /// Format Rust with rustfmt when it is installed.

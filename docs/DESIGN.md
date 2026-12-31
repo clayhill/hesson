@@ -51,8 +51,8 @@ result depends only on itself goes by the rest of the expression
 ever added to stays empty. If such a guess leads to an error, the original problem
 is reported instead.
 
-Cost: a changed method can change types anywhere, so checking is not incremental.
-Annotating instance variables and method signatures is the escape hatch.
+Cost: a changed method can change types anywhere, so every check looks at the whole
+program. [Large programs](#large-programs) has the times.
 
 ### Errors that name their cause
 With inference, the place where a type goes wrong is often not where the mistake is. So
@@ -220,3 +220,42 @@ templates that is a compiler bug, and it is reported as one.
 - Plain values (numbers, booleans, symbols) have no `object_id` or `equal?`.
 - Integers are 64-bit and raise `OverflowError`.
 - Any parameter can be passed by name.
+
+## Large programs
+
+`tests/scale/generate.py` writes a program of any size, in files of 150 lines that call
+each other. On an Apple laptop, with a release build of `hsn`:
+
+| Lines | `hsn check` | First build | Build after an edit | Run again |
+|---|---|---|---|---|
+| 1,000 | 0.03 s | 0.5 s | 0.35 s | 0.01 s |
+| 10,000 | 0.12 s | 2.2 s | 0.9 s | 0.01 s |
+| 50,000 | 0.6 s | 10.2 s | 3.2 s | 0.02 s |
+
+The edit changes a text in one method. An edit that uses a library method with new types
+takes longer, 1.2 s at 10,000 lines and 5 s at 50,000.
+
+**Checking.** When a value turns out to have a wider type than was thought, for example an
+instance variable that is also set to nil, everything that used it has to be checked
+again. The checker used to start over at each of those, so the time grew with the square
+of the size, and it gave up on a program of 10,000 lines. Now it notes the wider type and
+goes on, to find as many as it can before it starts over. Errors in such a round do not
+count, because they may come from the type that was too narrow.
+
+Types are still worked out from nothing every time. Keeping those of unchanged methods is
+possible, but a change in one method can widen a variable that any other uses, so the
+bookkeeping would touch most of the checker. That is worth it when 0.1 s for 10,000 lines
+is too slow.
+
+**Rust.** Each source file becomes a Rust module, and `rustc` compiles only the modules
+that changed. That works if a change leaves the others alone, so names of functions are
+made from their types (`array_map_3fa2b1`) and not numbered, and the table that maps Rust
+lines to source lines has a module of its own. A method of the library goes in the module
+of the class it is used with. `hsn emit` still prints one file with short names.
+
+What remains at 50,000 lines is mostly `rustc` going through the whole crate to see what
+changed. Several crates would avoid that, but methods in different files can call each
+other in a circle, and crates cannot.
+
+**Nothing changed.** `hsn run` keeps a list of the files a program was built from. If they
+are the same it starts the program at once. Projects that use crates still ask cargo.

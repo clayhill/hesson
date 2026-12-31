@@ -156,12 +156,12 @@ fn core_names() -> HashSet<String> {
 }
 
 /// The Rust behind the bindings, without the functions this program does not call.
-pub fn used(pr: &Project, main: &str) -> Vec<(String, String)> {
+pub fn used(pr: &Project, texts: &[&str]) -> Vec<(String, String)> {
     let dir = pr.std.with_file_name("bind");
     let mut out = vec![];
     for d in pr.deps.keys() {
         let name = format!("bind_{}", lib(d));
-        let calls: HashSet<&str> = main.split(&format!("{name}::")).skip(1).map(|s| s.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '#').next().unwrap()).collect();
+        let calls: HashSet<&str> = texts.iter().flat_map(|t| t.split(&format!("{name}::")).skip(1).collect::<Vec<_>>()).map(|s| s.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '#').next().unwrap()).collect();
         if calls.is_empty() {
             continue;
         }

@@ -15,10 +15,40 @@ pub enum Slot {
     Global(usize),
 }
 
+/// What to put back after trying something.
+#[derive(Default)]
+pub struct Undo {
+    vars: Vec<(u32, Option<Ty>)>,
+    links: Vec<(u32, u32)>,
+}
+
 impl Checker {
     pub fn fresh(&mut self) -> Ty {
         self.subst.push(None);
         Ty::Var(self.subst.len() as u32 - 1)
+    }
+
+    fn set(&mut self, v: u32, t: Option<Ty>) {
+        let old = std::mem::replace(&mut self.subst[v as usize], t);
+        if let Some(u) = &mut self.undo {
+            u.vars.push((v, old));
+        }
+    }
+
+    /// Run `f` and take back what it found out about type variables.
+    pub fn try_out<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let (outer, size, progress) = (self.undo.replace(Undo::default()), self.subst.len(), self.progress);
+        let r = f(self);
+        let mine = std::mem::replace(&mut self.undo, outer).unwrap();
+        for (v, t) in mine.vars.into_iter().rev() {
+            self.subst[v as usize] = t;
+        }
+        for (a, b) in mine.links {
+            self.links.get_mut(&a).unwrap().remove(&b);
+        }
+        self.subst.truncate(size);
+        self.progress = progress;
+        r
     }
 
     /// Follow type variables at the top level only.
@@ -152,7 +182,7 @@ impl Checker {
                 if let Ty::Var(w) = t {
                     self.tie(w, *v);
                 }
-                self.subst[*v as usize] = Some(t);
+                self.set(*v, Some(t));
                 true
             }
             (Ty::Con(c, x) | Ty::Exact(c, x), Ty::Con(d, y) | Ty::Exact(d, y)) => c == d && all(self, x, y),
@@ -201,8 +231,10 @@ impl Checker {
     }
 
     fn tie(&mut self, a: u32, b: u32) {
-        if a != b {
-            self.links.entry(a).or_default().insert(b);
+        if a != b && self.links.entry(a).or_default().insert(b) {
+            if let Some(u) = &mut self.undo {
+                u.links.push((a, b));
+            }
         }
     }
 
@@ -244,7 +276,7 @@ impl Checker {
             let u = self.loosen(&u);
             let v = self.fresh();
             if let Ty::Var(n) = v {
-                self.subst[n as usize] = Some(u);
+                self.set(n, Some(u));
                 if let Ty::Var(w) = t {
                     self.tie(n, *w);
                 }
@@ -271,7 +303,7 @@ impl Checker {
             }
             _ => None,
         };
-        self.subst[n as usize] = t;
+        self.set(n, t);
         v
     }
 
@@ -289,6 +321,7 @@ impl Checker {
                 }
                 if self.pins.get(&at) != Some(&t) {
                     self.pins.insert(at, t);
+                    self.pinned.push(at.1);
                     changed = true;
                 }
             }
@@ -302,20 +335,25 @@ impl Checker {
         changed
     }
 
-    /// Start over with wider literals. What was widened because of the narrow ones is forgotten.
-    pub fn repin(&mut self, why: Option<Stop>) -> Stop {
+    /// Start over with wider literals after this round. What was widened because of the narrow
+    /// ones will be forgotten.
+    pub fn repin(&mut self, why: Option<Stop>) {
+        let new = std::mem::take(&mut self.pinned);
         if let Some(Stop::Err(d)) = why {
-            for at in self.pins.keys() {
-                let all = self.pin_why.entry(at.1).or_default();
+            for at in new {
+                let all = self.pin_why.entry(at).or_default();
                 if all.iter().all(|x| x.span != d.span) {
                     all.push(d.clone());
                 }
             }
         }
-        self.global_over.clear();
-        self.ret_over.clear();
-        self.param_over.clear();
-        Stop::Restart
+        self.stale = true;
+        self.repinned = true;
+    }
+
+    /// Go on as if `h` fits. This round only looks for more types to widen.
+    pub fn pretend(&self, h: HExpr, target: &Ty) -> HExpr {
+        HExpr { span: h.span, kind: HKind::Narrow(Box::new(h), false), ty: target.clone() }
     }
 
     /// Two lists that should be one type but hold different items. Widen the literals behind them.
@@ -367,13 +405,18 @@ impl Checker {
     /// A tuple turned out to be changed, so its literal has to make a list.
     pub fn as_list(&mut self, ts: &[Ty]) -> R<()> {
         let Some(t) = self.item_type(ts) else { return Ok(()) };
-        if self.pin(&ts[0], &t, true) { Err(self.repin(None)) } else { Ok(()) }
+        if self.pin(&ts[0], &t, true) {
+            self.repin(None);
+            return Err(Stop::Restart);
+        }
+        Ok(())
     }
 
     /// `join` for values that share a place: lists of one origin get one item type.
     pub fn join_values(&mut self, a: &Ty, b: &Ty) -> R<Option<Ty>> {
         if self.even_out(a, b, true) {
-            return Err(self.repin(None));
+            self.repin(None);
+            return Ok(Some(a.clone()));
         }
         Ok(self.join(a, b))
     }
@@ -442,7 +485,7 @@ impl Checker {
                     // Remember the literals behind it: changing one tuple makes all of them lists
                     let v = self.fresh();
                     if let Ty::Var(n) = v {
-                        self.subst[n as usize] = Some(j);
+                        self.set(n, Some(j));
                         for t in [x, y] {
                             if let Ty::Var(w) = t {
                                 self.tie(n, *w);
@@ -583,9 +626,10 @@ impl Checker {
 
     pub fn coerce(&mut self, h: HExpr, target: &Ty) -> R<HExpr> {
         let (ty, span) = (h.ty.clone(), h.span);
-        if let Ok(h) = self.try_coerce(h, target) {
-            return Ok(h);
-        }
+        let h = match self.try_coerce(h, target) {
+            Ok(h) => return Ok(h),
+            Err(h) => h,
+        };
         let e = self.mismatch(&ty, target, span);
         if self.looking {
             return Err(e);
@@ -593,7 +637,8 @@ impl Checker {
         // `list << "x"` where `list` started as `[1, 2]`: give that literal a wider item type
         let j = self.join(target, &ty);
         if j.is_some_and(|j| self.pin(target, &j, false)) || self.even_out(&ty, target, false) {
-            return Err(self.repin(Some(e)));
+            self.repin(Some(e));
+            return Ok(self.pretend(h, target));
         }
         Err(e)
     }

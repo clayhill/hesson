@@ -242,7 +242,6 @@ end
 - Nested targets such as `(a, b), c = ...`, and lazy enumerators
 - An HTTP server
 - A language server for editors
-- Incremental checking. Every run checks the whole program again.
 - Cleaning up reference cycles. Objects that refer to each other in a circle are never
   freed.
 - A full formatter. `hsn fmt` only fixes indentation.

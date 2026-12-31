@@ -76,6 +76,21 @@ fn project() {
     let (spec, ok) = output(hsn().current_dir(&demo).arg("test"));
     assert!(ok && spec.contains("1 example, 0 failures"), "{spec}");
 
+    // Every change counts, also after a run that had nothing to do, and going back to what it was
+    let greeter = std::fs::read_to_string(demo.join("src/greeter.hsn")).unwrap();
+    let run = || output(hsn().current_dir(&demo).arg("run"));
+    for _ in 0..2 {
+        std::fs::write(demo.join("src/greeter.hsn"), greeter.replace("Hello", "Bye")).unwrap();
+        assert_eq!(run(), ("Bye, Hesson!\n".into(), true));
+        assert_eq!(run(), ("Bye, Hesson!\n".into(), true));
+        std::fs::write(demo.join("src/greeter.hsn"), &greeter).unwrap();
+        assert_eq!(run(), ("Hello, Hesson!\n".into(), true));
+    }
+    // Each file is a Rust module, and an exception still names the right line
+    std::fs::write(demo.join("src/greeter.hsn"), greeter.replace("    \"Hello", "    raise \"no name\" if name.size > 3\n    \"Hello")).unwrap();
+    assert_eq!(run(), ("Unhandled exception: no name (RuntimeError)\n  at src/greeter.hsn:8\n".into(), false));
+    std::fs::write(demo.join("src/greeter.hsn"), &greeter).unwrap();
+
     // A local crate as a dependency, with a path relative to the project
     let dep = tmp.join("shout");
     std::fs::create_dir_all(dep.join("src")).unwrap();
