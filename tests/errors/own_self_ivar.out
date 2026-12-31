@@ -1,0 +1,7 @@
+error: this block runs with K as its `self`, which has no `@name`
+  --> tests/errors/own_self_ivar.hsn:11:27
+   |
+11 |   def x = K.new.go { puts @name }
+   |                           ^^^^^ 
+  help: to use a value from outside the block, put it in a local variable first
+  = in `x`, called from tests/errors/own_self_ivar.hsn:13:1

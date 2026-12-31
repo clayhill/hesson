@@ -1,0 +1,7 @@
+200 [{"id":"1","title":"Emma"},{"id":"2","title":"Dune"}]
+200 {"title":"Dune","reader":"ann"}
+404 no book 9
+403 please log in
+200 deleted by ann
+200 [{"id":"2","title":"Dune"}]
+404 nothing at /films

@@ -23,6 +23,14 @@ impl Checker {
 
     /// Follow type variables at the top level only.
     pub fn shallow(&self, t: &Ty) -> Ty {
+        match self.follow_var(t) {
+            // A block that never gets another `self` is an ordinary proc
+            Ty::Proc(a, r) if self.own_self(&a).is_some_and(|s| self.follow_var(&s) == Ty::Nil) => Ty::Proc(a[1..].to_vec(), r),
+            t => t,
+        }
+    }
+
+    pub fn follow_var(&self, t: &Ty) -> Ty {
         let mut t = t.clone();
         while let Ty::Var(v) = t {
             match self.subst.get(v as usize) {
@@ -33,7 +41,7 @@ impl Checker {
         // `T?` where T turned out to be optional itself is one level, not two
         if let Ty::Opt(a) = &t {
             if let Ty::Var(_) = **a {
-                if let u @ Ty::Opt(_) = self.shallow(a) {
+                if let u @ Ty::Opt(_) = self.follow_var(a) {
                     return u;
                 }
             }
@@ -78,6 +86,7 @@ impl Checker {
         let all = |v: &Vec<Ty>| v.iter().map(|t| self.show(t)).collect::<Vec<_>>().join(", ");
         match self.shallow(t) {
             Ty::Var(_) => "_".into(),
+            Ty::Con(c, a) if self.classes[c].name == "Self__" => format!("self {}", all(&a)),
             Ty::Con(c, a) | Ty::Exact(c, a) => {
                 let n = self.classes[c].name.clone();
                 if a.is_empty() { n } else { format!("{n}({})", all(&a)) }
@@ -155,7 +164,13 @@ impl Checker {
                     None => y.iter().any(|u| self.fits(t, u, true, false) && self.unify(t, u)),
                 })
             }
-            (Ty::Proc(x, r), Ty::Proc(y, s)) => all(self, x, y) && self.unify(r, s),
+            (Ty::Proc(x, r), Ty::Proc(y, s)) => {
+                match (self.own_self(x), self.own_self(y)) {
+                    (Some(me), None) if x.len() == y.len() + 1 => self.unify(&me, &Ty::Nil) && all(self, &x[1..], y) && self.unify(r, s),
+                    (None, Some(me)) if x.len() + 1 == y.len() => self.unify(&me, &Ty::Nil) && all(self, x, &y[1..]) && self.unify(r, s),
+                    _ => all(self, x, y) && self.unify(r, s),
+                }
+            }
             (Ty::Nil, Ty::Nil) | (Ty::Never, Ty::Never) | (Ty::Void, Ty::Void) => true,
             _ => false,
         }
@@ -598,6 +613,13 @@ impl Checker {
             (Ty::Tuple(a), Ty::Tuple(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| self.fits(x, y, strict, false)),
             // `[1, "a"]` is an Array too
             (Ty::Tuple(a), Ty::Con(ARRAY, b)) => a.iter().all(|x| self.fits(x, &b[0], strict, false)),
+            (Ty::Proc(a, r), Ty::Proc(b, q)) if self.own_self(a).is_some() != self.own_self(b).is_some() => {
+                // Fine as long as nothing has said what `self` is
+                let open = |s: &Self, a: &[Ty]| s.own_self(a).is_none_or(|t| matches!(s.shallow(&t), Ty::Var(_)));
+                let rest = |s: &Self, a: &[Ty]| a[s.own_self(a).is_some() as usize..].to_vec();
+                let (x, y) = (Ty::Proc(rest(self, a), r.clone()), Ty::Proc(rest(self, b), q.clone()));
+                open(self, a) && open(self, b) && self.fits(&x, &y, strict, lit)
+            }
             (Ty::Proc(a, r), Ty::Proc(b, q)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| self.fits(x, y, true, false)) && self.fits(r, q, true, false),
             (Ty::Nil, Ty::Nil) | (Ty::Void, Ty::Void) => true,
             (Ty::Meta(a), Ty::Meta(b)) => self.fits(a, b, true, false),

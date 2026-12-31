@@ -34,6 +34,8 @@ pub struct BodyGen<'g, 'a> {
     reads: HashMap<LocalId, usize>,
     /// Name of `self`, and whether it is a reference
     me: Option<(String, bool)>,
+    /// The type of `self` in a block that has its own
+    me_ty: Option<Ty>,
     ret: String,
     frames: Vec<Frame>,
     next: usize,
@@ -100,6 +102,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             declared: HashSet::new(),
             reads: HashMap::new(),
             me: me.map(|m| (m, true)),
+            me_ty: None,
             ret,
             frames: vec![],
             next: 0,
@@ -319,10 +322,10 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 let (n, by_ref) = self.me.clone().unwrap();
                 if by_ref && self.g.copy(&e.ty) { format!("*{n}") } else if self.g.copy(&e.ty) { n } else { format!("{n}.clone()") }
             }
-            HKind::IVar(n) => format!("{}.{}.get()", self.me.clone().unwrap().0, ident(n)),
+            HKind::IVar(n) => self.field(&format!("{}.get()", ident(n))),
             HKind::SetIVar(n, v) => {
                 let v = self.typed(v);
-                format!("{}.{}.set({v})", self.me.clone().unwrap().0, ident(n))
+                self.field(&format!("{}.set({v})", ident(n)))
             }
             HKind::Global(g) => {
                 let n = self.g.global(*g);
@@ -743,6 +746,9 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         let mut ps = vec![];
         let mut pre = String::new();
         for (l, t) in b.params.iter().zip(&b.ptys) {
+            if self.g.no_self(t) {
+                continue;
+            }
             let v = self.local(*l);
             let n = self.name(*l);
             self.declared.insert(*l);
@@ -753,6 +759,31 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             }
         }
         (ps, pre)
+    }
+
+    /// Give the body of a block its own `self`, if it has one. Returns the one around it.
+    fn enter_self(&mut self, b: &HBlock) -> (Option<(String, bool)>, Option<Ty>) {
+        let old = (self.me.clone(), self.me_ty.clone());
+        if let Some(l) = b.me {
+            self.me = Some((self.name(l), false));
+            let Some(Ty::Con(_, a)) = b.ptys.first() else { unreachable!() };
+            self.me_ty = Some(a[0].clone());
+        }
+        old
+    }
+
+    /// `action` on the variables of `self`, whatever subclass it is.
+    fn field(&mut self, action: &str) -> String {
+        let me = self.me.clone().unwrap().0;
+        match &self.me_ty {
+            Some(t @ Ty::Con(c, _)) if self.g.p.is_poly(*c) => {
+                let (t, c) = (t.clone(), *c);
+                let e = self.g.ty(&t);
+                let arms: Vec<String> = self.g.p.concrete(c).into_iter().map(|d| format!("{e}::{}(it) => it.{action}", self.g.variant(d))).collect();
+                format!("(match &{me} {{ {} }})", arms.join(", "))
+            }
+            _ => format!("{me}.{action}"),
+        }
     }
 
     /// Generate a call that may take a block, handling `break` and `return` out of it.
@@ -766,7 +797,9 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         let ret = self.g.ty(&b.ret);
         self.frames.push(Frame::Closure { id, ret: ret.clone(), returns: false, breaks: false });
         let (ps, pre) = self.block_params(b, true);
+        let outer = self.enter_self(b);
         let body = if matches!(b.ret, Ty::Nil | Ty::Void) { self.void(&b.body) } else { self.inner(&b.body) };
+        (self.me, self.me_ty) = outer;
         let body = pre + &self.hoist(b.scope, body);
         let Some(Frame::Closure { returns, breaks, .. }) = self.frames.pop() else { unreachable!() };
         let arrow = if ret == "()" { String::new() } else { format!(" -> {ret}") };
@@ -839,8 +872,8 @@ impl<'g, 'a> BodyGen<'g, 'a> {
 
     fn lambda(&mut self, b: &HBlock, captures: &[LocalId], uses_self: bool) -> String {
         let mut pre = String::new();
-        let old = self.me.clone();
-        if let (true, Some((n, _))) = (uses_self, &old) {
+        let old = (self.me.clone(), self.me_ty.clone());
+        if let (true, Some((n, _))) = (uses_self, &old.0) {
             pre.push_str(&format!("let this = {n}.clone();\n"));
             self.me = Some(("this".into(), false));
         }
@@ -855,10 +888,11 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         let ty = self.g.ty(&Ty::Proc(b.ptys.clone(), Box::new(b.ret.clone())));
         let frames = std::mem::replace(&mut self.frames, vec![Frame::Lambda { ret: ret.clone() }]);
         let (ps, bind) = self.block_params(b, true);
+        self.enter_self(b);
         let body = if matches!(b.ret, Ty::Nil | Ty::Void) { self.void(&b.body) } else { self.inner(&b.body) };
         let body = bind + &self.hoist(b.scope, body);
         self.frames = frames;
-        self.me = old;
+        (self.me, self.me_ty) = old;
         let arrow = if ret == "()" { String::new() } else { format!(" -> {ret}") };
         let f = format!("Rc::new(move |{}|{arrow} {}) as {ty}", ps.join(", "), braces(&body));
         if pre.is_empty() { format!("({f})") } else { format!("{{\n{pre}{f}\n}}") }

@@ -1,0 +1,5 @@
+error: expected Int, found String
+ --> tests/errors/options_type.hsn:2:14
+  |
+2 | puts f(1, x: "s")
+  |              ^^^ this is String

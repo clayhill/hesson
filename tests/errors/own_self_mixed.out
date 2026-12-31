@@ -1,0 +1,6 @@
+error: this block runs with B as its `self` elsewhere, so use `instance_eval` or `instance_exec` here too
+ --> tests/errors/own_self_mixed.hsn:6:15
+  |
+6 |   def plain = @b.call
+  |               ^^^^^^^ 
+  = in `plain`, called from tests/errors/own_self_mixed.hsn:13:6

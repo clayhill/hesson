@@ -155,7 +155,11 @@ pub fn bind(sm: &SourceMap, m: &MacroDef, args: &[Arg], block: Option<&Block>, a
             vars.insert(n.to_string(), v);
             continue;
         }
-        let v = if p.splat {
+        let v = if p.rest {
+            let own = |n: &str| m.params.iter().any(|p| !p.rest && p.name == n);
+            let more = args.iter().filter_map(|a| Some((a.name.as_ref().filter(|n| !own(n))?, &a.value)));
+            Val::Hash(more.map(|(n, v)| (Val::Sym(n.clone()), Val::from_expr(sm, v))).collect())
+        } else if p.splat {
             Val::Array(pos.by_ref().collect())
         } else if let Some(a) = args.iter().find(|a| a.name.as_ref() == Some(&p.name)) {
             Val::from_expr(sm, &a.value)
@@ -167,6 +171,11 @@ pub fn bind(sm: &SourceMap, m: &MacroDef, args: &[Arg], block: Option<&Block>, a
             return Err(Diag::new(at, format!("macro `{}` needs an argument for `{}`", m.name, p.name)));
         };
         vars.insert(p.name.clone(), v);
+    }
+    if !m.params.iter().any(|p| p.rest) {
+        if let Some(a) = args.iter().find(|a| a.name.as_ref().is_some_and(|n| !m.params.iter().any(|p| p.name == *n))) {
+            return Err(Diag::new(a.value.span, format!("macro `{}` has no parameter named `{}`", m.name, a.name.as_ref().unwrap())));
+        }
     }
     if pos.next().is_some() {
         return Err(Diag::new(at, format!("too many arguments for macro `{}`", m.name)));

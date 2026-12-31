@@ -1,0 +1,13 @@
+class K
+  def initialize
+    @n = 1
+  end
+  def go(&b) = instance_eval(&b)
+end
+class O
+  def initialize
+    @name = "o"
+  end
+  def x = K.new.go { puts @name }
+end
+O.new.x

@@ -1,0 +1,3 @@
+class A
+  atr_reader :x
+end

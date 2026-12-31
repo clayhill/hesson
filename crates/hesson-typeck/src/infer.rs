@@ -106,6 +106,8 @@ pub struct Fx {
     pub lambdas: Vec<(Vec<LocalId>, bool)>,
     pub self_ty: Option<Ty>,
     pub on_self: bool,
+    /// In a block with a `self` of its own
+    pub rebound: bool,
     pub class: Option<ClassId>,
     pub scope: String,
     pub tenv: HashMap<String, Ty>,
@@ -173,6 +175,7 @@ impl Checker {
             lambdas: vec![],
             self_ty: None,
             on_self: false,
+            rebound: false,
             class: None,
             scope: String::new(),
             tenv: HashMap::new(),
@@ -458,7 +461,7 @@ impl Checker {
                 }
                 Ok(())
             }
-            Err(Stop::Err(d)) if id != 0 => Err(Stop::Err(with_trace(d, call, &format!("`{}`", self.insts[id].name)))),
+            Err(Stop::Err(d)) if id != 0 && !self.insts[id].name.starts_with(crate::program::CLASS_BODY) => Err(Stop::Err(with_trace(d, call, &format!("`{}`", self.insts[id].name)))),
             Err(e) => Err(e),
         }
     }
@@ -1099,6 +1102,10 @@ impl Checker {
                 Some(l) => self.read_local(fx, l, sp)?,
                 None => return self.call_name(fx, n, sp, &[], None, w, sp),
             },
+            K::IVar(n) if fx.on_self => {
+                let g = self.class_var(fx, n, sp)?;
+                self.global(g, sp)?
+            }
             K::IVar(n) => {
                 let (c, a) = self.self_class(fx, sp, n)?;
                 let t = self.ivar_ty(c, &a, n, sp)?;
@@ -1557,6 +1564,10 @@ impl Checker {
                 Some(l) => Some(fx.locals[l].ty.clone()),
                 None => fx.over.get(&Slot::Here(t.span, 0)).cloned().map(|t| self.freshen(&t)),
             },
+            K::IVar(n) if fx.on_self => {
+                let g = self.class_var(fx, n, t.span)?;
+                Some(self.global(g, t.span)?.ty)
+            }
             K::IVar(n) => {
                 let (c, a) = self.self_class(fx, t.span, n)?;
                 Some(self.ivar_ty(c, &a, n, t.span)?)
@@ -1747,6 +1758,15 @@ impl Checker {
     }
 
     pub fn set_ivar(&mut self, fx: &mut Fx, n: &str, h: HExpr, sp: Span) -> R<HExpr> {
+        if fx.on_self {
+            let g = self.class_var(fx, n, sp)?;
+            self.global(g, sp)?;
+            let t = self.globals[g].ty.clone();
+            let src = self.shallow(plain_ty(&h));
+            let h = self.flow_into(fx, h, &t, Slot::Global(g))?;
+            self.ivar_set(fx, n, &t, &src, sp);
+            return Ok(hx(HKind::SetGlobal(g, bx(h)), Ty::Nil, sp));
+        }
         let (c, a) = self.self_class(fx, sp, n)?;
         let t = self.ivar_ty(c, &a, n, sp)?;
         fx.use_self();
@@ -1760,14 +1780,27 @@ impl Checker {
             let key = Slot::IVar(self.show(&Ty::Con(owner, oargs)), n.into());
             self.flow_into(fx, h, &t, key)?
         };
+        self.ivar_set(fx, n, &t, &src, sp);
+        Ok(hx(HKind::SetIVar(n.into(), bx(h)), Ty::Nil, sp))
+    }
+
+    /// What is known about `@n` of type `t` after it was given a `src`.
+    fn ivar_set(&mut self, fx: &mut Fx, n: &str, t: &Ty, src: &Ty, sp: Span) {
         fx.changed(&format!("@{n};"));
         fx.changed(&format!(".{n};"));
-        if let Some(t) = self.after_set(&t, &src) {
+        if let Some(t) = self.after_set(t, src) {
             if let Some(p) = self.path(fx, &Expr::new(K::IVar(n.into()), sp)) {
                 fx.flow.narrow.insert(p, t);
             }
         }
-        Ok(hx(HKind::SetIVar(n.into(), bx(h)), Ty::Nil, sp))
+    }
+
+    /// `@name` in a class method.
+    fn class_var(&mut self, fx: &Fx, n: &str, sp: Span) -> R<usize> {
+        match &fx.self_ty {
+            Some(Ty::Con(c, _) | Ty::Exact(c, _)) => Ok(self.class_ivar(*c, n, sp)),
+            _ => err(sp, format!("`@{n}` can only be used in a method")),
+        }
     }
 
     fn assign_call(&mut self, fx: &mut Fx, t: &Expr, v: &Expr, w: Want, sp: Span) -> R<HExpr> {
@@ -2912,6 +2945,42 @@ impl Checker {
     }
 
     fn block_body(&mut self, fx: &mut Fx, b: &Block, ptys: &[Ty], ret: &Ty, scope: usize) -> R<HBlock> {
+        let me = match self.own_self(ptys) {
+            Some(t) if b.forward.is_none() => t,
+            _ => return self.block_with(fx, b, ptys, ret, scope),
+        };
+        let me = match self.known(&me, b.span) {
+            // Nobody gives it another `self`
+            Err(Stop::Stuck(_)) if self.force => {
+                self.unify(&me, &Ty::Nil);
+                Ty::Nil
+            }
+            t => t?,
+        };
+        let l = fx.new_local("me", ptys[0].clone(), b.span);
+        fx.locals[l].param = true;
+        fx.locals[l].read_nested = true;
+        fx.flow.assigned.insert(l);
+        let rebound = me != Ty::Nil;
+        let old = (fx.self_ty.clone(), fx.on_self, fx.rebound);
+        if rebound {
+            if !matches!(me, Ty::Con(..) | Ty::Exact(..)) {
+                return err(b.span, format!("`self` in a block cannot be {}", self.show(&me)));
+            }
+            (fx.self_ty, fx.on_self, fx.rebound) = (Some(me), false, true);
+            // Facts about `@name` were about another object
+            fx.flow.narrow.retain(|k, _| *k < PATHS);
+        }
+        let r = self.block_with(fx, b, &ptys[1..], ret, scope);
+        (fx.self_ty, fx.on_self, fx.rebound) = old;
+        let mut h = r?;
+        h.params.insert(0, l);
+        h.ptys = ptys.to_vec();
+        h.me = rebound.then_some(l);
+        Ok(h)
+    }
+
+    fn block_with(&mut self, fx: &mut Fx, b: &Block, ptys: &[Ty], ret: &Ty, scope: usize) -> R<HBlock> {
         // The result turned out to need a wider type in an earlier attempt
         if let Some(t) = fx.over.get(&Slot::Here(b.span, 3)).cloned() {
             let t = self.freshen(&t);
@@ -2987,7 +3056,7 @@ impl Checker {
             out.push(body);
             body = hx(HKind::Block(out), t, b.span);
         }
-        Ok(HBlock { params, ptys: ptys.to_vec(), body: bx(body), ret: ret.clone(), brk: None, scope, span: b.span })
+        Ok(HBlock { params, me: None, ptys: ptys.to_vec(), body: bx(body), ret: ret.clone(), brk: None, scope, span: b.span })
     }
 
     fn destructure(&mut self, fx: &mut Fx, ps: &[Pat], h: HExpr, out: &mut Vec<HExpr>, sp: Span) -> R<()> {
@@ -3032,8 +3101,22 @@ impl Checker {
     pub fn call_proc(&mut self, f: HExpr, args: Vec<HExpr>, sp: Span) -> R<HExpr> {
         match self.known(&f.ty, f.span)? {
             Ty::Proc(ps, r) => {
+                let mut ps = ps;
+                let given = args.first().is_some_and(|a| self.own_self(std::slice::from_ref(&a.ty)).is_some());
+                if given && self.own_self(&ps).is_none() {
+                    return err(sp, "this block was kept as an ordinary proc, so it cannot get another `self`")
+                        .map_err(|e| help(e, "if its type is written down, leave that out; if it is also run with `call`, use `instance_eval` or `instance_exec` there too"));
+                }
+                if let (Some(s), false) = (self.own_self(&ps), given) {
+                    // An ordinary call leaves `self` as it is where the block was written
+                    if !self.unify(&s, &Ty::Nil) {
+                        return err(sp, format!("this block runs with {} as its `self` elsewhere, so use `instance_eval` or `instance_exec` here too", self.show(&s)));
+                    }
+                    ps.remove(0);
+                }
                 if ps.len() != args.len() {
-                    return err(sp, format!("this proc takes {} argument(s), not {}", ps.len(), args.len()));
+                    let own = self.own_self(&ps).is_some() as usize;
+                    return err(sp, format!("this proc takes {} argument(s), not {}", ps.len() - own, args.len() - own));
                 }
                 let mut out = vec![];
                 for (a, p) in args.into_iter().zip(&ps) {
@@ -3152,6 +3235,10 @@ impl Checker {
             Some(Ty::Con(c, a) | Ty::Exact(c, a)) if !fx.on_self => {
                 if *c < EXCEPTION {
                     return err(sp, format!("{} cannot have instance variables", self.classes[*c].name));
+                }
+                if fx.rebound && !self.ancestors(*c).iter().any(|a| self.classes[*a].mentions.iter().any(|m| m == name)) {
+                    return err(sp, format!("this block runs with {} as its `self`, which has no `@{name}`", self.show(&Ty::Con(*c, a.clone()))))
+                        .map_err(|e| help(e, "to use a value from outside the block, put it in a local variable first"));
                 }
                 Ok((*c, a.clone()))
             }

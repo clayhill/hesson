@@ -140,6 +140,8 @@ pub enum LoopKind {
 #[derive(Clone, Debug)]
 pub struct HBlock {
     pub params: Vec<LocalId>,
+    /// The parameter that is `self` in the body, for `instance_eval`
+    pub me: Option<LocalId>,
     pub ptys: Vec<Ty>,
     pub body: Box<HExpr>,
     pub ret: Ty,

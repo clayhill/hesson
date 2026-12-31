@@ -1,0 +1,6 @@
+class Q
+  5 + 3
+  if true
+    puts "x"
+  end
+end

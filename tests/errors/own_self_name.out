@@ -1,0 +1,6 @@
+error: undefined variable or method `hii`
+ --> tests/errors/own_self_name.hsn:5:13
+  |
+5 | A.new.run { hii }
+  |             ^^^ 
+  help: did you mean `hi`?

@@ -1,0 +1,13 @@
+class A
+  def initialize(&b)
+    @b = b
+  end
+  def go(x) = x.instance_eval(&@b)
+  def plain = @b.call
+end
+class B
+  def n = 1
+end
+a = A.new { n + 1 }
+puts a.go(B.new)
+puts a.plain

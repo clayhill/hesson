@@ -1,0 +1,5 @@
+class A
+  def hi = "hi"
+  def run(&b) = instance_eval(&b)
+end
+A.new.run { hii }

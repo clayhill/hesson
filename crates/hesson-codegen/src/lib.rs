@@ -226,6 +226,7 @@ impl Gen<'_> {
                 format!("({}{})", v.join(", "), if v.len() == 1 { "," } else { "" })
             }
             Ty::Proc(a, r) => {
+                let a = if a.first().is_some_and(|t| self.no_self(t)) { &a[1..] } else { a };
                 let a: Vec<String> = a.iter().map(|t| self.ty(t)).collect();
                 format!("Rc<dyn Fn({}) -> {}>", a.join(", "), self.ty(r))
             }
@@ -238,6 +239,7 @@ impl Gen<'_> {
                 RANGE => "rt::Range".into(),
                 ARRAY => format!("rt::Array<{}>", self.ty(&a[0])),
                 HASH => format!("rt::Hash<{}, {}>", self.ty(&a[0]), self.ty(&a[1])),
+                c if self.p.classes[c].name == "Self__" => self.ty(&a[0]),
                 c => match &self.p.classes[c].extern_ {
                     Some(e) => e.clone(),
                     None if self.p.is_poly(c) => self.enum_(c, a),
@@ -257,6 +259,11 @@ impl Gen<'_> {
             Ty::Con(c, _) => matches!(*c, INT | FLOAT | BOOL | SYM | RANGE),
             _ => false,
         }
+    }
+
+    /// The `self` of a block that never gets another one.
+    pub fn no_self(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Con(c, a) if a.first() == Some(&Ty::Nil) && self.p.classes[*c].name == "Self__")
     }
 
     fn class_name(&mut self, c: ClassId, args: &[Ty], suffix: &str) -> String {

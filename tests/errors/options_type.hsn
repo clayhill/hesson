@@ -1,0 +1,2 @@
+def f(a, **o : Int) = a
+puts f(1, x: "s")

@@ -1,0 +1,118 @@
+# A small web framework in the style of Sinatra, and an app that uses it.
+#
+# `get "/books/:id" do ... end` is a call in the class body. Its block runs later, once per
+# request, with the request as `self`: that is why `params`, `json` and `halt` work in it.
+require "json"
+
+class Halt < Exception
+  attr_reader :status
+  def initialize(@status : Int, message : String)
+    super(message)
+  end
+end
+
+# What the block of a route can use
+class Request
+  attr_reader :params, :status, :body, :user
+
+  def initialize(@params : Hash(String, String))
+    @status = 200
+    @body = ""
+    @user = nil
+  end
+
+  def json(value)
+    @body = value.to_json
+  end
+
+  def text(@body)
+  end
+
+  def login(@user : String?)
+  end
+
+  def halt(status, message)
+    raise Halt.new(status, message)
+  end
+end
+
+class Route
+  attr_reader :verb, :options, :action
+
+  def initialize(@verb, path, @options, @action)
+    names = path.scan(/:(\w+)/).map { |found| found[0] }
+    @names = names
+    @pattern = Regexp.new("\\A" + path.gsub(/:\w+/, "([^/]+)") + "\\z")
+  end
+
+  # The values in the path, or nil if this is another route
+  def match(path)
+    if found = @pattern.match(path)
+      @names.zip(found.captures.map(&:to_s)).to_h
+    end
+  end
+end
+
+abstract class App
+  def self.get(path, **options, &action)
+    (@routes ||= []) << Route.new("GET", path, options, action)
+  end
+
+  def self.delete(path, **options, &action)
+    (@routes ||= []) << Route.new("DELETE", path, options, action)
+  end
+
+  def self.before(&action)
+    (@filters ||= []) << action
+  end
+
+  def self.routes = @routes || []
+  def self.filters = @filters || []
+
+  def call(verb, path, params = {} of String => String)
+    self.class.routes.each do |route|
+      next unless route.verb == verb
+      if found = route.match(path)
+        request = Request.new(params.merge(found))
+        self.class.filters.each { |action| request.instance_eval(&action) }
+        request.halt(403, "please log in") if route.options[:login]? && !request.user
+        request.instance_eval(&route.action)
+        return "#{request.status} #{request.body}"
+      end
+    end
+    "404 nothing at #{path}"
+  rescue e : Halt
+    "#{e.status} #{e.message}"
+  end
+end
+
+# ---- The app ----
+
+BOOKS = {"1" => "Emma", "2" => "Dune"}
+
+class Library < App
+  before { login params["user"]? }
+
+  get "/books" do
+    json BOOKS.map { |id, title| {id: id, title: title} }
+  end
+
+  get "/books/:id" do
+    title = BOOKS[params["id"]]? || halt(404, "no book #{params["id"]}")
+    json({title: title, reader: user})
+  end
+
+  delete "/books/:id", login: true do
+    BOOKS.delete(params["id"])
+    text "deleted by #{user}"
+  end
+end
+
+app = Library.new
+puts app.call("GET", "/books")
+puts app.call("GET", "/books/2", {"user" => "ann"})
+puts app.call("GET", "/books/9")
+puts app.call("DELETE", "/books/1")
+puts app.call("DELETE", "/books/1", {"user" => "ann"})
+puts app.call("GET", "/books")
+puts app.call("GET", "/films")

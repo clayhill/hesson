@@ -1,0 +1,6 @@
+error: the keys of this hash are only known when the program runs, so it cannot fill the parameters of `f`
+ --> tests/errors/options_none.hsn:2:13
+  |
+2 | puts f(1, **{x: 1})
+  |             ^^^^^^ 
+  help: only methods with a `**` parameter accept `**hash`; this one is defined as f(a, limit = ...)

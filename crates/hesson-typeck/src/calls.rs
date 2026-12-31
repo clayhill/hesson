@@ -44,6 +44,8 @@ enum Slot1 {
     Splat(Vec<usize>),
     /// `f(*list)`
     Spread(usize),
+    /// `**options`: the arguments that become its keys
+    Named(Vec<usize>),
 }
 
 fn bx(h: HExpr) -> Box<HExpr> {
@@ -100,6 +102,13 @@ impl Checker {
                 return self.call(fx, &c, w, sp);
             }
         }
+        if let K::Call(k) = &r.kind {
+            if k.name == "class" && k.args.is_empty() && k.block.is_none() && !k.safe {
+                if let Some(h) = self.class_send(fx, k, c, sp)? {
+                    return Ok(h);
+                }
+            }
+        }
         let lenient = std::mem::take(&mut fx.lenient);
         // These accept nil, so they need the value as it is
         fx.raw = c.safe || matches!(c.name.as_str(), "nil?" | "==" | "to_s" | "inspect" | "not_nil!" | "try");
@@ -152,6 +161,39 @@ impl Checker {
             return self.safe_nav(fx, recv, sp, &mut |s, fx, r| s.send(fx, r, &site));
         }
         self.send(fx, recv, &site)
+    }
+
+    /// `self.class.columns`: a class method of whatever class the object has.
+    fn class_send(&mut self, fx: &mut Fx, k: &Call, c: &Call, sp: Span) -> R<Option<HExpr>> {
+        let class = self.by_name["Class"];
+        if c.safe || !self.find_defs(class, &[], &c.name, false).is_empty() || matches!(c.name.as_str(), "nil?" | "==" | "class") {
+            return Ok(None);
+        }
+        let site = CallSite { name: c.name.clone(), args: self.spread(fx, &c.args)?, block: c.block.as_ref(), sp, nsp: c.name_span, own: false };
+        let own = k.recv.as_ref().is_none_or(|r| matches!(r.kind, K::SelfRef));
+        if own {
+            match fx.self_ty.clone() {
+                _ if fx.on_self => return Ok(None),
+                Some(Ty::Exact(c, a)) => return self.send(fx, hnil_meta(Ty::Con(c, a), sp), &site).map(Some),
+                _ => {}
+            }
+        }
+        let recv = match &k.recv {
+            Some(r) => self.val(fx, r)?,
+            None => self.self_val(fx, sp)?,
+        };
+        let Ty::Con(c, a) = self.known(&recv.ty, recv.span)? else { return Ok(None) };
+        if c == OBJECT {
+            return Ok(None);
+        }
+        if self.is_poly(c) {
+            return self.dispatch(fx, recv, c, &a, sp, &mut |s, fx, h| {
+                let t = s.value_ty(&h.ty);
+                s.send(fx, hnil_meta(t, sp), &site)
+            }).map(Some);
+        }
+        let h = self.send(fx, hnil_meta(Ty::Con(c, a), sp), &site)?;
+        Ok(Some(if simple(&recv) { h } else { seq(Some(recv), h) }))
     }
 
     /// Arguments as the call sees them: `f(*pair)` passes the items of a tuple one by one.
@@ -226,7 +268,11 @@ impl Checker {
             let hs = args.iter().map(|a| self.val(fx, &a.value)).collect::<R<Vec<_>>>()?;
             return self.call_proc(f, hs, sp);
         }
-        if let Some(m) = self.find_macro(name, fx.class) {
+        let class = match &fx.self_ty {
+            Some(Ty::Con(c, _) | Ty::Exact(c, _)) if fx.rebound => Some(*c),
+            _ => fx.class,
+        };
+        if let Some(m) = self.find_macro(name, class).or_else(|| self.find_macro(name, fx.class)) {
             let info = self.fx_type_info(fx);
             let locals: Vec<String> = fx.scopes.iter().flat_map(|s| s.vars.keys().cloned()).collect();
             let code = self.expand_macro(&m, args, block, sp, info, &locals)?;
@@ -287,7 +333,7 @@ impl Checker {
             let (Ty::Con(c, a) | Ty::Exact(c, a)) = &t else { unreachable!() };
             let found = !self.find_defs(*c, a, &site.name, fx.on_self).is_empty();
             let missing = !fx.on_self && !self.funcs.contains_key(&site.name) && self.ancestors(*c).iter().any(|a| self.classes[*a].macros.contains_key("method_missing"));
-            if found || missing || (fx.on_self && site.name == "new") || matches!(site.name.as_str(), "nil?" | "class" | "respond_to?") {
+            if found || missing || (fx.on_self && (site.name == "new" || matches!(site.name.as_str(), "name" | "to_s" | "inspect") && site.args.is_empty())) || matches!(site.name.as_str(), "nil?" | "class" | "respond_to?") {
                 let recv = if fx.on_self { hnil_meta(t.clone(), site.sp) } else {
                     fx.use_self();
                     hx(HKind::SelfRef, t.clone(), site.sp)
@@ -310,6 +356,10 @@ impl Checker {
         let d = Diag::new(site.nsp, format!("undefined {what} `{}`", site.name));
         Err(Stop::Err(match closest(&site.name, names.iter().map(|s| s.as_str())) {
             Some(n) => d.help(format!("did you mean `{n}`?")),
+            None if fx.rebound => {
+                let me = fx.self_ty.as_ref().map_or(String::new(), |t| self.show(t));
+                d.help(format!("this block runs with {} {me} as its `self`", if me.starts_with(['A', 'E', 'I', 'O']) { "an" } else { "a" }))
+            }
             None => d,
         }))
     }
@@ -960,7 +1010,7 @@ impl Checker {
                         name: name.clone(),
                         span: Span { file: code[0].span.file, lo: 0, hi: 0 },
                         on_self: false,
-                        params: names.into_iter().enumerate().map(|(i, n)| Param { name: n, span: Span { file: code[0].span.file, lo: 0, hi: i as u32 }, ty: None, default: None, splat: false, ivar: false }).collect(),
+                        params: names.into_iter().enumerate().map(|(i, n)| Param { name: n, span: Span { file: code[0].span.file, lo: 0, hi: i as u32 }, ty: None, default: None, splat: false, rest: false, ivar: false }).collect(),
                         block: None,
                         ret: None,
                         body: code.to_vec(),
@@ -1103,7 +1153,7 @@ impl Checker {
         }
         let args = match args {
             Some(a) => a.iter().map(|a| CArg { name: a.name.clone(), splat: a.splat, val: AVal::Ast(a.value.clone()) }).collect(),
-            None => d.params.iter().map(|p| CArg { name: None, splat: p.splat, val: AVal::Ast(Expr::new(K::Ident(p.name.clone()), sp)) }).collect(),
+            None => d.params.iter().map(|p| CArg { name: p.rest.then(|| "**".into()), splat: p.splat, val: AVal::Ast(Expr::new(K::Ident(p.name.clone()), sp)) }).collect(),
         };
         let fwd = Block { params: vec![], body: vec![], span: sp, forward: Some(Box::new(match &d.block {
             Some(b) if b.captured => Expr::new(K::Ident(b.name.clone()), sp),
@@ -1173,10 +1223,14 @@ impl Checker {
     /// Match arguments to parameters; None if the shapes do not fit.
     fn map_args(d: &Def, args: &[CArg]) -> Option<Vec<Slot1>> {
         let mut pos = args.iter().enumerate().filter(|(_, a)| a.name.is_none()).map(|(i, _)| i).peekable();
-        let after = |i: usize| d.params[i + 1..].iter().filter(|p| p.default.is_none() && !p.splat && !args.iter().any(|a| a.name.as_ref() == Some(&p.name))).count();
+        let own = |n: &str| d.params.iter().any(|p| !p.rest && p.name == n);
+        let loose = args.iter().any(|a| a.name.as_deref() == Some("**"));
+        let after = |i: usize| d.params[i + 1..].iter().filter(|p| p.default.is_none() && !p.splat && !p.rest && !args.iter().any(|a| a.name.as_ref() == Some(&p.name))).count();
         let mut out = vec![];
         for (i, p) in d.params.iter().enumerate() {
-            if let Some(j) = args.iter().position(|a| a.name.as_ref() == Some(&p.name)) {
+            if p.rest {
+                out.push(Slot1::Named((0..args.len()).filter(|i| args[*i].name.as_ref().is_some_and(|n| !own(n))).collect()));
+            } else if let Some(j) = args.iter().position(|a| a.name.as_ref() == Some(&p.name)) {
                 out.push(Slot1::One(j));
             } else if p.splat {
                 if let Some(&j) = pos.peek().filter(|j| args[**j].splat) {
@@ -1190,6 +1244,9 @@ impl Checker {
                 }
                 out.push(Slot1::Splat(v));
             } else if p.default.is_some() && pos.clone().count() <= after(i) {
+                if loose {
+                    return None;
+                }
                 out.push(Slot1::Default);
             } else {
                 let j = pos.next()?;
@@ -1199,14 +1256,14 @@ impl Checker {
                 out.push(Slot1::One(j));
             }
         }
-        let named_ok = args.iter().filter_map(|a| a.name.as_ref()).all(|n| d.params.iter().any(|p| p.name == *n));
+        let named_ok = args.iter().filter_map(|a| a.name.as_ref()).all(|n| own(n) || d.params.iter().any(|p| p.rest));
         (pos.next().is_none() && named_ok).then_some(out)
     }
 
     pub fn signature(&self, d: &Def) -> String {
         let ps: Vec<String> = d.params.iter().map(|p| {
             let t = p.ty.as_ref().map_or(String::new(), |t| format!(" : {}", self.sm.text(t.span)));
-            format!("{}{}{t}{}", if p.splat { "*" } else { "" }, p.name, if p.default.is_some() { " = ..." } else { "" })
+            format!("{}{}{t}{}", if p.rest { "**" } else if p.splat { "*" } else { "" }, p.name, if p.default.is_some() { " = ..." } else { "" })
         }).collect();
         format!("{}({})", d.name, ps.join(", "))
     }
@@ -1223,7 +1280,8 @@ impl Checker {
         }
         // `h.merge(b: 2)`: names that no version has are the keys of a hash
         let known = |n: &str| all.iter().any(|c| c.0.params.iter().any(|p| p.name == n));
-        if fit.is_empty() && site.args.last().is_some_and(|a| a.name.is_some()) && site.args.iter().filter_map(|a| a.name.as_ref()).all(|n| !known(n)) {
+        let loose = site.args.iter().any(|a| a.name.as_deref() == Some("**"));
+        if fit.is_empty() && !loose && site.args.last().is_some_and(|a| a.name.is_some()) && site.args.iter().filter_map(|a| a.name.as_ref()).all(|n| !known(n)) {
             let mut one = site.clone();
             let mut items = vec![];
             one.args.retain(|a| match (&a.name, &a.val) {
@@ -1248,12 +1306,23 @@ impl Checker {
                 return Err(Stop::Err(Diag::new(s, format!("the size of this array is only known when the program runs, so it cannot fill the parameters of `{}`", site.name))
                     .help("only methods with a `*splat` parameter in the same position accept `*array`; otherwise pass the items one by one")));
             }
+            if let Some(a) = site.args.iter().find(|a| a.name.as_deref() == Some("**")) {
+                let s = if let AVal::Ast(e) = &a.val { e.span } else { sp };
+                let open: Vec<String> = d.params.iter().filter(|p| p.default.is_some() && !site.args.iter().any(|a| a.name.as_ref() == Some(&p.name))).map(|p| format!("`{}:`", p.name)).collect();
+                return Err(Stop::Err(if d.params.iter().any(|p| p.rest) && !open.is_empty() {
+                    Diag::new(s, format!("the keys of this hash are only known when the program runs, and one of them could be meant for {}", open.join(" or ")))
+                        .help(format!("pass {} as well; the hash then fills the rest of `{}`", open.join(" and "), self.signature(d)))
+                } else {
+                    Diag::new(s, format!("the keys of this hash are only known when the program runs, so it cannot fill the parameters of `{}`", site.name))
+                        .help(format!("only methods with a `**` parameter accept `**hash`; this one is defined as {}", self.signature(d)))
+                }));
+            }
             let bad = site.args.iter().filter_map(|a| a.name.as_ref()).find(|n| !d.params.iter().any(|p| p.name == **n));
             let msg = match bad {
                 Some(n) => format!("`{}` has no parameter named `{n}`", site.name),
                 None => {
-                    let req = d.params.iter().filter(|p| p.default.is_none() && !p.splat).count();
-                    let max = if d.params.iter().any(|p| p.splat) { format!("{req} or more") } else if req == d.params.len() { req.to_string() } else { format!("{req} to {}", d.params.len()) };
+                    let req = d.params.iter().filter(|p| p.default.is_none() && !p.splat && !p.rest).count();
+                    let max = if d.params.iter().any(|p| p.splat) { format!("{req} or more") } else if req == d.params.iter().filter(|p| !p.rest).count() { req.to_string() } else { format!("{req} to {}", d.params.iter().filter(|p| !p.rest).count()) };
                     format!("wrong number of arguments for `{}`: given {}, expected {max}", site.name, site.args.len())
                 }
             };
@@ -1276,7 +1345,7 @@ impl Checker {
             }
         }
         if typed && fit.len() == 1 {
-            if let Some(i) = self.union_arg(&fit, &done, self_ty.as_ref())? {
+            if let Some(i) = self.union_arg(&fit, &site.args, &done, self_ty.as_ref())? {
                 return self.split(fx, all, recv, self_ty, on_self, site, done, i);
             }
         }
@@ -1284,9 +1353,9 @@ impl Checker {
             for (i, a) in site.args.iter().enumerate() {
                 done[i] = Some(self.arg(fx, &a.val, None)?);
             }
-            let mut hits = self.matching(&fit, &done, self_ty.as_ref())?;
+            let mut hits = self.matching(&fit, &site.args, &done, self_ty.as_ref())?;
             if hits.is_empty() {
-                if let Some(i) = self.union_arg(&fit, &done, self_ty.as_ref())? {
+                if let Some(i) = self.union_arg(&fit, &site.args, &done, self_ty.as_ref())? {
                     return self.split(fx, all, recv, self_ty, on_self, site, done, i);
                 }
                 // `[1, 2][0] = "x"`: the item type is too narrow, not the method wrong
@@ -1310,7 +1379,7 @@ impl Checker {
                     }
                 }
                 // What was unknown may have been found out just now
-                hits = self.matching(&fit, &done, self_ty.as_ref())?;
+                hits = self.matching(&fit, &site.args, &done, self_ty.as_ref())?;
             }
             // Still unknown: a version that takes anything is a safer guess than a specific one
             let unknown = done.iter().flatten().any(|h| matches!(self.shallow(&h.ty), Ty::Var(_)));
@@ -1319,7 +1388,7 @@ impl Checker {
             let any = any.filter(|_| !matches!(self_ty, Some(Ty::Con(ARRAY | HASH, _))) || !matches!(site.name.as_str(), "+" | "merge"));
             let keep = any.unwrap_or(hits[0]);
             // `show(x : Int)` and `show(x)`: an `Int | String` needs both
-            if let Some(i) = self.better_apart(&fit, keep, &done, self_ty.as_ref())? {
+            if let Some(i) = self.better_apart(&fit, keep, &site.args, &done, self_ty.as_ref())? {
                 return self.split(fx, all, recv, self_ty, on_self, site, done, i);
             }
             fit = fit.into_iter().skip(keep).take(1).collect();
@@ -1329,7 +1398,7 @@ impl Checker {
     }
 
     /// An argument that can have several types, not all of which any version accepts.
-    fn union_arg(&mut self, fit: &[(Cand, Vec<Slot1>)], done: &[Option<HExpr>], self_ty: Option<&Ty>) -> R<Option<usize>> {
+    fn union_arg(&mut self, fit: &[(Cand, Vec<Slot1>)], site: &[CArg], done: &[Option<HExpr>], self_ty: Option<&Ty>) -> R<Option<usize>> {
         for (i, h) in done.iter().enumerate() {
             let Some(h) = h else { continue };
             if !matches!(self.shallow(&h.ty), Ty::Union(_)) {
@@ -1337,7 +1406,7 @@ impl Checker {
             }
             let mut only = vec![None; done.len()];
             only[i] = Some(h.clone());
-            if self.matching(fit, &only, self_ty)?.is_empty() {
+            if self.matching(fit, site, &only, self_ty)?.is_empty() {
                 return Ok(Some(i));
             }
         }
@@ -1346,7 +1415,7 @@ impl Checker {
 
     /// An argument that the version `keep` takes because it takes anything, while another
     /// version is made for one of the types it can have.
-    fn better_apart(&mut self, fit: &[(Cand, Vec<Slot1>)], keep: usize, done: &[Option<HExpr>], self_ty: Option<&Ty>) -> R<Option<usize>> {
+    fn better_apart(&mut self, fit: &[(Cand, Vec<Slot1>)], keep: usize, site: &[CArg], done: &[Option<HExpr>], self_ty: Option<&Ty>) -> R<Option<usize>> {
         let written = |k: usize, i: usize| {
             let (c, m) = &fit[k];
             c.0.params.iter().zip(m).any(|(p, s)| matches!(s, Slot1::One(j) if *j == i) && p.ty.is_some())
@@ -1368,7 +1437,7 @@ impl Checker {
             for m in ms {
                 let mut one = done.to_vec();
                 one[i] = Some(hx(HKind::SelfRef, m, h.span));
-                if self.matching(fit, &one, self_ty)?.first().is_some_and(|k| written(*k, i)) {
+                if self.matching(fit, site, &one, self_ty)?.first().is_some_and(|k| written(*k, i)) {
                     return Ok(Some(i));
                 }
             }
@@ -1434,11 +1503,11 @@ impl Checker {
     }
 
     /// The versions that accept these arguments, exact matches first.
-    fn matching(&mut self, fit: &[(Cand, Vec<Slot1>)], done: &[Option<HExpr>], self_ty: Option<&Ty>) -> R<Vec<usize>> {
+    fn matching(&mut self, fit: &[(Cand, Vec<Slot1>)], site: &[CArg], done: &[Option<HExpr>], self_ty: Option<&Ty>) -> R<Vec<usize>> {
         for strict in [true, false] {
             let mut hits = vec![];
             for (i, (c, m)) in fit.iter().enumerate() {
-                if self.accepts(c, m, done, self_ty, strict)? {
+                if self.accepts(c, m, site, done, self_ty, strict)? {
                     hits.push(i);
                 }
             }
@@ -1450,7 +1519,7 @@ impl Checker {
     }
 
     /// Do the argument types match the written parameter types?
-    fn accepts(&mut self, c: &Cand, m: &[Slot1], done: &[Option<HExpr>], self_ty: Option<&Ty>, strict: bool) -> R<bool> {
+    fn accepts(&mut self, c: &Cand, m: &[Slot1], site: &[CArg], done: &[Option<HExpr>], self_ty: Option<&Ty>, strict: bool) -> R<bool> {
         let mut tenv = c.1.map_or(HashMap::new(), |k| self.class_tenv(k, &c.2));
         if let Some(t) = self_ty {
             tenv.insert("self".into(), t.clone());
@@ -1468,6 +1537,10 @@ impl Checker {
                 Slot1::One(i) => one(self, *i, &t),
                 Slot1::Splat(v) => v.iter().all(|i| one(self, *i, &t)),
                 Slot1::Spread(i) => one(self, *i, &Ty::array(t)),
+                Slot1::Named(v) => v.iter().all(|i| {
+                    let t = if site[*i].name.as_deref() == Some("**") { Ty::Con(HASH, vec![Ty::Con(SYM, vec![]), t.clone()]) } else { t.clone() };
+                    one(self, *i, &t)
+                }),
             };
             if !ok {
                 return Ok(false);
@@ -1580,6 +1653,7 @@ impl Checker {
                     }
                     Some(hx(HKind::Array(hs), Ty::array(t), sp))
                 }
+                Slot1::Named(v) => Some(self.options(fx, &v, t, site)?),
                 Slot1::Spread(i) => {
                     let t = Ty::array(t.unwrap_or_else(|| self.fresh()));
                     Some(one(self, fx, i, Some(&t))?)
@@ -1650,7 +1724,17 @@ impl Checker {
                         }
                         n = *most;
                     }
-                    Ty::Proc((0..n).map(|_| self.fresh()).collect(), Box::new(ret))
+                    let mut ps: Vec<Ty> = (0..n).map(|_| self.fresh()).collect();
+                    // The block may be run by `instance_eval` later, which decides its `self`
+                    let plain = match &b.forward {
+                        Some(f) if self.rebinds => matches!(self.forwarded(fx, f)?, Some(Ty::Proc(p, _)) if self.own_self(&p).is_none()),
+                        _ => false,
+                    };
+                    if self.rebinds && !plain {
+                        let s = self.fresh();
+                        ps.insert(0, self.as_self(s));
+                    }
+                    Ty::Proc(ps, Box::new(ret))
                 }
             };
             atys.push(Some(t.clone()));
@@ -1831,7 +1915,7 @@ impl Checker {
             };
             if self.states[id].state == State::Done && self.insts[id].block.as_ref().unwrap().0.is_none() {
                 // The block is never called: do not compile it
-                return Ok(hx(HKind::Call(id, recv.map(bx), args, Some(HBlock { params: vec![], ptys: vec![], body: bx(hnil(sp)), ret: Ty::Nil, brk: None, scope: usize::MAX, span: b.span })), self.insts[id].ret.clone(), sp));
+                return Ok(hx(HKind::Call(id, recv.map(bx), args, Some(HBlock { params: vec![], me: None, ptys: vec![], body: bx(hnil(sp)), ret: Ty::Nil, brk: None, scope: usize::MAX, span: b.span })), self.insts[id].ret.clone(), sp));
             }
             let (h, f) = self.block(fx, b, &ps, &r, false, false)?;
             (block, frame) = (Some(h), Some(f));
@@ -1849,6 +1933,44 @@ impl Checker {
         let ret = self.shallow(&self.insts[id].ret.clone());
         let h = hx(HKind::Call(id, recv.map(bx), args, block), ret, sp);
         self.broken_off(fx, h, frame)
+    }
+
+    /// The hash for `**options`.
+    fn options(&mut self, fx: &mut Fx, which: &[usize], t: Option<Ty>, site: &CallSite) -> R<HExpr> {
+        let sp = site.sp;
+        let sym = |n: &str, sp| Expr::new(K::Sym(n.into()), sp);
+        let mut all: Option<Expr> = None;
+        let mut pairs = vec![];
+        let call = |recv: Expr, name: &str, arg: Option<Expr>, sp: Span| {
+            let args = arg.into_iter().map(|value| Arg { name: None, splat: false, value }).collect();
+            Expr::new(K::Call(Box::new(Call { recv: Some(recv), name: name.into(), name_span: sp, args, block: None, safe: false })), sp)
+        };
+        for (n, i) in which.iter().enumerate() {
+            let a = &site.args[*i];
+            let AVal::Ast(e) = &a.val else { return err(sp, "this call cannot take named arguments") };
+            if a.name.as_deref() != Some("**") {
+                pairs.push((sym(a.name.as_ref().unwrap(), e.span), e.clone()));
+            }
+            let end = n + 1 == which.len();
+            if !pairs.is_empty() && (end || site.args[which[n + 1]].name.as_deref() == Some("**")) {
+                let at = pairs[0].1.span.to(e.span);
+                let h = Expr::new(K::Hash(std::mem::take(&mut pairs), None), at);
+                all = Some(match all { None => h, Some(b) => call(b, "merge", Some(h), at) });
+            }
+            if a.name.as_deref() == Some("**") {
+                all = Some(match all { None => call(e.clone(), "dup", None, e.span), Some(b) => call(b, "merge", Some(e.clone()), e.span) });
+            }
+        }
+        let v = t.clone().unwrap_or_else(|| self.fresh());
+        let want = Ty::Con(HASH, vec![Ty::Con(SYM, vec![]), v.clone()]);
+        let Some(e) = all else {
+            if t.is_none() {
+                self.empty_literal(fx, std::slice::from_ref(&v), sp);
+            }
+            return Ok(hx(HKind::Hash(vec![]), want, sp));
+        };
+        let h = self.ex(fx, &e, if t.is_some() { Want::Ty(&want) } else { Want::Any })?;
+        if t.is_some() { self.coerce(h, &want) } else { Ok(h) }
     }
 
     /// `Group.new([circle])` and `Group.new([circle, square])` fill the same instance variable,
@@ -1872,6 +1994,28 @@ impl Checker {
         }
     }
 
+    /// The type of the proc in `&handler`, unless it is the block of this method.
+    fn forwarded(&mut self, fx: &mut Fx, f: &Expr) -> R<Option<Ty>> {
+        if matches!(&f.kind, K::Yield(_)) || matches!(&f.kind, K::Call(c) if c.name == "method") {
+            return Ok(None);
+        }
+        let h = self.val(fx, f)?;
+        Ok(Some(self.shallow(&h.ty)))
+    }
+
+    /// The type of a block parameter that becomes `self`.
+    fn as_self(&self, t: Ty) -> Ty {
+        Ty::Con(self.by_name["Self__"], vec![t])
+    }
+
+    /// What `self` is in a block that is given these values, if not the usual one.
+    pub fn own_self(&self, ptys: &[Ty]) -> Option<Ty> {
+        match self.follow_var(ptys.first()?) {
+            Ty::Con(c, a) if self.classes[c].name == "Self__" => Some(a[0].clone()),
+            _ => None,
+        }
+    }
+
     /// The block or proc passed to a parameter that keeps it.
     fn proc_arg(&mut self, fx: &mut Fx, b: &Block, ptys: Vec<Ty>, ret: Ty) -> R<HExpr> {
         if let Some(f) = &b.forward {
@@ -1882,8 +2026,9 @@ impl Checker {
             }
         }
         let n = b.params.len();
-        if n > ptys.len() && !(ptys.len() == 1) {
-            return err(b.span, format!("this block takes {n} parameters but is given {}", ptys.len()));
+        let given = ptys.len() - self.own_self(&ptys).is_some() as usize;
+        if n > given && given != 1 {
+            return err(b.span, format!("this block takes {n} parameters but is given {given}"));
         }
         self.lambda(fx, b, ptys, ret)
     }

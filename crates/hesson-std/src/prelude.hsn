@@ -120,6 +120,12 @@ end
 
 # ---- objects ----
 
+# Marks the first value given to a block as the `self` of that block. The compiler knows this class.
+class Self__(T)
+end
+
+extern def __as_self(x : T) : Self__(T) = "{x}"
+
 class Object
   def tap(&)
     yield self
@@ -128,6 +134,29 @@ class Object
 
   def then(&)
     yield self
+  end
+
+  # Runs the block with this object as `self`, so that calls without a receiver go to it:
+  # `def configure(&block) = instance_eval(&block)`
+  def instance_eval(&)
+    yield __as_self(self)
+  end
+
+  # The same, with values for the parameters of the block
+  def instance_exec(&)
+    yield __as_self(self)
+  end
+
+  def instance_exec(a, &)
+    yield __as_self(self), a
+  end
+
+  def instance_exec(a, b, &)
+    yield __as_self(self), a, b
+  end
+
+  def instance_exec(a, b, c, &)
+    yield __as_self(self), a, b, c
   end
 
   # Hesson does not track freezing; this only keeps Ruby code working

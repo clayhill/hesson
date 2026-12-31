@@ -1,0 +1,110 @@
+class Server
+  attr_reader :host, :routes
+  def initialize
+    @host = "localhost"
+    @port = 80
+    @routes = {}
+    @before = []
+  end
+  def port(n = nil)
+    @port = n if n
+    @port
+  end
+  def host(name)
+    @host = name
+  end
+  def get(path, &handler)
+    @routes[path] = handler
+  end
+  def before(&block)
+    @before << block
+  end
+  def call(path)
+    c = Context.new(path)
+    @before.each { |b| c.instance_eval(&b) }
+    if h = @routes[path]?
+      c.instance_eval(&h)
+    else
+      c.status 404
+    end
+    c
+  end
+end
+class Context
+  attr_reader :path, :out
+  def initialize(@path)
+    @status = 200
+    @out = []
+  end
+  def status(n)
+    @status = n
+  end
+  def text(s)
+    @out << s
+    self
+  end
+  def to_s = "#{@status} #{@path} #{@out.join("|")}"
+end
+def server(&block)
+  s = Server.new
+  s.instance_eval(&block)
+  s
+end
+name = "example.org"
+hits = 0
+app = server do
+  host name
+  port 8080
+  puts "in #{self.class} #{@port}"
+  before { hits += 1; text "hit #{hits}" }
+  get "/" do
+    text "hello"
+    text path
+    [1, 2].each { |n| text "n#{n}" }
+  end
+  get("/gone") { status 410 }
+end
+puts app.host, app.port
+puts app.call("/"), app.call("/gone"), app.call("/x")
+puts hits
+x = "abc".instance_eval { upcase + size.to_s }
+puts x
+
+class Html
+  def initialize
+    @out = []
+    @depth = 0
+  end
+  {% for t in %w[div p ul li] %}
+    def {{t.id}}(text = "", &block)
+      @out << "  " * @depth + "<{{t.id}}>" + text
+      @depth += 1
+      instance_eval(&block) if block_given?
+      @depth -= 1
+    end
+  {% end %}
+  def self.build(&block)
+    h = new
+    h.instance_eval(&block)
+    h
+  end
+  def to_s = @out.join("\n")
+end
+items = ["a", "b"]
+puts Html.build {
+  div do
+    p "hi"
+    ul { items.each { |i| li i } }
+  end
+}
+class Calc
+  def add(a, b) = a + b
+end
+puts Calc.new.instance_exec(2, 3) { |a, b| add(a, b) * 2 }
+class Later
+  def initialize(&block)
+    @block = block
+  end
+  def go = @block.call(3)
+end
+puts Later.new { |n| n + 1 }.go

@@ -45,6 +45,9 @@ pub struct GlobalDef {
     pub mutable: bool,
 }
 
+/// Names of the methods that hold code from a class body
+pub const CLASS_BODY: &str = "__class_body";
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum State {
     Running,
@@ -150,6 +153,8 @@ pub struct Checker {
     pub in_pending: bool,
     /// Pick a default when a type stays ambiguous
     pub force: bool,
+    /// The program uses `instance_eval`, so a stored block can get another `self`
+    pub rebinds: bool,
     pub depth: usize,
     pub wrap_error: Option<InstId>,
     pub report: Option<InstId>,
@@ -207,6 +212,7 @@ pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
         global_state: vec![],
         in_pending: false,
         force: false,
+        rebinds: false,
         depth: 0,
         wrap_error: None,
         report: None,
@@ -238,6 +244,7 @@ impl Checker {
             self.collect(f, None)?;
         }
         self.link()?;
+        self.rebinds = self.sm.files.iter().any(|f| !f.internal && (f.text.contains("instance_eval") || f.text.contains("instance_exec")));
         for _ in 0..500 {
             self.reset();
             match self.infer_program() {
@@ -649,19 +656,72 @@ impl Checker {
                         let code = self.expand_macro(&m, args, block, e.span, info, &locals)?;
                         self.collect(&code, class)?;
                     }
+                    None if class.is_some_and(|c| self.runs_in_class(c, name)) => self.class_code(class.unwrap(), e),
                     None if class.is_some() => {
-                        return Err(Diag::new(e.span, if name.is_empty() { "code in a class body must be a definition or a macro call".into() } else { format!("undefined macro `{name}`") })
-                            .help("only definitions and macro calls can appear directly in a class body"));
+                        return Err(Diag::new(e.span, format!("undefined macro or class method `{name}`"))
+                            .help(match closest(name, self.class_words(class.unwrap()).iter().map(|s| s.as_str())) {
+                                Some(n) => format!("did you mean `{n}`?"),
+                                None => "a class body can call macros, class methods and functions that are defined above it".into(),
+                            }));
                     }
                     None => self.main_body.push(e.clone()),
                 }
             }
+            // `self.table = "people"`, `@@count += 1`
+            K::Assign(t, _) | K::OpAssign(t, _, _) if class.is_some() && matches!(t.kind, K::Call(_) | K::CVar(_)) => self.class_code(class.unwrap(), e),
             _ if class.is_some() => {
-                return Err(Diag::new(e.span, "code in a class body must be a definition or a macro call"));
+                return Err(Diag::new(e.span, "code in a class body must be a definition or a call").help("put this in a class method and call that here"));
             }
             _ => self.main_body.push(e.clone()),
         }
         Ok(())
+    }
+
+    /// Is this call in a class body one to a class method or function?
+    fn runs_in_class(&self, c: ClassId, name: &str) -> bool {
+        name.is_empty() || matches!(name, "raise" | "format" | "printf") || self.funcs.contains_key(name)
+            || self.ancestors(c).into_iter().any(|a| self.classes[a].sdefs.iter().any(|d| d.name == name))
+    }
+
+    fn class_words(&self, c: ClassId) -> Vec<String> {
+        let all = self.ancestors(c).into_iter().flat_map(|a| self.classes[a].sdefs.iter().map(|d| d.name.clone()).chain(self.classes[a].macros.keys().cloned()));
+        all.chain(self.macros.keys().cloned()).filter(|n| !n.starts_with("__")).collect()
+    }
+
+    /// Code in a class body that runs when the program gets there, with the class as `self`.
+    fn class_code(&mut self, c: ClassId, e: &Expr) {
+        let name = format!("{CLASS_BODY}{}", self.main_body.len());
+        let d = Def {
+            name: name.clone(),
+            span: e.span,
+            on_self: true,
+            params: vec![],
+            block: None,
+            ret: Some(TypeExpr { kind: TypeExprKind::Named("Nil".into(), vec![]), span: e.span }),
+            body: vec![e.clone()],
+            extern_: None,
+            abstract_: false,
+            vis: Vis::Public,
+            yields: false,
+        };
+        self.add_def(Rc::new(d), Some(c));
+        let on = Expr::new(K::Const(self.classes[c].name.clone()), e.span);
+        self.main_body.push(Expr::new(K::Call(Box::new(Call { recv: Some(on), name, name_span: e.span, args: vec![], block: None, safe: false })), e.span));
+    }
+
+    /// The variable behind `@name` in a class method. Every class has its own, which starts as nil.
+    pub fn class_ivar(&mut self, c: ClassId, n: &str, sp: Span) -> usize {
+        let name = format!("{}::@{n}", self.classes[c].name);
+        if let Some(g) = self.global_names.get(&name) {
+            return *g;
+        }
+        let g = self.global_defs.len();
+        self.global_names.insert(name.clone(), g);
+        self.global_defs.push(GlobalDef { name: name.clone(), owner: Some(c), ty: None, value: Expr::new(K::Nil, sp), mutable: true });
+        let ty = self.fresh();
+        self.globals.push(Global { name, ty, mutable: true, body: None });
+        self.global_state.push(None);
+        g
     }
 
     /// Change how methods that already exist can be called.
@@ -769,10 +829,13 @@ impl Checker {
                     _ => {}
                 });
             }
-            for n in used {
-                self.mention(c, &n);
+            // `@name` in a class method belongs to the class itself
+            if !d.on_self {
+                for n in used {
+                    self.mention(c, &n);
+                }
+                self.classes[c].assigns.extend(set);
             }
-            self.classes[c].assigns.extend(set);
         }
         let sm = &self.sm;
         let sig = |d: &Def| {

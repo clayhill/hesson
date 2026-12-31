@@ -1,0 +1,6 @@
+error: the keys of this hash are only known when the program runs, and one of them could be meant for `limit:`
+ --> tests/errors/options_open.hsn:2:13
+  |
+2 | puts f(1, **{x: 1})
+  |             ^^^^^^ 
+  help: pass `limit:` as well; the hash then fills the rest of `f(a, limit = ..., **r)`

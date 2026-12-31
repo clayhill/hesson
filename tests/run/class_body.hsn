@@ -1,0 +1,88 @@
+abstract class Model
+  def self.column(name, kind = :text, **options)
+    (@columns ||= []) << Column.new(name.to_s, kind, options[:null]? != false)
+  end
+  def self.columns = @columns || [] of Column
+  def self.table(name = nil)
+    @table = name if name
+    @table || to_s.downcase
+  end
+  def self.validate(message, &check)
+    (@checks ||= []) << {message, check}
+  end
+  def self.checks = @checks || []
+  def errors
+    self.class.checks.reject { |c| instance_eval(&c[1]) }.map { |c| c[0] }
+  end
+end
+class Column
+  attr_reader :name, :kind, :null
+  def initialize(@name, @kind, @null)
+  end
+  def to_s = "#{name}:#{kind}#{null ? "" : "!"}"
+end
+puts "before"
+class Book < Model
+  LIMIT = 3
+  attr_reader :title, :pages
+  def initialize(@title, @pages)
+  end
+  column :title, null: false
+  column :pages, :integer
+  table "library"
+  validate("needs a title") { !title.empty? }
+  validate("too short") { @pages > LIMIT }
+  puts "in #{self}"
+  def big? = pages > 100
+end
+class Shelf < Model
+  column :room
+end
+puts Book.columns.join(", "), Book.table
+puts Shelf.columns.join(", "), Shelf.table
+puts Book.new("", 2).errors.inspect
+puts Book.new("Dune", 600).errors.inspect
+class Reg
+  @@all = [] of String
+  def self.add(x)
+    @@all << x
+  end
+  def self.all = @@all
+  def self.count = @count || 0
+  def self.count=(n)
+    @count = n
+  end
+end
+class P
+  Reg.add("p")
+  Reg.count += 1
+end
+class Q
+  Reg.add "q"
+  Reg.count += 1
+end
+puts Reg.all.inspect, Reg.count
+module Plug
+  def plug(x) = puts "plug #{x}"
+end
+class R
+  extend Plug
+  plug 1
+end
+class Animal
+  def self.legs = 4
+  def self.build(*n) = new
+  def legs = self.class.legs
+  def again = self.class.new
+  def to_s = "#{self.class} #{legs}"
+end
+class Bird < Animal
+  def self.legs = 2
+end
+puts Animal.new, Bird.new, Bird.new.again
+[Animal.new, Bird.new].each { |a| puts a.class.legs, a.class.name }
+class Plain
+  def self.n = @n ||= 5
+  def n = self.class.n
+end
+puts Plain.new.n, Plain.new.class.n

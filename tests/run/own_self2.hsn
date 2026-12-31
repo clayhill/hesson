@@ -1,0 +1,121 @@
+class Base
+  def initialize
+    @n = 1
+  end
+  def tag = "base"
+  def run(&b) = instance_eval(&b)
+end
+class Kid < Base
+  def tag = "kid"
+  def extra = "extra #{@n}"
+  private def secret = "s"
+end
+class Outer
+  def initialize
+    @name = "outer"
+  end
+  def go
+    mine = @name
+    k = Kid.new
+    puts k.run { tag + extra + secret + mine }
+    puts k.instance_eval { @n += 1; @n }
+    f = k.instance_eval { ->(x : Int) { extra + x.to_s } }
+    puts f.call(3)
+    puts @name
+    [1, 2].each do |i|
+      next if i == 1
+      r = k.instance_eval do
+        break "broke" if i == 2
+        "no"
+      end
+      puts r
+    end
+    k.instance_eval { return self.tag + "!" }
+  end
+end
+puts Outer.new.go
+puts Base.new.run { tag }
+puts 5.instance_eval { self + 1 }
+def config(&block)
+  Kid.new.instance_eval(&block)
+end
+def deeper(&block) = config(&block)
+puts deeper { extra }
+puts [1, 2].instance_eval { size + first }
+class Reg
+  def initialize
+    @hooks = {} of Symbol => Array(String -> Nil)
+  end
+  def on(n, &b)
+    (@hooks[n] ||= []) << b
+  end
+  def fire(n, s) = @hooks[n].each { |h| h.call(s) }
+end
+class Steps
+  attr_reader :log
+  def initialize
+    @log = [] of String
+    @steps = []
+  end
+  def note(s)
+    @log << s
+  end
+  def step(name, &b)
+    @steps << {name, b}
+  end
+  def run
+    @steps.each { |n, b| note(n); instance_exec(n.size, &b) }
+    @log
+  end
+end
+r = Reg.new
+r.on(:a) { |s| puts s }
+r.fire(:a, "x")
+s = Steps.new
+s.step("one") { |n| note "in one #{n}" }
+s.step("two") { note "in two" }
+puts s.run
+class S
+  def run(x, &b)
+    @b = b
+    x.each { |v| instance_exec(v, &b) }
+  end
+  def say(x) = puts "say #{x}"
+end
+S.new.run([1, 2]) { |v| say v }
+S.new.run([3]) { say "none" }
+class Story
+  def initialize(&b)
+    @steps = []
+    instance_eval(&b)
+  end
+  def step(n, &b)
+    @steps << {n, b}
+  end
+  def tell(w) = @steps.each { |s| puts s[0]; w.instance_eval(&s[1]) }
+end
+class World
+  def initialize
+    @n = 0
+  end
+  def add(n)
+    @n += n
+  end
+  def show = puts "n=#{@n}"
+end
+st = Story.new do
+  [1, 2].each do |i|
+    step "adds #{i}" do
+      add i
+      show
+    end
+  end
+end
+st.tell World.new
+f = ->(x : Int) { x.instance_eval { self + 2 } }
+puts f.(1)
+begin
+  World.new.instance_eval { raise "no" }
+rescue e
+  puts e.message
+end

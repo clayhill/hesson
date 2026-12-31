@@ -1,0 +1,5 @@
+error: macro `m` has no parameter named `b`
+ --> tests/errors/macro_argument.hsn:3:9
+  |
+3 | m 1, b: 2
+  |         ^ 

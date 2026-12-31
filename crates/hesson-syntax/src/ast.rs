@@ -94,6 +94,8 @@ pub struct Param {
     pub ty: Option<TypeExpr>,
     pub default: Option<Expr>,
     pub splat: bool,
+    /// `**options`: the named arguments that no other parameter takes
+    pub rest: bool,
     /// `def initialize(@name)`
     pub ivar: bool,
 }
@@ -157,6 +159,7 @@ pub struct MacroDef {
 pub struct MacroParam {
     pub name: String,
     pub splat: bool,
+    pub rest: bool,
     pub default: Option<Expr>,
 }
 

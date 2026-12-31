@@ -1,0 +1,20 @@
+before
+in Book
+title:text!, pages:integer
+library
+room:text
+shelf
+["needs a title", "too short"]
+[]
+["p", "q"]
+2
+plug 1
+Animal 4
+Bird 2
+Bird 2
+4
+Animal
+2
+Bird
+5
+5

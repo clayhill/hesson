@@ -718,7 +718,7 @@ impl<'a> Parser<'a> {
             Tok::Op("&.") => !self.peek(1).sp,
             Tok::Op("[") => true,
             Tok::Op("(") => true,
-            Tok::Op("-" | "*" | "&" | "::") => !has_recv && !self.peek(1).sp,
+            Tok::Op("-" | "*" | "**" | "&" | "::") => !has_recv && !self.peek(1).sp,
             _ => false,
         }
     }
@@ -811,6 +811,10 @@ impl<'a> Parser<'a> {
         if self.op("&") {
             let value = self.ternary()?;
             return Ok(Arg { name: Some("&".into()), splat: false, value });
+        }
+        if self.op("**") {
+            let value = self.unary()?;
+            return Ok(Arg { name: Some("**".into()), splat: false, value });
         }
         // `property name : String = ""` passes a declaration to a macro
         if matches!(self.tok(), Tok::Ident(_)) && self.peek(1).tok == Tok::Op(":") && self.peek(1).sp {
@@ -1170,12 +1174,35 @@ impl<'a> Parser<'a> {
 
     /// After `{` in value position: a hash or a tuple.
     fn brace_literal(&mut self) -> R<ExprKind> {
+        let lo = self.prev_span();
         self.skip_nl();
         let mut pairs = vec![];
         let mut items = vec![];
+        // `{**base, size: 2}`: everything before the last `**`, put together
+        let mut before: Option<Expr> = None;
+        let pack = |p: &Self, before: Option<Expr>, pairs: &mut Vec<(Expr, Expr)>| {
+            let hash = |pairs| p.mk(lo, K::Hash(pairs, None));
+            let pairs = std::mem::take(pairs);
+            match before {
+                None => hash(pairs),
+                Some(b) if pairs.is_empty() => b,
+                Some(b) => p.merge(b, hash(pairs)),
+            }
+        };
         while !self.op("}") {
             let sp = self.span();
-            if let Tok::Label(n) = self.tok().clone() {
+            if self.op("**") {
+                let v = self.unary()?;
+                let first = before.is_none() && pairs.is_empty();
+                before = Some(if first {
+                    // A copy, so that changing it leaves the original alone
+                    let dup = Call { recv: Some(v), name: "dup".into(), name_span: sp, args: vec![], block: None, safe: false };
+                    Expr::new(K::Call(Box::new(dup)), sp)
+                } else {
+                    let b = pack(self, before, &mut pairs);
+                    self.merge(b, v)
+                });
+            } else if let Tok::Label(n) = self.tok().clone() {
                 self.next();
                 self.skip_nl();
                 let v = if self.is_op(",") || self.is_op("}") { Expr::new(K::Ident(n.clone()), sp) } else { self.expr()? };
@@ -1191,7 +1218,7 @@ impl<'a> Parser<'a> {
                     items.push(k);
                 }
             }
-            if !items.is_empty() && !pairs.is_empty() {
+            if !items.is_empty() && !(pairs.is_empty() && before.is_none()) {
                 return Err(Diag::new(sp, "this mixes hash pairs and tuple items"));
             }
             self.skip_nl();
@@ -1211,7 +1238,16 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
+        if before.is_some() {
+            return Ok(pack(self, before, &mut pairs).kind);
+        }
         Ok(K::Hash(pairs, of))
+    }
+
+    fn merge(&self, a: Expr, b: Expr) -> Expr {
+        let sp = b.span;
+        let arg = Arg { name: None, splat: false, value: b };
+        Expr::new(K::Call(Box::new(Call { recv: Some(a), name: "merge".into(), name_span: sp, args: vec![arg], block: None, safe: false })), sp)
     }
 
     fn keyword(&mut self, k: &'static str, lo: Span) -> R<Expr> {
@@ -1391,6 +1427,7 @@ impl<'a> Parser<'a> {
                 let mut params = vec![];
                 let parens = self.op("(");
                 while !matches!(self.tok(), Tok::MacroBody | Tok::Newline) && !(parens && self.op(")")) {
+                    let rest = self.op("**");
                     let splat = self.op("*");
                     let amp = self.op("&");
                     let (name, label) = match self.next() {
@@ -1400,7 +1437,7 @@ impl<'a> Parser<'a> {
                         _ => return Err(Diag::new(self.prev_span(), "expected a macro parameter")),
                     };
                     let default = if self.op("=") || (label && !matches!(self.tok(), Tok::Op("," | ")"))) { Some(self.expr()?) } else { None };
-                    params.push(MacroParam { name, splat, default });
+                    params.push(MacroParam { name, splat, rest, default });
                     if !self.op(",") && !matches!(self.tok(), Tok::MacroBody | Tok::Newline | Tok::Op(")")) {
                         return self.unexpected("`,` or `)`");
                     }
@@ -1578,6 +1615,7 @@ impl<'a> Parser<'a> {
                 let ty = if colon || self.op(":") { Some(self.type_expr()?) } else { None };
                 block = Some(BlockParam { name: n, ty, captured: false });
             } else {
+                let rest = self.op("**");
                 let splat = self.op("*");
                 let (n, ivar, colon) = match self.next() {
                     Tok::Ident(n) => (n, false, false),
@@ -1594,7 +1632,13 @@ impl<'a> Parser<'a> {
                 let is_type = matches!(self.tok(), Tok::Const(_) | Tok::Op("(" | "{" | "->")) || self.is_kw("self");
                 let ty = if (colon && !bare && is_type) || self.op(":") { Some(self.type_expr()?) } else { None };
                 let default = if self.op("=") || (colon && !bare && !is_type) { Some(self.ternary()?) } else { None };
-                params.push(Param { name: n, span: psp, ty, default, splat, ivar });
+                if rest && default.is_some() {
+                    return Err(Diag::new(psp, format!("`**{n}` cannot have a default; it is empty when nothing is given")));
+                }
+                if params.iter().any(|p| p.rest) {
+                    return Err(Diag::new(psp, "`**` must be the last parameter before the block"));
+                }
+                params.push(Param { name: n, span: psp, ty, default, splat, rest, ivar });
             }
             if parens {
                 self.skip_nl();

@@ -1,0 +1,48 @@
+def link(text, url = "#", **attrs)
+  extra = attrs.map { |k, v| " #{k}=\"#{v}\"" }.join
+  "<a href=\"#{url}\"#{extra}>#{text}</a>"
+end
+puts link("Home")
+puts link("Home", "/", class: "nav", id: 3)
+puts link("Home", url: "/x", target: "_blank")
+base = {class: "btn", rel: "me"}
+puts link("Go", "/go", **base)
+puts link("Go", "/go", id: 1, **base, rel: "you")
+puts base
+puts({**base, class: "x"})
+def outer(text, **o) = link(text, "/o", **o)
+puts outer("O", a: 1, b: true)
+def opts(**options : Int) = options.values.sum
+puts opts(a: 1, b: 2), opts
+class El
+  attr_reader :attrs
+  def initialize(name, **attrs)
+    @name = name
+    @attrs = attrs
+  end
+  def to_s = "#{@name}#{@attrs}"
+end
+class Kid < El
+  def initialize(name, **attrs)
+    super
+  end
+end
+puts El.new("p", id: 1), El.new("q"), Kid.new("k", z: "zz")
+def blk(x, **o, &b) = yield(x, o.size)
+puts blk(1, a: 2, b: 3) { |x, n| x + n }
+def over(x : Int, **o) = "int #{o.size}"
+def over(x : String, **o) = "str #{o.size}"
+puts over(1, a: 2), over("s")
+macro show(name, **opts)
+  puts "{{name.id}}{% for k, v in opts %} {{k.id}}={{v}}{% end %}"
+end
+show :hi, a: 1, b: 2
+def kw(a, k: 5, **r) = "#{a} #{k} #{r}"
+puts kw(1, k: 2), kw(1, z: 2), kw(1, **{q: 1}, k: 9)
+def hooks(**on, &b)
+  on.each { |k, v| puts "#{k} #{v}" }
+  yield
+end
+hooks a: 1, b: nil do
+  puts "x"
+end

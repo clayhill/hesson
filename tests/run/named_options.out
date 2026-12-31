@@ -1,0 +1,23 @@
+<a href="#">Home</a>
+<a href="/" class="nav" id="3">Home</a>
+<a href="/x" target="_blank">Home</a>
+<a href="/go" class="btn" rel="me">Go</a>
+<a href="/go" id="1" class="btn" rel="you">Go</a>
+{class: "btn", rel: "me"}
+{class: "x", rel: "me"}
+<a href="/o" a="1" b="true">O</a>
+3
+0
+p{id: 1}
+q{}
+k{z: "zz"}
+3
+int 1
+str 0
+hi a=1 b=2
+1 2 {}
+1 5 {z: 2}
+1 9 {q: 1}
+a 1
+b 
+x

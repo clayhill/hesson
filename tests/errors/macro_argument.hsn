@@ -1,0 +1,3 @@
+macro m(a)
+end
+m 1, b: 2
