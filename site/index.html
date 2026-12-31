@@ -366,12 +366,13 @@ cargo install --path crates/hesson-cli</code></pre>
 cd hello
 hsn run</code></pre>
 <p><code>hsn check</code> only looks for type errors, <code>hsn test</code> runs specs written in the style of RSpec, and <code>hsn build --release</code> makes an optimised program. It has been tested on macOS and Linux.</p>
+<p><code>hsn play</code> opens a page in your browser to try things out. It shows the value and the type of each line next to your code. For your editor there is a <a href="https://github.com/clayhill/hesson/blob/main/docs/EDITORS.md">language server</a> that reports errors while you type.</p>
 
 <h2 id="status">What is missing</h2>
 <ul>
 <li>Threads and async</li>
 <li>An HTTP server</li>
-<li>A language server for editors</li>
+<li>Syntax colouring in editors, and an extension for VS Code</li>
 <li>Freeing objects that refer to each other in a circle</li>
 </ul>
 <p>The <a href="https://github.com/clayhill/hesson/blob/main/docs/ROADMAP.md">roadmap</a> has the order in which these are planned. A few things will always differ from Ruby. <code>list[9]</code> raises if there is no such item, strings can’t be changed in place, and integers are 64-bit. The README has <a href="https://github.com/clayhill/hesson/blob/main/README.md#differences-from-ruby">the full list</a>.</p>

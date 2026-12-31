@@ -5,8 +5,9 @@
 mod calls;
 pub mod hir;
 mod infer;
+pub mod notes;
 mod program;
 mod trace;
 mod unify;
 
-pub use program::{check, Input};
+pub use program::{check, Failure, Input, Probe};

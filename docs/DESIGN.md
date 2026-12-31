@@ -22,7 +22,8 @@ decisions that shape the compiler and why they were made.
 | `hesson-typeck` | Whole-program inference; produces the typed HIR |
 | `hesson-codegen` | HIR to Rust text plus the line table |
 | `hesson-std` | Runtime crate, plus the prelude written in Hesson |
-| `hesson-cli` | The `hsn` binary |
+| `hesson-lsp` | The language server, `hsn lsp` |
+| `hesson-cli` | The `hsn` binary, with `hsn play` |
 
 ## Decisions
 
@@ -259,3 +260,37 @@ other in a circle, and crates cannot.
 
 **Nothing changed.** `hsn run` keeps a list of the files a program was built from. If they
 are the same it starts the program at once. Projects that use crates still ask cargo.
+
+## Editors and `hsn play`
+
+While it checks a program, the checker can note the type and the definition of every
+expression (`hesson-typeck/src/notes.rs`). A method that is checked for several types gets
+all of them.
+
+`hsn analyse` returns those notes as JSON, with the first error. It is a command for tools:
+it reads `{"entry": path, "texts": {path: text}, "play": false}`, where `texts` has the files
+that were changed but not saved. The language server and `hsn play` both start it as a
+separate process for each check. A check that is out of date can then be stopped halfway, and
+a crash in the checker does not take the editor's server with it. Starting a process takes
+a few milliseconds.
+
+The language server checks 0.15 s after the last key press. At 1,000 lines an error shows up
+0.2 s after the change, at 10,000 lines 0.4 s and at 50,000 lines 1.6 to 1.8 s. If the text has changed
+since the last check, it compares both texts to find the place that is meant.
+
+For `hsn play` the checker adds code after each statement that reports its value. That is
+done on typed code, so the types stay as they were, apart from rare programs where asking
+for a value too early leads to a wrong guess. Those are compiled again with fewer values,
+or with none. All programs in `tests/run` and `examples` print the same with and without it.
+The first ten values of a statement are kept, and after that they are only counted.
+
+The page can run any code, so other programs must not be able to use it:
+
+- The server listens on 127.0.0.1 only.
+- Every request needs a random key that is in the address `hsn play` prints. Other websites
+  in the same browser do not know it.
+- Requests for another host name are refused, because a website can point its own name at
+  127.0.0.1.
+- The page may not load anything from elsewhere or be shown inside another page.
+
+This does not limit the program you run. It can do whatever you can.

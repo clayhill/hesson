@@ -190,6 +190,7 @@ pub fn run(main: fn(), files: &'static [&'static str], lines: Lines, report: fn(
     let t = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
         let r = catch_unwind(AssertUnwindSafe(main));
         crate::flush();
+        crate::play::finish();
         let Err(p) = r else { return 0 };
         if let Some(e) = p.downcast_ref::<Exit>() {
             return e.0;

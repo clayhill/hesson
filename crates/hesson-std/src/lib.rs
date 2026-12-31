@@ -11,6 +11,7 @@ mod foreign;
 mod hash;
 mod io;
 mod num;
+pub mod play;
 #[cfg(feature = "http")]
 pub mod http;
 #[cfg(feature = "json")]

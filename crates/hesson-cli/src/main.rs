@@ -1,6 +1,8 @@
 //! `hsn`, the Hesson command-line tool.
+mod analyse;
 mod bind;
 mod pattern;
+mod play;
 mod project;
 mod rustc;
 mod stamp;
@@ -9,7 +11,7 @@ use hesson_syntax::ast::{Expr, ExprKind};
 use hesson_syntax::{fmt, parser, Diag, SourceMap, Span};
 use hesson_typeck::{check, hir::Program, Input};
 use project::Project;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
@@ -37,7 +39,9 @@ Usage: hsn <command> [options]
   test [files]          run *_spec.hsn files
   fmt [files]           fix indentation; --check only reports
   emit [file]           print the generated Rust
+  play [file]           try out code in the browser; --port <n>, --no-open
   bind <crate>          show what a crate offers to Hesson
+  lsp                   start the language server, for editors
 
 Options for run, build and test:
   --release             optimise the program";
@@ -75,6 +79,12 @@ fn real_main() {
     };
     let release = take("--release");
     let only_check = take("--check");
+    let no_open = cmd == "play" && take("--no-open");
+    let port = args.iter().position(|a| cmd == "play" && a == "--port").map(|i| {
+        args.remove(i);
+        let n = (i < args.len()).then(|| args.remove(i));
+        n.and_then(|n| n.parse().ok()).unwrap_or_else(|| fail("`--port` needs a number"))
+    });
     if cmd != "run" || args.first().is_some_and(|a| a.starts_with('-')) {
         if let Some(a) = args.iter().find(|a| a.starts_with('-') && *a != "-o" && !(cmd.starts_with('-'))) {
             fail(format!("unknown option `{a}`"));
@@ -129,6 +139,15 @@ fn real_main() {
             Some(n) => bind::show(n),
             None => fail("usage: hsn bind <crate>"),
         },
+        "play" => {
+            let file = args.pop().map(|f| entry(Some(f)));
+            play::serve(file, port, !no_open)
+        }
+        "lsp" => match std::env::current_exe() {
+            Ok(me) => exit(hesson_lsp::serve(me)),
+            Err(e) => fail(format!("cannot find the hsn program: {e}")),
+        },
+        "analyse" => analyse::run(),
         "test" => test(args, release),
         "fmt" => format_files(args, only_check),
         "help" | "--help" | "-h" => println!("{USAGE}"),
@@ -171,18 +190,21 @@ fn launch(bin: &Path, args: &[String]) {
 }
 
 fn stop(d: &Diag, sm: &SourceMap) -> ! {
-    eprint!("{}", d.render(sm, color()));
+    analyse::stop(d, sm);
     exit(1)
 }
 
-/// Read a file and everything it requires; dependencies come first.
-/// Reads a program and everything it requires.
+/// A program that is being read.
 #[derive(Default)]
 struct Loader {
     sm: SourceMap,
     prelude: Vec<Vec<Expr>>,
     user: Vec<Vec<Expr>>,
-    seen: HashSet<PathBuf>,
+    seen: HashMap<PathBuf, u32>,
+    /// Files that are open in an editor, as they are there
+    texts: HashMap<PathBuf, String>,
+    /// Which file each `require` loads
+    requires: Vec<(Span, u32)>,
 }
 
 impl Loader {
@@ -194,14 +216,17 @@ impl Loader {
         let Ok(real) = path.canonicalize() else {
             bad(&self.sm, format!("cannot find {}", path.display()))
         };
-        if !self.seen.insert(real) {
+        if let Some(f) = self.seen.get(&real) {
+            self.requires.extend(from.map(|s| (s, *f)));
             return;
         }
-        let text = match std::fs::read_to_string(path) {
+        let text = match self.texts.get(&real).cloned().map_or_else(|| std::fs::read_to_string(path), Ok) {
             Ok(t) => t,
             Err(e) => bad(&self.sm, format!("cannot read {}: {e}", path.display())),
         };
         let f = self.sm.add(&path.display().to_string(), &text, false, None);
+        self.seen.insert(real, f);
+        self.requires.extend(from.map(|s| (s, f)));
         // Rust next to the program: `rustc::build` compiles it as a module
         if path.extension().is_some_and(|e| e == "rs") {
             return;
@@ -242,7 +267,7 @@ impl Loader {
 
     fn library(&mut self, name: &str) {
         let file = format!("<{name}>");
-        if !self.seen.insert(PathBuf::from(&file)) {
+        if self.seen.insert(PathBuf::from(&file), 0).is_some() {
             return;
         }
         let ast = self.internal(&file, LIBS.iter().find(|l| l.0 == name).unwrap().1);
@@ -262,7 +287,7 @@ impl Loader {
                 stop(&why.at(at), &self.sm);
             }
         }
-        if self.seen.insert(PathBuf::from("<regexp>")) {
+        if self.seen.insert(PathBuf::from("<regexp>"), 0).is_none() {
             let ast = self.internal("<regexp>", REGEXP);
             self.prelude.push(ast);
         }
@@ -274,8 +299,9 @@ impl Loader {
     }
 }
 
-fn analyse(entry: &Path, specs: &[PathBuf]) -> Program {
-    let mut l = Loader::default();
+/// Reads a program and everything it requires; dependencies come first.
+fn load(entry: &Path, specs: &[PathBuf], texts: HashMap<PathBuf, String>) -> Loader {
+    let mut l = Loader { texts, ..Loader::default() };
     let ast = l.internal("<prelude>", PRELUDE);
     l.prelude.push(ast);
     if specs.is_empty() {
@@ -289,9 +315,14 @@ fn analyse(entry: &Path, specs: &[PathBuf]) -> Program {
         let ast = l.internal("<spec end>", "Spec.finish");
         l.user.push(ast);
     }
-    match check(Input { sm: l.sm, prelude: l.prelude, user: l.user }) {
+    l
+}
+
+fn analyse(entry: &Path, specs: &[PathBuf]) -> Program {
+    let l = load(entry, specs, HashMap::new());
+    match check(Input { sm: l.sm, prelude: l.prelude, user: l.user, notes: false, probe: None }) {
         Ok(p) => p,
-        Err((d, sm)) => stop(&d, &sm),
+        Err(e) => stop(&e.diag, &e.sm),
     }
 }
 

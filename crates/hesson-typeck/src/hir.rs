@@ -280,6 +280,7 @@ pub struct Program {
     pub wrap_error: Option<InstId>,
     /// Formats an uncaught exception
     pub report: Option<InstId>,
+    pub notes: Vec<crate::notes::Note>,
 }
 
 impl Program {

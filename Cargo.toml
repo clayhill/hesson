@@ -12,6 +12,7 @@ hesson-syntax = { path = "crates/hesson-syntax" }
 hesson-macro = { path = "crates/hesson-macro" }
 hesson-typeck = { path = "crates/hesson-typeck" }
 hesson-bind = { path = "crates/hesson-bind" }
+hesson-lsp = { path = "crates/hesson-lsp" }
 hesson-codegen = { path = "crates/hesson-codegen" }
 
 [profile.dev]

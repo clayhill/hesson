@@ -440,7 +440,7 @@ impl Gen<'_> {
             }
         };
         self.types_out[slot].1 = format!(
-            "#[derive(Clone)]\npub struct {name}(Rc<{name}Data>);\n\npub struct {name}Data {{\n{fields}}}\n\n{compare}\n\nimpl {name} {{\n{public}fn alloc() -> {name} {{\n{name}(Rc::new({name}Data {{\n{init}}}))\n}}\n}}\n"
+            "#[derive(Clone)]\npub struct {name}({public}Rc<{name}Data>);\n\npub struct {name}Data {{\n{fields}}}\n\n{compare}\n\nimpl {name} {{\n{public}fn alloc() -> {name} {{\n{name}(Rc::new({name}Data {{\n{init}}}))\n}}\n}}\n"
         );
         path
     }

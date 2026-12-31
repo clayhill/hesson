@@ -89,6 +89,11 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
      Edit code, run it, and see the value and the inferred type of each line, and the
      generated Rust. It accepts connections from the same machine only, because it runs
      any code it is given.
+   *Done. The language server is `hsn lsp`, and [EDITORS.md](EDITORS.md) has the settings for
+   Neovim and Helix.* Still open:
+   - Try it in those editors, and make an extension for VS Code.
+   - Syntax colouring, completion and renaming.
+   - Values of conditions and arguments in `hsn play`.
 9. **The rest of the standard library**: processes, directories, dates, CSV and logging,
    with Ruby's names where they fit.
 10. **Easy installation and shipping.** Install `hsn` without cloning the repository, and

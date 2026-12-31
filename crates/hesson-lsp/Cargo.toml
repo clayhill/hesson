@@ -1,0 +1,9 @@
+[package]
+name = "hesson-lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The Hesson language server"
+
+[dependencies]
+serde_json = "1"

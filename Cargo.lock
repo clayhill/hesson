@@ -165,6 +165,7 @@ version = "0.1.0"
 dependencies = [
  "hesson-bind",
  "hesson-codegen",
+ "hesson-lsp",
  "hesson-syntax",
  "hesson-typeck",
  "regex-syntax",
@@ -178,6 +179,13 @@ version = "0.1.0"
 dependencies = [
  "hesson-syntax",
  "hesson-typeck",
+]
+
+[[package]]
+name = "hesson-lsp"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

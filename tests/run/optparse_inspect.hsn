@@ -1,0 +1,12 @@
+# Objects of a library, seen from the program
+require "optparse"
+
+class Box
+  def initialize(@item)
+  end
+end
+
+parser = OptionParser.new
+parser.on("-v", "--verbose", "say more") { puts "verbose" }
+puts parser.inspect.include?("--verbose")
+p Box.new(Box.new(1))

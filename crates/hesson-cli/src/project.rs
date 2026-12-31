@@ -20,6 +20,14 @@ pub fn find_root(from: &Path) -> Option<PathBuf> {
     from.ancestors().find(|d| d.join("Hesson.toml").is_file()).map(PathBuf::from)
 }
 
+/// Where loose files are built.
+pub fn cache() -> PathBuf {
+    std::env::var_os("HESSON_CACHE").and_then(|p| std::path::absolute(p).ok()).unwrap_or_else(|| {
+        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or(home.join(".cache")).join("hesson")
+    })
+}
+
 fn sanitize(n: &str) -> String {
     let s: String = n.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
     if s.starts_with(|c: char| c.is_ascii_alphabetic()) { s } else { format!("hsn_{s}") }
@@ -89,10 +97,7 @@ impl Project {
             return Project::in_root(&root, &name);
         }
         // Loose files build in a cache directory that shares the compiled runtime
-        let cache = std::env::var_os("HESSON_CACHE").and_then(|p| std::path::absolute(p).ok()).unwrap_or_else(|| {
-            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-            std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or(home.join(".cache")).join("hesson")
-        });
+        let cache = cache();
         let mut h = DefaultHasher::new();
         entry.hash(&mut h);
         let name = format!("{stem}_{:08x}", h.finish() as u32);

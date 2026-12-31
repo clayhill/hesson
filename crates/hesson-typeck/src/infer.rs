@@ -1,6 +1,7 @@
 //! Inference of bodies: expressions, local variables and flow typing.
 use crate::calls::seq;
 use crate::hir::*;
+use crate::notes::{Fact, Facts, Kind};
 use crate::program::{closest, err, with_trace, Checker, InstState, Origin, State, Stop, LIST, R};
 use crate::unify::Slot;
 use hesson_syntax::ast::*;
@@ -114,6 +115,9 @@ pub struct Fx {
     pub def: Option<Rc<Def>>,
     pub over: HashMap<Slot, Ty>,
     pub ret: Ty,
+    /// Variables that have a name in the source
+    pub named: Vec<LocalId>,
+    pub notes: Facts,
     pub exc: Vec<LocalId>,
     /// Every `begin` with a `retry`: how many closures it is in, and what must still be
     /// known when it starts over
@@ -164,6 +168,8 @@ impl Checker {
             tested: HashSet::new(),
             cased: HashSet::new(),
             inst,
+            named: vec![],
+            notes: Facts::new(),
             locals: vec![],
             info: vec![],
             scopes: vec![Scope { vars: HashMap::new(), id: 0, cdepth: 0 }],
@@ -505,6 +511,9 @@ impl Checker {
         let old = std::mem::take(&mut fx.old_sites);
         self.drop_sites(old);
         let sites = std::mem::take(&mut fx.sites);
+        if !matches!(r, Err(Stop::Again)) {
+            self.keep_notes(&mut fx, false, id);
+        }
         if matches!(r, Err(Stop::Again)) {
             // Types are about to widen, so these may be wrong now
             self.states[id].over.retain(|k, _| !matches!(k, Slot::Here(_, 8)));
@@ -708,14 +717,20 @@ impl Checker {
                         s.look_ahead(fx, &body[i..])?;
                         return Err(Stop::Stuck(d));
                     }
-                    r => out.push(r?),
+                    r => {
+                        let h = r?;
+                        s.note_statement(fx, e, &h);
+                        out.push(s.probe(fx, e, h)?);
+                    }
                 }
                 if fx.flow.dead {
                     return Ok(());
                 }
             }
             fx.stmt = true;
-            out.push(s.ex(fx, last, w)?);
+            let h = s.ex(fx, last, w)?;
+            s.note_statement(fx, last, &h);
+            out.push(s.probe(fx, last, h)?);
             Ok(())
         };
         let r = run(self, fx);
@@ -930,6 +945,7 @@ impl Checker {
     pub fn ex(&mut self, fx: &mut Fx, e: &Expr, w: Want) -> R<HExpr> {
         let h = self.ex0(fx, e, w)?;
         self.trace_expr(fx, e, &h);
+        self.note_expr(fx, e, &h);
         Ok(h)
     }
 
@@ -1638,7 +1654,9 @@ impl Checker {
         if self.shallow(&h.ty) == Ty::Never {
             return Ok(h);
         }
-        self.assign_value(fx, t, h, w, stmt, sp)
+        let r = self.assign_value(fx, t, h, w, stmt, sp)?;
+        self.note_target(fx, t);
+        Ok(r)
     }
 
     /// Assign to a variable; the value of the expression is the right-hand side.
@@ -1972,6 +1990,7 @@ impl Checker {
         }
         for (t, h) in ts.iter().zip(vals) {
             out.push(self.assign_value(fx, t, h, Want::Void, stmt, t.span)?);
+            self.note_target(fx, t);
         }
         Ok(hx(HKind::Block(out), Ty::Nil, sp))
     }
@@ -3307,6 +3326,7 @@ impl Checker {
                     })();
                     over = std::mem::take(&mut fx.over);
                     self.global_insts.extend(fx.sites.values());
+                    self.keep_notes(&mut fx, true, g);
                     match r {
                         Err(Stop::Again) => {
                             over.retain(|k, _| !matches!(k, Slot::Here(_, 8)));
@@ -3338,6 +3358,9 @@ impl Checker {
             return Ok(hnil_meta(t.clone(), sp));
         }
         if let Some(c) = self.find_class(&fx.scope, n) {
+            if self.notes.on {
+                self.notes.classes.insert((sp, c));
+            }
             let a = (0..self.classes[c].params.len()).map(|i| {
                 let at = self.origin(fx, sp, i as u8);
                 self.item_var(at, None)
@@ -3350,7 +3373,11 @@ impl Checker {
             g = self.ancestors(c).into_iter().find_map(|a| self.global_names.get(&format!("{}::{n}", self.classes[a].name)).copied());
         }
         match g {
-            Some(g) => self.global(g, sp),
+            Some(g) => {
+                let h = self.global(g, sp)?;
+                self.note(fx, sp, Kind::Value, |s, _| Some(Fact::Type(Some(n.into()), h.ty.clone(), Some(s.global_defs[g].span))));
+                Ok(h)
+            }
             None => {
                 let d = Diag::new(sp, format!("undefined constant `{n}`"));
                 let library = match n.split("::").next() {
@@ -3501,6 +3528,7 @@ impl Fx {
         let l = self.new_local(name, ty, span);
         self.locals[l].mutated = self.counts.get(name).copied().unwrap_or(0) > 1;
         self.scopes.last_mut().unwrap().vars.insert(name.into(), l);
+        self.named.push(l);
         l
     }
     /// Where a variable was declared, which tells it apart from others in this body.

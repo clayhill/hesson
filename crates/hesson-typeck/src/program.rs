@@ -1,5 +1,6 @@
 //! Collects declarations, expands macros and drives inference.
 use crate::hir::*;
+use crate::notes::{Note, Notes};
 use crate::unify::Undo;
 use crate::unify::Slot;
 use hesson_macro::{Env, TypeInfo, Val};
@@ -37,10 +38,30 @@ pub struct Input {
     pub sm: SourceMap,
     pub prelude: Vec<Vec<Expr>>,
     pub user: Vec<Vec<Expr>>,
+    /// Keep the type of every expression
+    pub notes: bool,
+    /// Report the values of the statements in this file while the program runs
+    pub probe: Option<Probe>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Probe {
+    pub file: u32,
+    /// Leave out values whose type is not completely known at that point. Asking for them
+    /// makes the checker guess earlier, and in rare programs it then guesses wrong.
+    pub sure: bool,
+}
+
+/// Why a program cannot be compiled, and what is known about it anyway.
+pub struct Failure {
+    pub diag: Diag,
+    pub sm: SourceMap,
+    pub notes: Vec<Note>,
 }
 
 pub struct GlobalDef {
     pub name: String,
+    pub span: Span,
     pub owner: Option<ClassId>,
     pub ty: Option<TypeExpr>,
     pub value: Expr,
@@ -138,6 +159,8 @@ pub struct Checker {
     pub pin_why: HashMap<Span, Vec<Diag>>,
     /// Filled in while a program with an error is checked again
     pub trace: Option<Box<Trace>>,
+    pub notes: Notes,
+    pub probe: Option<Probe>,
 
     // Reset on every restart
     /// Which literal an item type belongs to, by type variable
@@ -188,7 +211,7 @@ pub const LIST: u8 = 9;
 
 /// Type-check a program.
 #[allow(clippy::result_large_err)]
-pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
+pub fn check(input: Input) -> Result<Program, Failure> {
     let mut c = Checker {
         sm: input.sm,
         classes: vec![],
@@ -211,6 +234,8 @@ pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
         pins: HashMap::new(),
         pin_why: HashMap::new(),
         trace: None,
+        notes: Notes { on: input.notes, ..Notes::default() },
+        probe: input.probe,
         origins: HashMap::new(),
         links: HashMap::new(),
         looking: false,
@@ -245,7 +270,10 @@ pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
     };
     match c.run(input.prelude, input.user) {
         Ok(main) => Ok(c.finish(main)),
-        Err(d) => Err((d, c.sm)),
+        Err(diag) => {
+            let notes = c.finish_notes();
+            Err(Failure { diag, sm: c.sm, notes })
+        }
     }
 }
 
@@ -311,6 +339,7 @@ impl Checker {
     fn reset(&mut self) {
         self.subst.clear();
         self.undo = None;
+        self.notes.bodies.clear();
         self.pinned.clear();
         self.stale = false;
         if std::mem::take(&mut self.repinned) {
@@ -352,6 +381,7 @@ impl Checker {
     }
 
     fn finish(mut self, main: InstId) -> Program {
+        let notes = self.finish_notes();
         let mut insts = std::mem::take(&mut self.insts);
         for i in &mut insts {
             i.self_ty = i.self_ty.as_ref().map(|t| self.resolve(t));
@@ -406,6 +436,7 @@ impl Checker {
             objects,
             wrap_error: self.wrap_error,
             report: self.report,
+            notes,
         }
     }
 
@@ -756,7 +787,7 @@ impl Checker {
         }
         let g = self.global_defs.len();
         self.global_names.insert(name.clone(), g);
-        self.global_defs.push(GlobalDef { name: name.clone(), owner: Some(c), ty: None, value: Expr::new(K::Nil, sp), mutable: true });
+        self.global_defs.push(GlobalDef { name: name.clone(), span: sp, owner: Some(c), ty: None, value: Expr::new(K::Nil, sp), mutable: true });
         let ty = self.fresh();
         self.globals.push(Global { name, ty, mutable: true, body: None });
         self.global_state.push(None);
@@ -837,7 +868,7 @@ impl Checker {
             return Err(Diag::new(span, format!("constant `{full}` is already defined")));
         }
         self.global_names.insert(full.clone(), self.global_defs.len());
-        self.global_defs.push(GlobalDef { name: full, owner, ty, value: v.clone(), mutable });
+        self.global_defs.push(GlobalDef { name: full, span, owner, ty, value: v.clone(), mutable });
         Ok(())
     }
 
@@ -1260,6 +1291,10 @@ impl Checker {
                         return Ok(Ty::Con(c, (0..want).map(|_| self.fresh()).collect()));
                     }
                     return err(t.span, format!("`{n}` takes {want} type argument(s), such as `{n}({})`", vec!["Int"; want.max(1)].join(", ")));
+                }
+                if self.notes.on {
+                    let at = Span { hi: t.span.lo + n.len() as u32, ..t.span };
+                    self.notes.classes.insert((at, c));
                 }
                 if c == OBJECT {
                     return err(t.span, "`Object` cannot be used as a type");

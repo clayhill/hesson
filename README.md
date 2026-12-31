@@ -59,6 +59,12 @@ cargo install --path crates/hesson-cli
 | `hsn fmt [--check]` | Fix indentation |
 | `hsn emit` | Show the generated Rust |
 | `hsn bind regex` | Show what a crate offers |
+| `hsn play [file.hsn]` | Try out code in the browser |
+| `hsn lsp` | Language server for [editors](docs/EDITORS.md) |
+
+`hsn play` opens a page where you can change a program and run it. Next to each line it shows
+the value and the type, and below that the output and the generated Rust. The page is only
+available on your own machine.
 
 Build files go in `.hesson/` for a project and in `~/.cache/hesson` for a single file.
 
@@ -241,7 +247,7 @@ end
 - Threads or async
 - Nested targets such as `(a, b), c = ...`, and lazy enumerators
 - An HTTP server
-- A language server for editors
+- Syntax colouring and a VS Code extension
 - Cleaning up reference cycles. Objects that refer to each other in a circle are never
   freed.
 - A full formatter. `hsn fmt` only fixes indentation.

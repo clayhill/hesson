@@ -10,7 +10,7 @@ use std::process::{exit, Command, Stdio};
 macro_rules! runtime {
     ($($f:literal)*) => { &[$(($f, include_str!(concat!("../../hesson-std/", $f)))),*] };
 }
-const RUNTIME: &[(&str, &str)] = runtime!("Cargo.toml" "src/lib.rs" "src/array.rs" "src/convert.rs" "src/error.rs" "src/foreign.rs" "src/hash.rs" "src/http.rs" "src/io.rs" "src/json.rs" "src/num.rs" "src/pattern.rs" "src/re.rs" "src/string.rs");
+const RUNTIME: &[(&str, &str)] = runtime!("Cargo.toml" "src/lib.rs" "src/array.rs" "src/convert.rs" "src/error.rs" "src/foreign.rs" "src/hash.rs" "src/http.rs" "src/io.rs" "src/json.rs" "src/num.rs" "src/pattern.rs" "src/play.rs" "src/re.rs" "src/string.rs");
 
 /// The features of the runtime that built-in libraries need
 const FEATURES: &[(&str, &str)] = &[("<http>", "http"), ("<json>", "json"), ("<regexp>", "regex")];

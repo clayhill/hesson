@@ -273,6 +273,7 @@ impl Checker {
             _ => fx.class,
         };
         if let Some(m) = self.find_macro(name, class).or_else(|| self.find_macro(name, fx.class)) {
+            self.note(fx, nsp, crate::notes::Kind::Method, |_, _| Some(crate::notes::Fact::Name(format!("macro {name}"), m.span)));
             let info = self.fx_type_info(fx);
             let locals: Vec<String> = fx.scopes.iter().flat_map(|s| s.vars.keys().cloned()).collect();
             let code = self.expand_macro(&m, args, block, sp, info, &locals)?;
@@ -1740,6 +1741,7 @@ impl Checker {
             None => None,
         };
         if let Some(tpl) = &d.extern_ {
+            self.note_call(fx, &site.name, site.nsp, &d, None);
             let Some(rt) = &d.ret else {
                 return err(d.span, "an `extern def` needs a return type");
             };
@@ -1931,6 +1933,7 @@ impl Checker {
             self.follow(a, b);
         }
         self.trace_args(fx, id, &args);
+        self.note_call(fx, &site.name, site.nsp, &d, Some(id));
         if captured {
             args.push(Some(match (site.block, proc_ty.unwrap()) {
                 (Some(b), Ty::Proc(p, r)) => {

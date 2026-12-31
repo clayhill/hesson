@@ -5,7 +5,8 @@ use std::io::{BufRead, BufWriter, IsTerminal, Stdout, Write};
 
 thread_local! {
     static OUT: RefCell<BufWriter<Stdout>> = RefCell::new(BufWriter::with_capacity(1 << 16, std::io::stdout()));
-    static TTY: bool = std::io::stdout().is_terminal();
+    /// Someone is watching, so show each line at once
+    static TTY: bool = std::io::stdout().is_terminal() || std::env::var_os("HESSON_PLAY").is_some();
 }
 
 fn write(s: &str, newline: bool) {
