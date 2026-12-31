@@ -2,4 +2,4 @@ error: undefined method `upcase` for Int
  --> tests/errors/in_block.hsn:2:10
   |
 2 |   puts n.upcase
-  |          ^^^^^^ 
+  |          ^^^^^^

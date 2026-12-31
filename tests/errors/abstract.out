@@ -2,4 +2,4 @@ error: `Sq` must define `area`, which is abstract in `Shape`
  --> tests/errors/abstract.hsn:6:13
   |
 6 | puts Sq.new.area
-  |             ^^^^ 
+  |             ^^^^

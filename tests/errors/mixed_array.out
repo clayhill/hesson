@@ -3,4 +3,9 @@ error: undefined method `upcase` for Int
   |
 3 | x.each { |i| puts i.upcase }
   |                     ^^^^^^ this is Int | String, so it can be Int here
-  help: check the type first, for example with `if x.is_a?(Int)` or `case x`
+note: the list gets an Int here
+ --> tests/errors/mixed_array.hsn:1:6
+  |
+1 | x = [1, "two"]
+  |      ^
+  help: check the type first, for example with `if i.is_a?(Int)` or `case i`

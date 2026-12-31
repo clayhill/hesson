@@ -2,4 +2,4 @@ error: global variables are not supported; use a class variable such as `@@count
  --> tests/errors/global.hsn:1:1
   |
 1 | $x = 1
-  | ^ 
+  | ^

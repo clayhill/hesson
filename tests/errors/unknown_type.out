@@ -2,5 +2,5 @@ error: cannot tell what this would hold, because nothing is ever put in it
  --> tests/errors/unknown_type.hsn:1:6
   |
 1 | xs = []
-  |      ^^ 
+  |      ^^
   help: write the type down, for example `[] of Int` or `{} of String => Int`

@@ -1,0 +1,17 @@
+class Cart
+  def initialize
+    @items = []
+  end
+  def add(item)
+    @items << item
+  end
+  def total = @items.sum { |i| i.price }
+end
+class Item
+  attr_reader :price
+  def initialize(@price); end
+end
+cart = Cart.new
+cart.add(Item.new(3))
+cart.add("pear")
+puts cart.total

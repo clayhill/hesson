@@ -3,4 +3,5 @@ error: expected Int, found String
   |
 2 |   "x"
   |   ^^^ this is String
+  help: convert it with `.to_i`
   = in `f`, called from tests/errors/ret.hsn:4:1

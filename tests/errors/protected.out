@@ -2,5 +2,5 @@ error: `balance` is a protected method of `Account`
  --> tests/errors/protected.hsn:7:18
   |
 7 | puts Account.new.balance
-  |                  ^^^^^^^ 
+  |                  ^^^^^^^
   help: only methods of the same class can call it

@@ -1,0 +1,2 @@
+# A compile ends at its first error, so the size of a `Diag` does not matter
+large-error-threshold = 160

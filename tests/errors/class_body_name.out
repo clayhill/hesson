@@ -2,5 +2,5 @@ error: undefined macro or class method `atr_reader`
  --> tests/errors/class_body_name.hsn:2:3
   |
 2 |   atr_reader :x
-  |   ^^^^^^^^^^^^^ 
+  |   ^^^^^^^^^^^^^
   help: did you mean `attr_reader`?

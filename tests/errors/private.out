@@ -2,4 +2,4 @@ error: `x` is a private method of `A`
  --> tests/errors/private.hsn:4:7
   |
 4 | A.new.x
-  |       ^ 
+  |       ^

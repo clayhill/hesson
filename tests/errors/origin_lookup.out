@@ -1,0 +1,11 @@
+error: undefined method `+` for Nil
+ --> tests/errors/origin_lookup.hsn:5:8
+  |
+5 | puts n + 1
+  |        ^ the receiver is Int?, so it can be nil here
+note: `[]?` returns nil when there is no such item
+ --> tests/errors/origin_lookup.hsn:4:5
+  |
+4 | n = counts["z"]?
+  |     ^^^^^^^^^^^^
+  help: check it with `if` first, or give a fallback, as in `(n || 0)`

@@ -3,3 +3,4 @@ error: expected Int, found String
   |
 2 | puts double("a")
   |             ^^^ this is String
+  help: convert it with `.to_i`

@@ -2,5 +2,5 @@ error: Hesson has no `$1` or `$~`
  --> tests/errors/regexp_dollar.hsn:2:8
   |
 2 |   puts $1
-  |        ^ 
+  |        ^
   help: keep the match in a variable: `if m = text.match(/(\d+)/)`, and then `m[1]`

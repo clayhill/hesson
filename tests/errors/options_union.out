@@ -3,5 +3,9 @@ error: expected String, found Int
   |
 1 | def f(a, **o) = o[:x] + 1
   |                         ^ this is Int
+note: the hash gets a String here
+ --> tests/errors/options_union.hsn:3:20
+  |
+3 | puts f(1, y: 2, x: "a")
+  |                    ^^^
   help: check the type first: the other value is Int | String, so it can be String here
-  = in `f`, called from tests/errors/options_union.hsn:3:6

@@ -1,0 +1,12 @@
+error: undefined method `depth` for Nil
+ --> tests/errors/origin_default.hsn:4:26
+  |
+4 |   def depth = 1 + [@left.depth, @right.depth].max
+  |                          ^^^^^ the receiver is Tree?, so it can be nil here
+note: `@left` is set to nil here
+ --> tests/errors/origin_default.hsn:3:34
+  |
+3 |   def initialize(@value, @left = nil, @right = nil); end
+  |                                  ^^^
+  help: assign it to a variable and check that: `if left = @left`, or use `&.depth`
+  = in `depth`, called from tests/errors/origin_default.hsn:6:6

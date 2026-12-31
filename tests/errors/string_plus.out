@@ -2,5 +2,5 @@ error: expected String, found Int
  --> tests/errors/string_plus.hsn:1:14
   |
 1 | puts "n: " + 5
-  |              ^ this is Int
+  |              ^ this is Int, and the left side is String
   help: convert it with `.to_s` or string interpolation

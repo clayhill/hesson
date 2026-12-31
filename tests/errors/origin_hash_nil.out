@@ -1,0 +1,17 @@
+error: undefined method `>` for Nil
+ --> tests/errors/origin_hash_nil.hsn:4:9
+  |
+4 |   limit > 3
+  |         ^ the receiver is Int?, so it can be nil here
+note: `limit` is set to an Int?, which can be nil here
+ --> tests/errors/origin_hash_nil.hsn:3:11
+  |
+3 |   limit = LIMITS[k]
+  |           ^^^^^^^^^
+note: the hash gets nil here
+ --> tests/errors/origin_hash_nil.hsn:1:28
+  |
+1 | LIMITS = {"a" => 1, "b" => nil}
+  |                            ^^^
+  help: check it with `if` first, or give a fallback, as in `(limit || 0)`
+  = in `check`, called from tests/errors/origin_hash_nil.hsn:6:6

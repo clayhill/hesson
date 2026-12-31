@@ -2,4 +2,4 @@ error: give an integer, not a
  --> tests/errors/macro_raise.hsn:7:1
   |
 7 | only_int "a"
-  | ^^^^^^^^^^^^ 
+  | ^^^^^^^^^^^^

@@ -1,0 +1,11 @@
+def level(n)
+  case n
+  when 1 then "low"
+  when 2 then "high"
+  end
+end
+def show(n)
+  text = level(n)
+  text.center(10)
+end
+show(3)

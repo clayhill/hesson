@@ -2,5 +2,5 @@ error: this regular expression is not valid: look-around, including look-ahead a
  --> tests/errors/regexp_lookahead.hsn:1:18
   |
 1 | puts "ab".match?(/a(?=b)/)
-  |                  ^^^^^^^^ 
+  |                  ^^^^^^^^
   help: match a bit more than you need, and take the part you want with a group

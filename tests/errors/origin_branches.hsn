@@ -1,0 +1,10 @@
+def pick(flag)
+  x = if flag
+    1
+  else
+    "one"
+  end
+  x
+end
+def twice(v) = v * 2 + 1
+twice(pick(true))

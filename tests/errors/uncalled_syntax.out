@@ -2,5 +2,5 @@ error: no version of Int `+` accepts Nil
  --> tests/errors/uncalled_syntax.hsn:2:1
   |
 2 | puts )
-  | ^^^^ 
+  | ^^^^ this is Nil
   help: it accepts +(other : Int) or +(other : Float)

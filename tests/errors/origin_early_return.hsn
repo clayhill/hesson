@@ -1,0 +1,9 @@
+def find_user(id)
+  return nil if id < 0
+  "user #{id}"
+end
+def greet(id)
+  user = find_user(id)
+  "Hi " + user
+end
+puts greet(1)

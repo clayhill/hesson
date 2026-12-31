@@ -32,6 +32,11 @@ error: undefined method `upcase` for Nil
   |
 3 | puts first.upcase
   |            ^^^^^^ the receiver is String?, so it can be nil here
+note: `find` returns nil when nothing matches
+ --> main.hsn:2:9
+  |
+2 | first = names.find { |n| n.size > 3 }
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   help: check it with `if` first, or use `&.upcase`
 ```
 

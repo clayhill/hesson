@@ -1,0 +1,17 @@
+error: undefined method `price` for String
+ --> tests/errors/origin_through_call.hsn:8:34
+  |
+8 |   def total = @items.sum { |i| i.price }
+  |                                  ^^^^^ this is String | Item, so it can be String here
+note: the list gets a String here
+ --> tests/errors/origin_through_call.hsn:6:15
+  |
+6 |     @items << item
+  |               ^^^^
+note: `item` is a String in this call
+  --> tests/errors/origin_through_call.hsn:16:10
+   |
+16 | cart.add("pear")
+   |          ^^^^^^
+  help: check the type first, for example with `if i.is_a?(String)` or `case i`
+  = in `total`, called from tests/errors/origin_through_call.hsn:17:6

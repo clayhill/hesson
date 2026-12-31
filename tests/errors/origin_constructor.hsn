@@ -1,0 +1,9 @@
+module Tax
+  def tax = price * 0.2
+end
+class Book
+  include Tax
+  def initialize(@price); end
+  attr_reader :price
+end
+puts Book.new("12").tax

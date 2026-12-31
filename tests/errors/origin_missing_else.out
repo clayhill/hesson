@@ -1,0 +1,11 @@
+error: undefined method `upcase` for Nil
+ --> tests/errors/origin_missing_else.hsn:6:15
+  |
+6 | puts label(2).upcase
+  |               ^^^^^^ the receiver is String?, so it can be nil here
+note: `label` returns nil when the condition does not hold, because there is no `else`
+ --> tests/errors/origin_missing_else.hsn:2:3
+  |
+2 |   if n > 3
+  |   ^^^^^^^^
+  help: check it with `if` first, or use `&.upcase`

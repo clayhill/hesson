@@ -1,0 +1,6 @@
+def label(n)
+  if n > 3
+    "many"
+  end
+end
+puts label(2).upcase

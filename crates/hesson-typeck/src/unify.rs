@@ -306,7 +306,10 @@ impl Checker {
     pub fn repin(&mut self, why: Option<Stop>) -> Stop {
         if let Some(Stop::Err(d)) = why {
             for at in self.pins.keys() {
-                self.pin_why.entry(at.1).or_insert_with(|| d.clone());
+                let all = self.pin_why.entry(at.1).or_default();
+                if all.iter().all(|x| x.span != d.span) {
+                    all.push(d.clone());
+                }
             }
         }
         self.global_over.clear();
@@ -456,8 +459,9 @@ impl Checker {
         })
     }
 
-    pub fn mismatch(&self, found: &Ty, want: &Ty, span: Span) -> Stop {
+    pub fn mismatch(&mut self, found: &Ty, want: &Ty, span: Span) -> Stop {
         let (f, w) = (self.show(found), self.show(want));
+        self.suspect(span, span, found, found);
         let mut d = Diag::new(span, format!("expected {w}, found {f}")).label(format!("this is {f}"));
         let (f, w) = (self.shallow(found), self.shallow(want));
         if matches!(f, Ty::Opt(_)) && !matches!(w, Ty::Opt(_)) {
@@ -466,6 +470,8 @@ impl Checker {
             d = d.help("convert it with `.to_f`");
         } else if f.is(FLOAT) && w.is(INT) {
             d = d.help("convert it with `.to_i`, `.round`, `.floor` or `.ceil`");
+        } else if f.is(STR) && (w.is(INT) || w.is(FLOAT)) {
+            d = d.help(if w.is(INT) { "convert it with `.to_i`" } else { "convert it with `.to_f`" });
         } else if w.is(STR) && matches!(f, Ty::Con(..)) {
             d = d.help("convert it with `.to_s` or string interpolation");
         }

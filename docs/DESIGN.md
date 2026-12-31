@@ -54,6 +54,33 @@ is reported instead.
 Cost: a changed method can change types anywhere, so checking is not incremental.
 Annotating instance variables and method signatures is the escape hatch.
 
+### Errors that name their cause
+With inference, the place where a type goes wrong is often not where the mistake is. So
+an error shows up to three more places: what a method returned, what a variable was set
+to, what a call passed, or what was added to a list.
+
+```
+error: undefined method `price` for String
+ --> cart.hsn:8:34
+  |
+8 |   def total = @items.sum { |i| i.price }
+  |                                  ^^^^^ this is String | Item, so it can be String here
+note: the list gets a String here
+ --> cart.hsn:6:15
+  |
+6 |     @items << item
+  |               ^^^^
+note: `item` is a String in this call
+  --> cart.hsn:16:10
+   |
+16 | cart.add("pear")
+   |          ^^^^^^
+```
+
+Collecting this takes time, and a program without errors does not need it. The checker
+therefore runs again after an error, this time writing down where each value came from
+(`trace.rs`). It then walks back from the value that did not fit.
+
 ### Nil is a type
 `T?` is `Option<T>`. Calling a method on a `T?` is a compile error. `if x`,
 `unless x`, `x.nil?`, `return unless x`, `&&` and `case/when` narrow local

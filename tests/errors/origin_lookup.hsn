@@ -1,0 +1,5 @@
+counts = {"a" => 1}
+counts["b"] += 1
+puts counts.fetch("c")
+n = counts["z"]?
+puts n + 1

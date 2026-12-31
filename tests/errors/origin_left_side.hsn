@@ -1,0 +1,6 @@
+def area(w, h)
+  w * h
+end
+def show(w, h) = puts("Area: #{area(w, h) + 1}")
+show(2, 3)
+show("2", 3)

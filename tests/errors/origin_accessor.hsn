@@ -1,0 +1,7 @@
+class Node
+  attr_accessor :next, :value
+  def initialize(@value); end
+end
+a = Node.new(1)
+a.next = Node.new(2)
+puts a.next.next.value

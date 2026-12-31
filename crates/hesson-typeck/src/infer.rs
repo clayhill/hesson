@@ -120,6 +120,8 @@ pub struct Fx {
     pub retries: Vec<Retries>,
     /// The next expression is a statement, so it may declare variables in place
     stmt: bool,
+    /// The `if` whose missing branch comes next
+    gap: Span,
     /// Block calls of the previous attempt, and of this one
     pub old_sites: HashMap<crate::program::Site, InstId>,
     pub sites: HashMap<crate::program::Site, InstId>,
@@ -185,6 +187,7 @@ impl Checker {
             exc: vec![],
             retries: vec![],
             stmt: false,
+            gap: Span::default(),
             old_sites: HashMap::new(),
             sites: HashMap::new(),
         }
@@ -461,7 +464,10 @@ impl Checker {
                 }
                 Ok(())
             }
-            Err(Stop::Err(d)) if id != 0 && !self.insts[id].name.starts_with(crate::program::CLASS_BODY) => Err(Stop::Err(with_trace(d, call, &format!("`{}`", self.insts[id].name)))),
+            Err(Stop::Err(d)) if id != 0 && !self.insts[id].name.starts_with(crate::program::CLASS_BODY) => {
+                self.trace_within(call, id);
+                Err(Stop::Err(with_trace(d, call, &format!("`{}`", self.insts[id].name))))
+            }
             Err(e) => Err(e),
         }
     }
@@ -556,6 +562,7 @@ impl Checker {
                     if let Some(t) = &annot {
                         h = self.coerce(h, t)?;
                     }
+                    self.trace_default(fx, p.span, &h);
                     value = Some(h);
                     usize::MAX
                 }
@@ -625,6 +632,7 @@ impl Checker {
 
     /// Store `h` in a place of type `target`, widening the place if needed.
     pub fn flow_into(&mut self, fx: &mut Fx, h: HExpr, target: &Ty, slot: Slot) -> R<HExpr> {
+        self.trace_store(fx, &slot, &h);
         let (ty, span) = (h.ty.clone(), h.span);
         // An unknown type must not become nil just because the place starts out as nil
         if matches!(self.shallow(&ty), Ty::Var(_)) && matches!(self.shallow(target), Ty::Nil | Ty::Opt(_)) {
@@ -677,7 +685,8 @@ impl Checker {
     // ---- statements ----
 
     pub fn stmts(&mut self, fx: &mut Fx, body: &[Expr], w: Want) -> R<HExpr> {
-        let span = body.first().map_or(Span::default(), |e| e.span.to(body.last().unwrap().span));
+        let gap = std::mem::take(&mut fx.gap);
+        let span = body.first().map_or(gap, |e| e.span.to(body.last().unwrap().span));
         let Some((last, init)) = body.split_last() else {
             return self.leaf(fx, hnil(span), w);
         };
@@ -912,6 +921,12 @@ impl Checker {
     }
 
     pub fn ex(&mut self, fx: &mut Fx, e: &Expr, w: Want) -> R<HExpr> {
+        let h = self.ex0(fx, e, w)?;
+        self.trace_expr(fx, e, &h);
+        Ok(h)
+    }
+
+    fn ex0(&mut self, fx: &mut Fx, e: &Expr, w: Want) -> R<HExpr> {
         let stmt = std::mem::take(&mut fx.stmt);
         let raw = std::mem::take(&mut fx.raw);
         match &e.kind {
@@ -1775,9 +1790,7 @@ impl Checker {
         let h = if declared {
             self.coerce(h, &t)?
         } else {
-            let owner = self.ivar_owner(c, n);
-            let oargs = self.ancestor_args(c, &a, owner).unwrap_or_default();
-            let key = Slot::IVar(self.show(&Ty::Con(owner, oargs)), n.into());
+            let key = self.ivar_slot(c, &a, n);
             self.flow_into(fx, h, &t, key)?
         };
         self.ivar_set(fx, n, &t, &src, sp);
@@ -2336,6 +2349,9 @@ impl Checker {
         let branch = |s: &mut Self, fx: &mut Fx, yes: bool| -> R<(HExpr, Flow)> {
             fx.flow = base.clone();
             fx.facts(if yes { &c.yes } else { &c.no });
+            if (if yes { a } else { b }).is_empty() {
+                fx.gap = sp;
+            }
             let mut h = s.stmts(fx, if yes { a } else { b }, w)?;
             if (if yes { a } else { b }).is_empty() {
                 h.span = sp;
@@ -3477,6 +3493,10 @@ impl Fx {
         self.locals[l].mutated = self.counts.get(name).copied().unwrap_or(0) > 1;
         self.scopes.last_mut().unwrap().vars.insert(name.into(), l);
         l
+    }
+    /// Where a variable was declared, which tells it apart from others in this body.
+    pub fn place_of(&self, l: LocalId) -> Span {
+        self.info[l].span
     }
     /// Note a use of `l`: it may turn out to need a wider scope or capturing.
     pub fn touch(&mut self, l: LocalId) {

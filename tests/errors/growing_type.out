@@ -2,7 +2,7 @@ error: calls to `loopy` keep producing new types
  --> tests/errors/growing_type.hsn:1:16
   |
 1 | def loopy(x) = loopy([x])
-  |                ^^^^^^^^^^ 
+  |                ^^^^^^^^^^
   help: a recursive method is probably called with an ever-growing type; annotate its parameters
   = in `loopy`, called from tests/errors/growing_type.hsn:1:16
   = in `loopy`, called from tests/errors/growing_type.hsn:1:16

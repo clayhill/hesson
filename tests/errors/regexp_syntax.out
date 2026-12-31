@@ -2,4 +2,4 @@ error: this regular expression is not valid: unclosed group
  --> tests/errors/regexp_syntax.hsn:1:17
   |
 1 | puts "a".match?(/a(b/)
-  |                 ^^^^^ 
+  |                 ^^^^^

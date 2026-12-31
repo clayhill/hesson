@@ -6,6 +6,7 @@ mod calls;
 pub mod hir;
 mod infer;
 mod program;
+mod trace;
 mod unify;
 
 pub use program::{check, Input};

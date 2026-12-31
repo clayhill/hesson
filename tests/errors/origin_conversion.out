@@ -1,0 +1,11 @@
+error: expected Int, found String
+ --> tests/errors/origin_conversion.hsn:3:3
+  |
+3 | f(y)
+  |   ^ this is String
+note: `y` is set to a String here
+ --> tests/errors/origin_conversion.hsn:2:5
+  |
+2 | y = "3"
+  |     ^^^
+  help: convert it with `.to_i`

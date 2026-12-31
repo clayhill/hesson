@@ -3,4 +3,9 @@ error: expected String, found Int
   |
 5 | p f(1) + 1
   |          ^ this is Int
+note: `f` returns a String here
+ --> tests/errors/branch_types.hsn:2:11
+  |
+2 |   x > 1 ? "a" : 2
+  |           ^^^
   help: check the type first: the other value is Int | String, so it can be String here

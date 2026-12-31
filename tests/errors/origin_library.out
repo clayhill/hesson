@@ -1,0 +1,6 @@
+error: no version of Int `+` accepts Int?
+ --> tests/errors/origin_library.hsn:2:6
+  |
+2 | puts list.sum
+  |      ^^^^^^^^ found while running `sum` on Array(Int?)
+  help: take the nils out first with `.compact`

@@ -567,10 +567,20 @@ impl Checker {
                 }
                 _ => {
                     let inner = self.show(t);
+                    self.suspect(site.nsp, recv.span, &ty, &Ty::Nil);
+                    let other = match self.shallow(t) {
+                        t if t.is(INT) => "0",
+                        t if t.is(FLOAT) => "0.0",
+                        t if t.is(STR) => "\"\"",
+                        _ => "other",
+                    };
+                    let me = self.word(recv.span, "x");
                     Err(Stop::Err(Diag::new(site.nsp, format!("undefined method `{name}` for Nil"))
                         .label(format!("the receiver is {inner}?, so it can be nil here"))
                         .help(match recv.kind {
+                            _ if is_operator(name) => format!("check it with `if` first, or give a fallback, as in `({me} || {other})`"),
                             HKind::IVar(n) => format!("assign it to a variable and check that: `if {n} = @{n}`, or use `&.{name}`"),
+                            _ if name.starts_with('[') => "check it with `if` first".into(),
                             _ => format!("check it with `if` first, or use `&.{name}`"),
                         })))
                 }
@@ -658,6 +668,13 @@ impl Checker {
         }
     }
 
+    /// The source text of a value if it is one word, to use in an example.
+    fn word(&self, s: Span, other: &str) -> String {
+        let t = self.sm.text(s);
+        let plain = t.starts_with(|c: char| c.is_ascii_lowercase()) && t.chars().all(|c| c.is_alphanumeric() || c == '_');
+        if plain && !self.sm.file(s.file).internal { t.into() } else { other.into() }
+    }
+
     /// Is this error about the call itself, or about library code that it runs?
     fn at_call(&self, d: &Diag) -> bool {
         d.trace.is_empty() || self.sm.file(self.sm.origin(d.span).file).internal && d.trace.len() == 1
@@ -698,15 +715,23 @@ impl Checker {
             fx.locals[l].param = true;
             fx.locals[l].read_nested = true;
             fx.flow.assigned.insert(l);
-            let h = f(self, fx, hx(HKind::Local(l), t.clone(), sp)).map_err(|e| match e {
+            let name = self.word(recv.span, "x");
+            let r = f(self, fx, hx(HKind::Local(l), t.clone(), sp));
+            if let Err(Stop::Err(d)) = &r {
+                if d.label.is_empty() && self.at_call(d) || self.at_call(d) && d.msg.starts_with("expected") {
+                    self.suspect(d.span, recv.span, &recv.ty, t);
+                }
+            }
+            let h = r.map_err(|e| match e {
                 Stop::Err(mut d) if d.label.is_empty() && self.at_call(&d) && (d.msg.starts_with("undefined method") || d.msg.starts_with("no version")) => {
                     let (all, one) = (self.show(&Ty::Union(ts.to_vec())), self.show(t));
                     d.label = format!("this is {all}, so it can be {one} here");
-                    d.help = Some(format!("check the type first, for example with `if x.is_a?({one})` or `case x`"));
+                    d.help = Some(format!("check the type first, for example with `if {name}.is_a?({one})` or `case {name}`"));
                     Stop::Err(d)
                 }
                 Stop::Err(mut d) if self.at_call(&d) && d.msg.starts_with("expected") && !d.help.as_ref().is_some_and(|h| h.starts_with("check the type")) => {
                     let (all, one) = (self.show(&Ty::Union(ts.to_vec())), self.show(t));
+                    d.label = d.label.split(", and the left").next().unwrap_or("").into();
                     d.help = Some(format!("check the type first: the other value is {all}, so it can be {one} here"));
                     Stop::Err(d)
                 }
@@ -1030,6 +1055,7 @@ impl Checker {
                 return self.invoke(fx, vec![(d, Some(c), args.to_vec())], Some(recv), Some(t), false, &site);
             }
         }
+        self.suspect(site.nsp, recv.span, &recv.ty, &recv.ty);
         let mut d = Diag::new(site.nsp, format!("undefined method `{name}` for {}", self.show(&Ty::Con(c, args.to_vec()))));
         let names: Vec<String> = self.ancestors(c).iter().flat_map(|a| self.classes[*a].defs.iter().filter(|d| d.vis == Vis::Public).map(|d| d.name.clone())).collect();
         if c == STR && matches!(name.as_str(), "<<" | "concat" | "gsub!" | "upcase!" | "downcase!" | "strip!") {
@@ -1368,7 +1394,15 @@ impl Checker {
                 let sigs: Vec<String> = fit.iter().take(6).map(|(c, _)| self.signature(&c.0)).collect();
                 let on = self_ty.as_ref().map_or(String::new(), |t| format!("{} ", self.show(t)));
                 let at = done.iter().flatten().next().map_or(sp, |h| h.span);
-                return Err(Stop::Err(Diag::new(at, format!("no version of {on}`{}` accepts {}", site.name, given.join(", "))).help(format!("it accepts {}", sigs.join(" or ")))));
+                if let Some(t) = done.iter().flatten().next().map(|h| h.ty.clone()) {
+                    self.suspect(at, at, &t, &t);
+                }
+                let help = match done.iter().flatten().next().map(|h| self.shallow(&h.ty)) {
+                    Some(Ty::Opt(_)) => "this can be nil: check it with `if`, give a fallback with `||`, or insist with `.not_nil!`".into(),
+                    Some(t) if t.is(STR) && self_ty.as_ref().is_some_and(|t| t.is(INT) || t.is(FLOAT)) => "convert it with `.to_i` or `.to_f`".into(),
+                    _ => format!("it accepts {}", sigs.join(" or ")),
+                };
+                return Err(Stop::Err(Diag::new(at, format!("no version of {on}`{}` accepts {}", site.name, given.join(", "))).help(help)));
             }
             if hits.len() > 1 && !self.force {
                 // An argument of unknown type could still rule some of them out
@@ -1466,14 +1500,21 @@ impl Checker {
         let (sp, span) = (site.sp, h.span);
         let all = self.show(&h.ty);
         let ty = self.shallow(&h.ty);
+        let whole = ty.clone();
+        let name = self.word(span, "x");
         let mut call = |s: &mut Self, fx: &mut Fx, x: HExpr| {
             let one = s.show(&x.ty);
             let mut args = args.clone();
             args[at].val = AVal::Done(hx(x.kind, x.ty, span));
-            s.invoke(fx, cands.clone(), recv.clone(), self_ty.clone(), on_self, &CallSite { args, ..site.clone() }).map_err(|e| match e {
+            let part = if let AVal::Done(h) = &args[at].val { Some(h.ty.clone()) } else { None };
+            let r = s.invoke(fx, cands.clone(), recv.clone(), self_ty.clone(), on_self, &CallSite { args, ..site.clone() });
+            if let (Err(Stop::Err(d)), Some(part)) = (&r, part) {
+                s.suspect(d.span, span, &whole, &part);
+            }
+            r.map_err(|e| match e {
                 Stop::Err(mut d) if d.trace.is_empty() && (d.msg.starts_with("expected") || d.msg.starts_with("no version")) => {
                     d.label = format!("this is {all}, so it can be {one} here");
-                    d.help = Some(format!("check the type first, for example with `if x.is_a?({one})` or `case x`"));
+                    d.help = Some(format!("check the type first, for example with `if {name}.is_a?({one})` or `case {name}`"));
                     Stop::Err(d)
                 }
                 e => e,
@@ -1587,7 +1628,18 @@ impl Checker {
                         let was = std::mem::replace(&mut s.looking, looks);
                         let r = s.coerce(h, t);
                         s.looking = was;
-                        r
+                        match (r, &recv) {
+                            // `total + 1`: what is on the left decides what is expected
+                            (Err(Stop::Err(mut d)), Some(me)) if internal && d.msg.starts_with("expected") && is_operator(&site.name) => {
+                                s.suspect(d.span, me.span, &me.ty, &me.ty);
+                                d.label = format!("{}, and the left side is {}", d.label, s.show(&me.ty));
+                                if s.shallow(&me.ty).is(STR) && site.name != "+" {
+                                    d.help = Some("to calculate with the left side, convert it with `.to_i` or `.to_f`".into());
+                                }
+                                Err(Stop::Err(d))
+                            }
+                            (r, _) => r,
+                        }
                     }
                     None => {
                         let t = s.value_ty(&h.ty);
@@ -1858,6 +1910,7 @@ impl Checker {
         for (a, b) in own.iter().zip(&given) {
             self.follow(a, b);
         }
+        self.trace_args(fx, id, &args);
         if captured {
             args.push(Some(match (site.block, proc_ty.unwrap()) {
                 (Some(b), Ty::Proc(p, r)) => {
@@ -2273,4 +2326,8 @@ impl Checker {
     fn has_eq(&self, c: ClassId) -> bool {
         concrete(&self.classes, c).into_iter().any(|d| self.ancestors(d).iter().any(|a| self.classes[*a].defs.iter().any(|d| d.name == "==")))
     }
+}
+
+fn is_operator(name: &str) -> bool {
+    !name.starts_with(|c: char| c.is_alphabetic() || c == '_') && !name.starts_with('[')
 }

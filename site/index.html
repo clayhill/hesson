@@ -76,6 +76,11 @@ Nobody is in debt</code></pre>
    |
 21 | puts in_debt.owner
    |              <em>^^^^^ the receiver is Account?, so it can be nil here</em>
+note: `find` returns nil when nothing matches
+  --&gt; main.hsn:18:11
+   |
+18 | in_debt = accounts.find { |a| a.balance &lt; 0 }
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   help: check it with `if` first, or use `&amp;.owner`</code></pre>
 <p>This is version 0.1. It’s good enough to write small tools with, and new enough that you will run into bugs. You can <a href="#install">install it</a> from source.</p>
 
@@ -184,8 +189,12 @@ scores &lt;&lt; "absent"</code></pre>
   |
 2 | puts scores.sum
   |      <em>^^^^^^^^^^ this is Int | String, so it can be String here</em>
-  help: check the type first, for example with `if x.is_a?(String)` or `case x`
-  note: `"absent"` is what made the list hold different types (main.hsn:4)</code></pre>
+note: the list gets a String here
+ --&gt; main.hsn:4:11
+  |
+4 | scores &lt;&lt; "absent"
+  |           ^^^^^^^^
+  help: check the type first, for example with `if x.is_a?(String)` or `case x`</code></pre>
 <p>You can write types yourself, as in <code>def add(a : Int, b : Int) : Int</code>. The <a href="https://github.com/clayhill/hesson/blob/main/README.md#a-tour">README</a> goes through the rest of the language.</p>
 
 <h2 id="dsl">Your own DSL</h2>

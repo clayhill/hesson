@@ -4,6 +4,7 @@ use crate::unify::Slot;
 use hesson_macro::{Env, TypeInfo, Val};
 use hesson_syntax::ast::*;
 use hesson_syntax::{parser, Diag, SourceMap, Span};
+use crate::trace::Trace;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use ExprKind as K;
@@ -124,7 +125,9 @@ pub struct Checker {
     /// Item types of list and hash literals that turned out to need a wider one
     pub pins: HashMap<Origin, Ty>,
     /// Why each literal was widened, to report if it could not be
-    pub pin_why: HashMap<Span, Diag>,
+    pub pin_why: HashMap<Span, Vec<Diag>>,
+    /// Filled in while a program with an error is checked again
+    pub trace: Option<Box<Trace>>,
 
     // Reset on every restart
     /// Which literal an item type belongs to, by type variable
@@ -189,6 +192,7 @@ pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
         param_over: HashMap::new(),
         pins: HashMap::new(),
         pin_why: HashMap::new(),
+        trace: None,
         origins: HashMap::new(),
         links: HashMap::new(),
         looking: false,
@@ -245,16 +249,33 @@ impl Checker {
         }
         self.link()?;
         self.rebinds = self.sm.files.iter().any(|f| !f.internal && (f.text.contains("instance_eval") || f.text.contains("instance_exec")));
+        match self.settle_program() {
+            Ok(main) => Ok(main),
+            Err(d) => {
+                // Check again, taking notes this time, to say where the problem came from
+                self.trace = Some(Box::default());
+                (self.global_over, self.ret_over, self.param_over) = Default::default();
+                (self.dead, self.live, self.void_blocks, self.block_arity) = Default::default();
+                (self.pins, self.pin_why) = Default::default();
+                Err(match self.settle_program() {
+                    Err(again) if again.msg == d.msg && again.span == d.span => self.explain(again),
+                    _ => d,
+                })
+            }
+        }
+    }
+
+    fn settle_program(&mut self) -> Result<InstId, Diag> {
         for _ in 0..500 {
+            self.trace_reset();
             self.reset();
             match self.infer_program() {
                 Ok(main) => return Ok(main),
                 Err(Stop::Err(d)) | Err(Stop::Stuck(d)) => {
                     // Trying `[]` as a list of nil is a guess; do not report what follows from it
-                    if let Some(p) = self.pin_why.remove(&d.span).filter(|_| d.msg.starts_with("expected")) {
-                        return Err(p);
+                    if let Some(p) = self.pin_why.get(&d.span).filter(|_| d.msg.starts_with("expected")) {
+                        return Err(p[0].clone());
                     }
-                    let d = self.explain(d);
                     let guess = !self.guessed.is_empty() || d.msg.contains("Nil") || d.msg.contains("cannot tell");
                     return Err(self.first_problem.take().filter(|_| guess).unwrap_or(d));
                 }
@@ -262,19 +283,6 @@ impl Checker {
             }
         }
         Err(Diag::new(Span::default(), "type inference did not settle").help("add type annotations to recursive methods"))
-    }
-
-    /// An error about a union may be far from where the list got its second type: say where.
-    fn explain(&self, mut d: Diag) -> Diag {
-        let text = format!("{} {}", d.label, d.help.as_deref().unwrap_or(""));
-        let why = self.pins.iter().find(|(_, t)| matches!(t, Ty::Union(_)) && text.contains(&self.show(t))).and_then(|(at, _)| self.pin_why.get(&at.1));
-        if let (Some(w), Some(h)) = (why, &mut d.help) {
-            let f = self.sm.file(w.span.file);
-            if w.span != d.span && !f.internal {
-                h.push_str(&format!("\n  note: `{}` is what made the list hold different types ({}:{})", self.sm.text(w.span), f.name, self.sm.line_col(w.span).0));
-            }
-        }
-        d
     }
 
     fn reset(&mut self) {

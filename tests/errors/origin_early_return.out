@@ -1,0 +1,17 @@
+error: expected String, found String?
+ --> tests/errors/origin_early_return.hsn:7:11
+  |
+7 |   "Hi " + user
+  |           ^^^^ this is String?, and the left side is String
+note: `user` is set to a String?, which can be nil here
+ --> tests/errors/origin_early_return.hsn:6:10
+  |
+6 |   user = find_user(id)
+  |          ^^^^^^^^^^^^^
+note: `find_user` returns nil here
+ --> tests/errors/origin_early_return.hsn:2:10
+  |
+2 |   return nil if id < 0
+  |          ^^^
+  help: this can be nil: check it with `if`, give a fallback with `||`, or insist with `.not_nil!`
+  = in `greet`, called from tests/errors/origin_early_return.hsn:9:6

@@ -2,4 +2,4 @@ error: HTML has no <lu> tag
   --> tests/errors/method_missing.hsn:15:6
    |
 15 | page.lu
-   |      ^^ 
+   |      ^^

@@ -2,5 +2,5 @@ error: undefined constant `JSON`
  --> tests/errors/json_require.hsn:1:6
   |
 1 | puts JSON.parse("{}")
-  |      ^^^^ 
+  |      ^^^^
   help: add `require "json"` at the top of the file

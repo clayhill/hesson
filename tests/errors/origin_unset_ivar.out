@@ -1,0 +1,11 @@
+error: undefined method `upcase` for Nil
+  --> tests/errors/origin_unset_ivar.hsn:12:14
+   |
+12 | puts u.email.upcase
+   |              ^^^^^^ the receiver is String?, so it can be nil here
+note: `@email` is nil until it is set here, because `initialize` does not set it
+ --> tests/errors/origin_unset_ivar.hsn:7:14
+  |
+7 |     @email = email
+  |              ^^^^^
+  help: check it with `if` first, or use `&.upcase`

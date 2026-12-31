@@ -2,5 +2,5 @@ error: code in a class body must be a definition or a call
  --> tests/errors/class_body_code.hsn:3:3
   |
 3 |   if true
-  |   ^^^^^^^ 
+  |   ^^^^^^^
   help: put this in a class method and call that here

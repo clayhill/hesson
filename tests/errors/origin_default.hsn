@@ -1,0 +1,6 @@
+class Tree
+  attr_reader :left, :right, :value
+  def initialize(@value, @left = nil, @right = nil); end
+  def depth = 1 + [@left.depth, @right.depth].max
+end
+puts Tree.new(1, Tree.new(2)).depth

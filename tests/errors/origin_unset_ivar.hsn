@@ -1,0 +1,12 @@
+class User
+  attr_reader :name, :email
+  def initialize(name)
+    @name = name
+  end
+  def confirm(email)
+    @email = email
+  end
+end
+u = User.new("Ann")
+u.confirm("a@b.c")
+puts u.email.upcase

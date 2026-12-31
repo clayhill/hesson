@@ -3,4 +3,9 @@ error: undefined method `meow` for Dog
    |
 10 | pets.each { |x| puts x.meow }
    |                        ^^^^ this is Cat | Dog, so it can be Dog here
+note: the list gets a Dog here
+ --> tests/errors/union_method.hsn:9:18
+  |
+9 | pets = [Cat.new, Dog.new]
+  |                  ^^^^^^^
   help: check the type first, for example with `if x.is_a?(Dog)` or `case x`

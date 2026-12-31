@@ -1,0 +1,6 @@
+LIMITS = {"a" => 1, "b" => nil}
+def check(k)
+  limit = LIMITS[k]
+  limit > 3
+end
+puts check("a")

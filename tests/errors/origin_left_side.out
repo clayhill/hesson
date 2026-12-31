@@ -1,0 +1,16 @@
+error: expected String, found Int
+ --> tests/errors/origin_left_side.hsn:4:45
+  |
+4 | def show(w, h) = puts("Area: #{area(w, h) + 1}")
+  |                                             ^ this is Int, and the left side is String
+note: `area` returns a String here
+ --> tests/errors/origin_left_side.hsn:2:3
+  |
+2 |   w * h
+  |   ^^^^^
+note: `w` is a String in this call
+ --> tests/errors/origin_left_side.hsn:6:6
+  |
+6 | show("2", 3)
+  |      ^^^
+  help: convert it with `.to_s` or string interpolation

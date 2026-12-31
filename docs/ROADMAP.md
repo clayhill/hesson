@@ -67,6 +67,11 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
 6. **Errors that explain themselves.** With inference, a mistake can show up far from its
    cause. Show where each type came from, and suggest the fix. A number added to a
    list of texts, for example, is reported where the list is used, not where it was added.
+   *Done: an error now also shows the places the type came from, such as the call that
+   passed a text or the `if` without an `else`. [DESIGN.md](DESIGN.md#errors-that-name-their-cause)
+   has an example.* Still open:
+   - The compiler stops at the first error.
+   - The values a block is given are not traced back to the method that calls it.
 7. **A fast edit-and-run loop.** A build after a small edit takes 0.4 s at 1,000 lines.
    Measure it at 10,000 and 50,000 lines too. Then add incremental checking and generate
    Rust in pieces, so that a small change does not rebuild everything. Every run checks

@@ -2,4 +2,4 @@ error: this string is never closed
  --> tests/errors/bad_string.hsn:1:6
   |
 1 | puts "abc
-  |      ^ 
+  |      ^

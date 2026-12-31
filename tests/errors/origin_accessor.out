@@ -1,0 +1,11 @@
+error: undefined method `next` for Nil
+ --> tests/errors/origin_accessor.hsn:7:13
+  |
+7 | puts a.next.next.value
+  |             ^^^^ the receiver is Node?, so it can be nil here
+note: `@next` is nil until it is set here, because `initialize` does not set it
+ --> tests/errors/origin_accessor.hsn:6:10
+  |
+6 | a.next = Node.new(2)
+  |          ^^^^^^^^^^^
+  help: check it with `if` first, or use `&.next`

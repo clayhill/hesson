@@ -1,0 +1,17 @@
+error: undefined method `center` for Nil
+ --> tests/errors/origin_case.hsn:9:8
+  |
+9 |   text.center(10)
+  |        ^^^^^^ the receiver is String?, so it can be nil here
+note: `text` is set to a String?, which can be nil here
+ --> tests/errors/origin_case.hsn:8:10
+  |
+8 |   text = level(n)
+  |          ^^^^^^^^
+note: `level` returns nil when no `when` matches, because there is no `else`
+ --> tests/errors/origin_case.hsn:2:3
+  |
+2 |   case n
+  |   ^^^^^^
+  help: check it with `if` first, or use `&.center`
+  = in `show`, called from tests/errors/origin_case.hsn:11:1

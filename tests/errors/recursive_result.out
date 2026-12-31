@@ -2,5 +2,5 @@ error: cannot tell what `best` returns, because that depends on its own result
  --> tests/errors/recursive_result.hsn:5:7
   |
 5 |   def best = @kids.map { |k| k.best }.max
-  |       ^^^^ 
+  |       ^^^^
   help: write the type down, for example `def best() : Int`

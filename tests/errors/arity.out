@@ -2,5 +2,5 @@ error: wrong number of arguments for `f`: given 1, expected 2
  --> tests/errors/arity.hsn:2:1
   |
 2 | f(1)
-  | ^^^^ 
+  | ^^^^
   help: it is defined as f(a, b)

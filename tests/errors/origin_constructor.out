@@ -1,0 +1,16 @@
+error: expected Int, found Float
+ --> tests/errors/origin_constructor.hsn:2:21
+  |
+2 |   def tax = price * 0.2
+  |                     ^^^ this is Float, and the left side is String
+note: `@price` is set to a String here
+ --> tests/errors/origin_constructor.hsn:6:18
+  |
+6 |   def initialize(@price); end
+  |                  ^^^^^^
+note: `price` is a String in this call
+ --> tests/errors/origin_constructor.hsn:9:15
+  |
+9 | puts Book.new("12").tax
+  |               ^^^^
+  help: to calculate with the left side, convert it with `.to_i` or `.to_f`

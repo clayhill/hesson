@@ -3,4 +3,9 @@ error: no version of Int `+` accepts String
   |
 3 | puts t.sum
   |      ^^^^^ this is Int | String, so it can be String here
+note: the list gets a String here
+ --> tests/errors/tuple_change.hsn:1:9
+  |
+1 | t = [1, "a"]
+  |         ^^^
   help: check the type first, for example with `if x.is_a?(String)` or `case x`
