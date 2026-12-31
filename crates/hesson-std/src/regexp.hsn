@@ -1,0 +1,163 @@
+# Regular expressions. Loaded when a program uses `/.../`, `Regexp` or `MatchData`.
+
+class RegexpError < StandardError
+end
+
+extern class Regexp = "rt::re::Regexp"
+  # The options are the letters that can follow a literal: `Regexp.new("a.b", "im")`
+  def self.new(source : String, options : String = "") : Regexp
+    __new(source, options)
+  rescue e : RuntimeError
+    raise RegexpError.new(e.message)
+  end
+
+  extern def self.__new(source : String, options : String) : Regexp = "rt::re::Regexp::new({source}, {options})"
+  # What `/source/options` stands for
+  extern def self.literal(source : String, options : String) : Regexp = "rt::re::Regexp::literal({source}, {options})"
+  # Puts a backslash before everything with a special meaning
+  extern def self.escape(text : String) : String = "rt::re::Regexp::escape({&text})"
+
+  # One pattern that matches any of these texts
+  def self.union(texts : Array(String)) : Regexp
+    new(texts.map { |t| escape(t) }.join("|"))
+  end
+
+  extern def source : String = "{&self}.source()"
+  extern def options : String = "{&self}.flags()"
+  extern def names : Array(String) = "{&self}.names()"
+  extern def match?(text : String) : Bool = "{&self}.is_match({&text})"
+  # `from` is the position to start looking
+  extern def match(text : String, from : Int = 0) : MatchData? = "{&self}.find({&text}, {from})"
+  extern def __all(text : String) : Array(MatchData) = "{&self}.all({&text})"
+  extern def __texts(text : String) : Array(String) = "{&self}.texts({&text})"
+  extern def __replace(text : String, with : String, limit : Int) : String = "{&self}.replace({&text}, {&with}, {limit})"
+  extern def __split(text : String, limit : Int) : Array(String) = "{&self}.split({&text}, {limit})"
+  extern def __groups : Int = "{&self}.groups()"
+
+  # The position of the first match
+  def =~(text : String) : Int? = match(text).try { |m| m.begin(0) }
+
+  # What `when /x/` asks
+  def ===(text : String) : Bool = match?(text)
+  def ===(text : Symbol) : Bool = match?(text.to_s)
+  def ===(other) : Bool = false
+
+  def ==(other : Regexp) : Bool = source == other.source && options == other.options
+  def hash : Int = {source, options}.hash
+
+  # In a form that keeps its meaning inside another pattern
+  def to_s : String = "(?" + options + ":" + source + ")"
+  def inspect : String = "/" + source.gsub("/", "\\/") + "/" + options
+end
+
+# The result of a match. Group 0 is the whole match.
+extern class MatchData = "rt::re::Match"
+  extern def [](group : Int) : String = "{&self}.index({group})"
+  # nil if the group took no part in the match
+  extern def []?(group : Int) : String? = "{&self}.at({group})"
+  extern def [](name : String) : String = "{&self}.named({&name})"
+  extern def []?(name : String) : String? = "{&self}.at_name({&name})"
+  def [](name : Symbol) : String = self[name.to_s]
+  def []?(name : Symbol) : String? = self[name.to_s]?
+
+  extern def size : Int = "{&self}.size()"
+  extern def pre_match : String = "{&self}.before()"
+  extern def post_match : String = "{&self}.after()"
+  extern def __start(group : Int) : Int? = "{&self}.start({group})"
+  extern def __end(group : Int) : Int? = "{&self}.end({group})"
+  extern def regexp : Regexp = "{&self}.regexp()"
+
+  # Where a group starts and ends in the text
+  def begin(group : Int = 0) : Int = __start(group) || raise IndexError.new("group #{group} is not part of this match")
+  def end(group : Int = 0) : Int = __end(group) || raise IndexError.new("group #{group} is not part of this match")
+
+  def to_a : Array(String?) = (0...size).map { |i| self[i]? }
+  # The groups without the whole match
+  def captures : Array(String?) = to_a.drop(1)
+  def names : Array(String) = regexp.names
+
+  def named_captures : Hash(String, String?)
+    found = {} of String => String?
+    names.each { |n| found[n] = self[n]? }
+    found
+  end
+
+  def to_s : String = self[0]
+  def ==(other : MatchData) : Bool = regexp == other.regexp && to_a == other.to_a && pre_match == other.pre_match
+  def inspect : String = "#<MatchData #{self[0].inspect}>"
+end
+
+class String
+  def match(pattern : Regexp, from : Int = 0) : MatchData? = pattern.match(self, from)
+  def match?(pattern : Regexp) : Bool = pattern.match?(self)
+  def =~(pattern : Regexp) : Int? = pattern =~ self
+
+  # Every match with its groups
+  def matches(pattern : Regexp) : Array(MatchData) = pattern.__all(self)
+
+  # The text of every match. With groups in the pattern: a list with the groups of every match,
+  # where a group that took no part is "".
+  def scan(pattern : Regexp) : Array(String)
+    raise ArgumentError.new("#{pattern.inspect} has groups and is not a literal here, so use `matches`") if pattern.__groups > 0
+    pattern.__texts(self)
+  end
+
+  def __scan_groups(pattern : Regexp) : Array(Array(String))
+    matches(pattern).map { |m| (1...m.size).map { |i| m[i]? || "" } }
+  end
+
+  def scan(pattern : Regexp, &)
+    scan(pattern).each { |found| yield found }
+    self
+  end
+
+  def __scan_groups(pattern : Regexp, &)
+    __scan_groups(pattern).each { |found| yield found }
+    self
+  end
+
+  # `\1` and `\k<name>` in the new text stand for what a group matched
+  def gsub(pattern : Regexp, with : String) : String = pattern.__replace(self, with, 0)
+  def sub(pattern : Regexp, with : String) : String = pattern.__replace(self, with, 1)
+  def gsub(pattern : Regexp, with : Hash(String, String)) : String = gsub(pattern) { |found| with[found]? || "" }
+
+  # The block gets the matched text, and the match itself for the groups
+  def gsub(pattern : Regexp, &) : String
+    __replace_with(matches(pattern)) { |found, m| yield found, m }
+  end
+
+  def sub(pattern : Regexp, &) : String
+    __replace_with(matches(pattern).first(1)) { |found, m| yield found, m }
+  end
+
+  def __replace_with(found : Array(MatchData), &) : String
+    parts = [] of String
+    found.each { |m| parts << (yield m[0], m).to_s }
+    __put(found, parts)
+  end
+
+  extern def __put(found : Array(MatchData), parts : Array(String)) : String = "rt::re::replace_matches({&self}, {&found}, {&parts})"
+
+  def split(by : Regexp, limit : Int = 0) : Array(String) = by.__split(self, limit)
+  def index(pattern : Regexp) : Int? = pattern =~ self
+  def start_with?(pattern : Regexp) : Bool = match(pattern).try { |m| m.begin(0) == 0 } || false
+
+  # The matched text: `line[/\d+/]?`
+  def []?(pattern : Regexp) : String? = match(pattern).try { |m| m[0] }
+  def []?(pattern : Regexp, group : Int) : String? = match(pattern).try { |m| m[group]? }
+  def [](pattern : Regexp) : String = self[pattern]? || raise IndexError.new("#{pattern.inspect} does not match #{inspect}")
+  def [](pattern : Regexp, group : Int) : String = self[pattern, group]? || raise IndexError.new("#{pattern.inspect} does not match #{inspect}")
+
+  def partition(by : Regexp) : {String, String, String}
+    if m = match(by)
+      {m.pre_match, m[0], m.post_match}
+    else
+      {self, "", ""}
+    end
+  end
+end
+
+class Array(T)
+  # The items that match a pattern
+  def grep(pattern : Regexp) : Array(T) = select { |x| pattern.match?(x.to_s) }
+end

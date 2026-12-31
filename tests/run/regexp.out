@@ -1,0 +1,45 @@
+2024
+2024
+5
+""
+ disk full (code 28)
+2024
+05
+["year", "month"]
+{"year" => "2024", "month" => "05"}
+5
+11
+nil
+has error
+no nope
+23
+a is 1
+b is 2
+[["a", "1"], ["b", "2"]]
+John Smith
+smith, john
+<john> smith
+x y.z
+["a", "b", "c"]
+["a", "b", "c"]
+word
+number
+blank
+other
+blank
+1
+5
+true
+"28)"
+28
+:usr:bin
+"bin"
+/a.b/im
+(?:a)
+["pear", "plum"]
+10
+unclosed group: /(/
+a\.b
+true
+["555", nil]
+[nil, 0]

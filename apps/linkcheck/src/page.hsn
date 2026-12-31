@@ -1,5 +1,4 @@
 require "./html"
-require "./bindings/regex"
 require "./bindings/url"
 
 # A link as it is written on a page
@@ -7,7 +6,7 @@ record Link, target : String, kind : Symbol, line : Int
 
 # The links and anchors on one page
 class Page
-  CSS_URL = Regex.new("url\\(\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\"')\\s]+))\\s*\\)")
+  CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')\s]+))\s*\)/
   IGNORED_SCHEMES = ["mailto:", "tel:", "javascript:", "data:", "sms:", "blob:"]
 
   attr_reader :links, :anchors, :title
@@ -31,8 +30,8 @@ class Page
   def self.css_links(css)
     found = []
     css.lines.each_with_index do |text, i|
-      CSS_URL.scan(text).each do |groups|
-        target = groups[1] || groups[2] || groups[3]
+      text.matches(CSS_URL).each do |m|
+        target = m[1]? || m[2]? || m[3]?
         found << Link.new(target, :style, i + 1) if target
       end
     end

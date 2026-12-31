@@ -1,0 +1,102 @@
+# `require "http"`
+require "json"
+
+module HTTP
+  # No answer: an unknown server, a refused connection, a bad certificate.
+  # A status such as 404 is an answer and raises nothing.
+  class Error < StandardError
+  end
+
+  class TimeoutError < HTTP::Error
+  end
+
+  extern class Agent = "rt::http::Agent"
+    extern def self.new : HTTP::Agent = "rt::http::Agent::new()"
+    extern def send(method : String, url : String, params : Array({String, String}), headers : Array({String, String}), body : String?, timeout : Float, redirects : Int, limit : Int) : HTTP::Response = "{&self}.send({&method}, {&url}, {&params}, {&headers}, {body}, {timeout}, {redirects}, {limit})"
+  end
+
+  extern class Response = "rt::http::Response"
+    extern def status : Int = "{&self}.status()"
+    # Where the answer came from, after any redirects
+    extern def url : String = "{&self}.url()"
+    # The names are in lower case
+    extern def headers : Hash(String, String) = "{&self}.headers()"
+    extern def __body : String = "{&self}.body()"
+    extern def __save(path : String) : Int = "{&self}.save({&path})"
+
+    # The text of the answer. It is only read from the server when you ask for it.
+    def body : String = HTTP.__errors { __body }
+
+    # Writes the answer to a file and returns its size in bytes
+    def save(path : String) : Int = HTTP.__errors { __save(path) }
+
+    def ok? : Bool = status >= 200 && status < 300
+    def json : JSON::Value = JSON.parse(body)
+    def [](name : String) : String? = headers[name.downcase]?
+    def inspect : String = "#<HTTP::Response #{status} #{url}>"
+    def to_s : String = inspect
+  end
+
+  # Keeps settings and connections for several requests to one server:
+  #
+  #     github = HTTP::Client.new("https://api.github.com", headers: {"Accept" => "application/json"})
+  #     github.get("/zen").body
+  class Client
+    getter timeout : Float
+
+    def initialize(@base : String = "", headers = {} of String => String, @timeout : Float = 30.0, @redirects : Int = 10, @max_body : Int = 100_000_000)
+      @agent = HTTP::Agent.new
+      @headers = HTTP.__pairs(headers)
+    end
+
+    {% for verb in %w[get head delete post put patch] %}
+      def {{verb.id}}(url : String, params = {} of String => String, headers = {} of String => String, json = nil, form = nil, body : String? = nil, timeout : Float? = nil) : HTTP::Response
+        request({{verb.upcase}}, url, params, headers, json, form, body, timeout)
+      end
+    {% end %}
+
+    def request(method : String, url : String, params = {} of String => String, headers = {} of String => String, json = nil, form = nil, body : String? = nil, timeout : Float? = nil) : HTTP::Response
+      all = HTTP.__pairs(headers)
+      @headers.each { |pair| __default(all, pair[0], pair[1]) }
+      __default(all, "User-Agent", "Hesson")
+      unless json.nil?
+        body = __to_json(json)
+        __default(all, "Content-Type", "application/json")
+      end
+      unless form.nil?
+        body = HTTP.encode(form)
+        __default(all, "Content-Type", "application/x-www-form-urlencoded")
+      end
+      HTTP.__errors { @agent.send(method, @base + url, HTTP.__pairs(params), all, body, timeout || @timeout, @redirects, @max_body) }
+    end
+
+    private def __default(headers : Array({String, String}), name : String, value : String)
+      headers << {name, value} unless headers.any? { |pair| pair[0].downcase == name.downcase }
+    end
+  end
+
+  {% for verb in %w[get head delete post put patch] %}
+    def self.{{verb.id}}(url : String, params = {} of String => String, headers = {} of String => String, json = nil, form = nil, body : String? = nil, timeout : Float? = nil) : HTTP::Response
+      SHARED.request({{verb.upcase}}, url, params, headers, json, form, body, timeout)
+    end
+  {% end %}
+
+  SHARED = HTTP::Client.new
+
+  # `{q: "a b", page: 2}` as `q=a+b&page=2`
+  def self.encode(values) : String = __form(__pairs(values))
+  extern def self.__form(pairs : Array({String, String})) : String = "rt::http::form({&pairs})"
+
+  def self.__pairs(values) : Array({String, String})
+    pairs = [] of {String, String}
+    values.each { |k, v| pairs << {k.to_s, v.to_s} }
+    pairs
+  end
+
+  def self.__errors(&)
+    yield
+  rescue e : RuntimeError
+    raise HTTP::TimeoutError.new(e.message) if e.message.include?(" answer within ")
+    raise HTTP::Error.new(e.message)
+  end
+end

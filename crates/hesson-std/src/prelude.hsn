@@ -1757,6 +1757,12 @@ extern def __print(text : String) : Nil = "rt::print({&text})"
 extern def __warn(text : String) : Nil = "rt::warn({&text})"
 extern def gets : String? = "rt::gets()"
 extern def exit(code : Int = 0) : Never = "rt::exit({code})"
+
+# Prints the message to standard error and ends the program with status 1
+def abort(message : String) : Never
+  warn message
+  exit(1)
+end
 extern def rand : Float = "rt::rand_float()"
 extern def rand(limit : Int) : Int = "rt::rand_int({limit})"
 extern def srand(seed : Int) : Nil = "rt::srand({seed})"

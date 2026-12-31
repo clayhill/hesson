@@ -1,0 +1,24 @@
+# Run by crates/hesson-cli/tests/programs.rs, which starts the server and passes its address
+require "http"
+
+site = ARGV[0]
+r = HTTP.get("#{site}/a", params: {q: "a b&c", page: 2}, headers: {"X-A" => "1"})
+puts r.status, r.ok?, r.url.sub(site, ""), r.json["path"], r.json["x"], r["x-two"]
+puts r.to_s.sub(site, "")
+puts HTTP.post("#{site}/a", json: {name: "Bo", n: [1, 2]}).body
+puts HTTP.post("#{site}/a", form: {name: "Bo é"}).body
+puts HTTP.put("#{site}/a", body: "hi").body
+puts HTTP.get("#{site}/r").url.sub(site, "")
+puts HTTP.get("#{site}/no").status, HTTP.head("#{site}/no").body.inspect
+c = HTTP::Client.new(site, headers: {"x-a" => "client"}, redirects: 0, timeout: 0.3)
+puts c.get("/r").status, c.get("/a").json["x"], c.delete("/a").json["method"]
+puts c.get("/a").save(ARGV[1]), File.read(ARGV[1]).size
+def try_it
+  puts yield
+rescue e : HTTP::Error
+  puts "#{e.class}: #{e.message.sub(ARGV[0], "")}"
+end
+try_it { c.get("/slow").body }
+try_it { HTTP.get("http://127.0.0.1:1/").body }
+try_it { HTTP.get("not a url").body }
+try_it { HTTP::Client.new(max_body: 10).get("#{site}/a").body }

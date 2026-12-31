@@ -12,6 +12,8 @@ pub struct Project {
     pub std: PathBuf,
     /// `[dependencies]` from Hesson.toml
     pub deps: toml::Table,
+    /// Features of the runtime crate that the program needs
+    pub libs: Vec<&'static str>,
 }
 
 pub fn find_root(from: &Path) -> Option<PathBuf> {
@@ -31,15 +33,22 @@ fn settings(root: &Path) -> toml::Table {
 
 impl Project {
     fn locks(&self) -> (PathBuf, PathBuf) {
-        (self.std.with_file_name("Cargo.lock"), self.dir.join("Cargo.lock"))
+        // Cargo drops what a program does not use, so each set of libraries has its own file
+        let name = if self.libs.is_empty() { "Cargo.lock".into() } else { format!("Cargo-{}.lock", self.libs.join("-")) };
+        (self.std.with_file_name(name), self.dir.join("Cargo.lock"))
     }
     /// Bindings and programs of a project must agree on the versions of crates.
     pub fn take_lock(&self) {
         let (shared, own) = self.locks();
         if !self.deps.is_empty() {
-            if shared.is_file() && std::fs::read(&shared).ok() != std::fs::read(&own).ok() {
-                let _ = std::fs::copy(shared, own);
+            let from = if shared.is_file() { shared } else { self.std.with_file_name("Cargo.lock") };
+            if from.is_file() && std::fs::read(&from).ok() != std::fs::read(&own).ok() {
+                let _ = std::fs::copy(from, &own);
             }
+        }
+        // Built-in libraries start with the versions they were tested with
+        if !self.libs.is_empty() && !own.is_file() {
+            let _ = std::fs::write(own, include_str!("../../../Cargo.lock"));
         }
     }
     pub fn keep_lock(&self) {
@@ -62,7 +71,7 @@ impl Project {
             }
         }
         let out = root.join(".hesson");
-        Project { name: name.into(), dir: out.join(name), target: out.join("target"), std: out.join("hesson-std"), deps }
+        Project { name: name.into(), dir: out.join(name), target: out.join("target"), std: out.join("hesson-std"), deps, libs: vec![] }
     }
     pub fn of(entry: &Path) -> Project {
         let entry = entry.canonicalize().unwrap();
@@ -84,7 +93,7 @@ impl Project {
         let mut h = DefaultHasher::new();
         entry.hash(&mut h);
         let name = format!("{stem}_{:08x}", h.finish() as u32);
-        Project { dir: cache.join("scripts").join(&name), target: cache.join("target"), std: cache.join("hesson-std"), name, deps: toml::Table::new() }
+        Project { dir: cache.join("scripts").join(&name), target: cache.join("target"), std: cache.join("hesson-std"), name, deps: toml::Table::new(), libs: vec![] }
     }
 }
 

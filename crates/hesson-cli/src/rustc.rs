@@ -10,7 +10,10 @@ use std::process::{exit, Command, Stdio};
 macro_rules! runtime {
     ($($f:literal)*) => { &[$(($f, include_str!(concat!("../../hesson-std/", $f)))),*] };
 }
-const RUNTIME: &[(&str, &str)] = runtime!("Cargo.toml" "src/lib.rs" "src/array.rs" "src/convert.rs" "src/error.rs" "src/foreign.rs" "src/hash.rs" "src/io.rs" "src/num.rs" "src/string.rs");
+const RUNTIME: &[(&str, &str)] = runtime!("Cargo.toml" "src/lib.rs" "src/array.rs" "src/convert.rs" "src/error.rs" "src/foreign.rs" "src/hash.rs" "src/http.rs" "src/io.rs" "src/json.rs" "src/num.rs" "src/pattern.rs" "src/re.rs" "src/string.rs");
+
+/// The features of the runtime that built-in libraries need
+const FEATURES: &[(&str, &str)] = &[("<http>", "http"), ("<json>", "json"), ("<regexp>", "regex")];
 
 /// Leave unchanged files alone, so cargo does not rebuild them.
 pub fn write(p: &Path, text: &str) {
@@ -31,6 +34,9 @@ pub fn manifest(pr: &Project) -> String {
     let mut deps = pr.deps.clone();
     let mut std = toml::Table::new();
     std.insert("path".into(), pr.std.display().to_string().into());
+    if !pr.libs.is_empty() {
+        std.insert("features".into(), pr.libs.clone().into());
+    }
     deps.insert("hesson-std".into(), std.into());
     let mut t = toml::Table::new();
     t.insert("dependencies".into(), deps.into());
@@ -66,7 +72,9 @@ fn native(p: &Program) -> Vec<(String, &SourceFile)> {
 }
 
 /// Compile the program and return the path of the binary.
-pub fn build(pr: &Project, p: &Program, release: bool) -> PathBuf {
+pub fn build(mut pr: Project, p: &Program, release: bool) -> PathBuf {
+    pr.libs = FEATURES.iter().filter(|f| p.sm.files.iter().any(|s| s.internal && s.name == f.0)).map(|f| f.1).collect();
+    let pr = &pr;
     let out = hesson_codegen::generate(p);
     write_runtime(pr);
     write(&pr.dir.join("Cargo.toml"), &manifest(pr));

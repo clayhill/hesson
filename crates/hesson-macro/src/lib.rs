@@ -19,7 +19,8 @@ pub struct TypeInfo {
     pub name: String,
     pub superclass: Option<String>,
     /// Name and, when known, type
-    pub ivars: Vec<(String, Option<String>)>,
+    /// Name, type and default value
+    pub ivars: Vec<(String, Option<String>, Option<String>)>,
     pub methods: Vec<String>,
     pub subclasses: Vec<String>,
     pub abstract_: bool,
@@ -480,7 +481,7 @@ fn method(sm: &SourceMap, recv: Val, c: &Call, args: Vec<Val>, env: &mut Env) ->
         (Val::Type(t), "subclasses") => strs(&t.subclasses),
         (Val::Type(t), "has_method?") => Val::Bool(t.methods.contains(&arg(0).id())),
         (Val::Type(t), "instance_vars") => Val::Array(
-            t.ivars.iter().map(|(n, ty)| Val::Var { name: n.clone(), ty: ty.clone(), value: None }).collect(),
+            t.ivars.iter().map(|(n, ty, value)| Val::Var { name: n.clone(), ty: ty.clone(), value: value.clone() }).collect(),
         ),
         (Val::Var { name, .. }, "name" | "var") => Val::Code(name.clone()),
         (Val::Var { ty, .. }, "type") => ty.clone().map_or(Val::Nil, Val::Code),

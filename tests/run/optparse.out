@@ -1,0 +1,34 @@
+Usage: demo [options] address
+
+    -d, --depth N                    how deep
+                                     to go
+    -l, --[no-]loud                  in capitals
+    -v                               a flag
+        --name NAME                  who
+        --format FORMAT              format
+        --ratio R
+        --tags A,B                   several
+        --log [FILE]                 log
+        --a-very-long-option-name-here VALUE
+                                     text
+["x", "-z"]
+6
+true
+BO
+["a", "b"]
+default
+v!
+json
+[]
+10
+false
+f
+3.0
+OptionParser::InvalidOption: invalid option: --depht (did you mean --depth?)
+OptionParser::MissingArgument: missing argument: --depth N
+OptionParser::InvalidArgument: invalid argument: --depth x (not a whole number)
+OptionParser::InvalidArgument: invalid argument: --format xml (choose from text, json)
+OptionParser::NeedlessArgument: needless argument: --loud=3
+v!
+["a", "b"]
+[]

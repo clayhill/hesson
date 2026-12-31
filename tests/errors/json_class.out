@@ -1,0 +1,6 @@
+error: undefined method `to_json` for A
+ --> tests/errors/json_class.hsn:5:12
+  |
+5 | puts A.new.to_json
+  |            ^^^^^^^ 
+  help: add `include JSON::Serializable` to the class

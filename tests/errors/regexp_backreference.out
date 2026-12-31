@@ -1,0 +1,6 @@
+error: this regular expression is not valid: backreferences are not supported
+ --> tests/errors/regexp_backreference.hsn:1:18
+  |
+1 | puts "ab".match?(/(a)\1/)
+  |                  ^^^^^^^ 
+  help: match both parts as groups and compare them afterwards

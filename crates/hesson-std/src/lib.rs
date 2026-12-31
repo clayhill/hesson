@@ -11,6 +11,14 @@ mod foreign;
 mod hash;
 mod io;
 mod num;
+#[cfg(feature = "http")]
+pub mod http;
+#[cfg(feature = "json")]
+pub mod json;
+#[cfg(feature = "regex")]
+mod pattern;
+#[cfg(feature = "regex")]
+pub mod re;
 mod string;
 
 pub use array::*;

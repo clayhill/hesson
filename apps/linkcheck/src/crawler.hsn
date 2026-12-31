@@ -153,7 +153,7 @@ class Crawler
     end
   end
 
-  LOCATION = Regex.new("<loc>\\s*([^<]+?)\\s*</loc>")
+  LOCATION = /<loc>\s*([^<]+?)\s*<\/loc>/
 
   # Pages in the sitemap count as one step away from the start
   def add_sitemaps
@@ -163,8 +163,8 @@ class Crawler
     while address = sitemaps.shift
       answer = @fetcher.get(@start.join(address))
       next unless answer.ok?
-      LOCATION.scan(answer.body).each do |groups|
-        url = @start.join(HtmlScanner.decode(groups[1] || ""))
+      answer.body.matches(LOCATION).each do |m|
+        url = @start.join(HtmlScanner.decode(m[1]))
         next if url.origin != @start.origin
         if url.path.end_with?(".xml")
           sitemaps << url.to_s if seen.add?(url.to_s)
@@ -176,4 +176,4 @@ class Crawler
   end
 end
 
-extern def decode_uri(text : String) : String = "url::form_urlencoded::parse(format!(\"x={}\", {&text}.as_str().replace('+', \"%2B\")).as_bytes()).next().map(|p| p.1.into_owned()).unwrap_or_default()"
+def decode_uri(text : String) = Url.form_urlencoded_parse("x=" + text.gsub("+", "%2B")).first.last

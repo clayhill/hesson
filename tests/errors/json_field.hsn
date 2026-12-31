@@ -1,0 +1,7 @@
+require "json"
+class A
+  include JSON::Serializable
+  getter name : String
+  getter at : Time
+end
+puts A.from_json("{}").name

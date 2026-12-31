@@ -1,0 +1,46 @@
+Ada
+37
+a+b
+London
+"London"
+nil
+true
+true
+true
+true
+{"name":"Ada","age":36,"tags":["a","b"],"address":{"city":"London","zip":null},"score":1.5,"ok":true}
+- a
+- b
+name: "Ada"
+age: 36
+tags: ["a","b"]
+address: {"city":"London","zip":null}
+score: 1.5
+ok: true
+1.5
+nil
+expected a whole number in the JSON, found a string
+EOF while parsing an object at line 1 column 1
+{"name":"Bo","tags":["x","y"],"n":1,"none":null}
+[1,2.5,"x\"y",null,true,"sym"]
+{
+  "a": [
+    1,
+    2
+  ],
+  "b": {},
+  "c": {
+    "d": "e:{,"
+  }
+}
+Emma
+nil
+9.99
+["novel"]
+Jane
+1
+1
+{"title":"Emma","pages":null,"price":9.99,"tags":["novel"],"author":{"name":"Jane"},"others":[{"name":"Q"}],"counts":{"a":1}}
+{"title":"X","pages":null,"price":9.99,"tags":[],"author":null,"others":[],"counts":{}}
+title: expected a string in the JSON, found a number
+[[1, 2], [3]]

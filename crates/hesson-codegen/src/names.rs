@@ -43,6 +43,7 @@ pub fn method(n: &str) -> String {
         "**" => "pow",
         "==" => "equals",
         "===" => "case_eq",
+        "=~" => "match_op",
         "<=>" => "compare",
         "<" => "lt",
         ">" => "gt",

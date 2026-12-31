@@ -1,5 +1,6 @@
 //! `hsn`, the Hesson command-line tool.
 mod bind;
+mod pattern;
 mod project;
 mod rustc;
 
@@ -14,6 +15,14 @@ use std::process::{exit, Command};
 
 const PRELUDE: &str = include_str!("../../hesson-std/src/prelude.hsn");
 const SPEC: &str = include_str!("../../hesson-std/src/spec.hsn");
+/// Libraries that come with `hsn`: `require "json"`
+pub const LIBS: &[(&str, &str)] = &[
+    ("json", include_str!("../../hesson-std/src/json.hsn")),
+    ("http", include_str!("../../hesson-std/src/http.hsn")),
+    ("optparse", include_str!("../../hesson-std/src/optparse.hsn")),
+];
+/// Loaded when a program has a regular expression in it, without `require`
+const REGEXP: &str = include_str!("../../hesson-std/src/regexp.hsn");
 
 const USAGE: &str = "\
 Hesson, a Ruby-like language that compiles to Rust
@@ -202,6 +211,7 @@ impl Loader {
                 self.require(path, r, e.span);
             }
         }
+        self.patterns(f, &text);
         self.user.push(ast);
     }
 
@@ -216,13 +226,45 @@ impl Loader {
             p.as_mut_os_string().push(".hsn");
         }
         if !r.contains(['/', '.']) {
+            if LIBS.iter().any(|l| l.0 == r) {
+                return self.library(r);
+            }
             if !p.exists() {
+                let libs: Vec<&str> = LIBS.iter().map(|l| l.0).collect();
                 let d = Diag::new(at, format!("cannot find {}", p.display()));
-                let d = d.help(format!("if `{r}` is a crate, add it to [dependencies] in Hesson.toml"));
+                let d = d.help(format!("if `{r}` is a crate, add it to [dependencies] in Hesson.toml; the libraries that come with Hesson are {}", libs.join(", ")));
                 stop(&d, &self.sm);
             }
         }
         self.load(&p, Some(at))
+    }
+
+    fn library(&mut self, name: &str) {
+        let file = format!("<{name}>");
+        if !self.seen.insert(PathBuf::from(&file)) {
+            return;
+        }
+        let ast = self.internal(&file, LIBS.iter().find(|l| l.0 == name).unwrap().1);
+        for e in &ast {
+            if let ExprKind::Require(r) = &e.kind {
+                self.library(r);
+            }
+        }
+        self.prelude.push(ast);
+    }
+
+    /// Checks the regular expressions of a file, and loads `Regexp` if there are any.
+    fn patterns(&mut self, f: u32, text: &str) {
+        let Some(found) = hesson_syntax::lexer::patterns(text, f) else { return };
+        for (at, source, flags) in found {
+            if let Err(why) = pattern::check(&source, &flags) {
+                stop(&why.at(at), &self.sm);
+            }
+        }
+        if self.seen.insert(PathBuf::from("<regexp>")) {
+            let ast = self.internal("<regexp>", REGEXP);
+            self.prelude.push(ast);
+        }
     }
 
     fn internal(&mut self, name: &str, text: &str) -> Vec<Expr> {
@@ -254,7 +296,7 @@ fn analyse(entry: &Path, specs: &[PathBuf]) -> Program {
 
 fn compile(entry: &Path, release: bool) -> PathBuf {
     let p = analyse(entry, &[]);
-    rustc::build(&Project::of(entry), &p, release)
+    rustc::build(Project::of(entry), &p, release)
 }
 
 fn walk(dir: &Path, want: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) {
@@ -285,7 +327,7 @@ fn test(args: Vec<String>, release: bool) {
     let p = analyse(&files[0], &files);
     let mut project = Project::of(&files[0]);
     project.name.push_str("_spec");
-    let bin = rustc::build(&project, &p, release);
+    let bin = rustc::build(project, &p, release);
     launch(&bin, &[])
 }
 

@@ -1,0 +1,196 @@
+# `require "json"`
+
+module JSON
+  class ParserError < StandardError
+  end
+
+  # Raises JSON::ParserError if the text is not valid JSON
+  def self.parse(text : String) : JSON::Value
+    __parse(text)
+  rescue e : RuntimeError
+    raise JSON::ParserError.new(e.message)
+  end
+
+  extern def self.__parse(text : String) : JSON::Value = "rt::json::Json::parse({&text})"
+  extern def self.__quote(text : String) : String = "rt::json::quote({&text})"
+  extern def self.__pretty(json : String) : String = "rt::json::pretty({&json})"
+
+  def self.generate(value) : String = __to_json(value)
+  # With every item on a line of its own
+  def self.pretty_generate(value) : String = __pretty(__to_json(value))
+
+  # Any JSON value. `as_s` and the like raise an error for another kind, and `as_s?` gives nil.
+  extern class Value = "rt::json::Json"
+    include Enumerable
+
+    extern def null? : Bool = "{&self}.is_null()"
+    extern def kind : String = "{&self}.kind()"
+    extern def as_s? : String? = "{&self}.as_str()"
+    extern def as_i? : Int? = "{&self}.as_int()"
+    extern def as_f? : Float? = "{&self}.as_float()"
+    extern def as_bool? : Bool? = "{&self}.as_bool()"
+    extern def as_a? : Array(JSON::Value)? = "{&self}.as_list()"
+    extern def as_h? : Hash(String, JSON::Value)? = "{&self}.as_object()"
+
+    def as_s : String = as_s? || __wrong("a string")
+    def as_i : Int = as_i? || __wrong("a whole number")
+    def as_f : Float = as_f? || __wrong("a number")
+    def as_a : Array(JSON::Value) = as_a? || __wrong("a list")
+    def as_h : Hash(String, JSON::Value) = as_h? || __wrong("an object")
+
+    def as_bool : Bool
+      value = as_bool?
+      value.nil? ? __wrong("true or false") : value
+    end
+
+    def __wrong(wanted : String) = raise TypeError.new("expected #{wanted} in the JSON, found #{kind}")
+
+    def [](key : String) : JSON::Value = as_h[key]? || raise KeyError.new("the JSON object has no #{key.inspect}")
+    def [](key : Symbol) : JSON::Value = self[key.to_s]
+    def [](index : Int) : JSON::Value = as_a[index]
+    def []?(key : String) : JSON::Value? = as_h?.try { |h| h[key]? }
+    def []?(key : Symbol) : JSON::Value? = self[key.to_s]?
+    def []?(index : Int) : JSON::Value? = as_a?.try { |a| a[index]? }
+
+    # `json.dig("user", "tags", 0)` is nil if any step is missing
+    def dig(*path) : JSON::Value?
+      at = self
+      path.each do |step|
+        found = at[step]?
+        return nil unless found
+        at = found
+      end
+      at
+    end
+
+    def key?(key : String) : Bool = as_h.key?(key)
+    def keys : Array(String) = as_h.keys
+    def values : Array(JSON::Value) = as_h.values
+
+    # The items of a list
+    def each(&)
+      as_a.each { |item| yield item }
+      self
+    end
+
+    def size : Int
+      if list = as_a?
+        list.size
+      else
+        as_h.size
+      end
+    end
+
+    def empty? : Bool = size == 0
+
+    def ==(other : String) : Bool = as_s? == other
+    def ==(other : Int) : Bool = as_i? == other || as_f? == other.to_f
+    def ==(other : Float) : Bool = as_f? == other
+    def ==(other : Bool) : Bool = as_bool? == other
+    def ==(other : JSON::Value) : Bool = to_json == other.to_json
+    def hash : Int = to_json.hash
+
+    # A string as it is, and anything else as JSON
+    def to_s : String = as_s? || to_json
+    def inspect : String = to_json
+
+    def to_json : String
+      if s = as_s?
+        s.to_json
+      elsif list = as_a?
+        list.to_json
+      elsif h = as_h?
+        h.to_json
+      elsif i = as_i?
+        i.to_json
+      elsif f = as_f?
+        f.to_json
+      elsif null?
+        "null"
+      else
+        as_bool.to_json
+      end
+    end
+  end
+
+  # Reads and writes the instance variables of a class:
+  #
+  #     class Book
+  #       include JSON::Serializable
+  #       getter title : String
+  #       getter pages : Int?
+  #     end
+  #
+  #     book = Book.from_json(text)
+  #     book.to_json
+  module Serializable
+    macro included
+      def self.from_json(text : String) = new(__json: JSON.parse(text))
+      def self.from_json(json : JSON::Value) = new(__json: json)
+    end
+
+    def initialize(__json : JSON::Value)
+      {% for v in @type.instance_vars %}
+        {% unless v.type %}
+          {% raise "from_json needs to know the type of @#{v.name}: declare it, for example with `getter #{v.name} : String`" %}
+        {% end %}
+        begin
+          {% if v.value %}
+            @{{v.name}} = __json.key?("{{v.name}}") ? __json["{{v.name}}"].as({{v.type}}) : {{v.value}}
+          {% elsif v.type.ends_with?("?") %}
+            @{{v.name}} = __json["{{v.name}}"]?.try { |value| value.as({{v.type}}) }
+          {% else %}
+            @{{v.name}} = __json["{{v.name}}"].as({{v.type}})
+          {% end %}
+        rescue e : TypeError
+          raise TypeError.new("{{v.name}}: " + e.message)
+        end
+      {% end %}
+    end
+
+    def to_json : String
+      parts = [] of String
+      {% for v in @type.instance_vars %}
+        parts << "\"{{v.name}}\":" + __to_json(@{{v.name}})
+      {% end %}
+      "{" + parts.join(",") + "}"
+    end
+  end
+end
+
+class String
+  def to_json : String = JSON.__quote(self)
+end
+
+class Symbol
+  def to_json : String = to_s.to_json
+end
+
+class Int
+  def to_json : String = to_s
+end
+
+class Float
+  # JSON has no way to write infinity
+  def to_json : String = nan? || infinite? ? raise(ArgumentError.new("#{self} cannot be written as JSON")) : to_s
+end
+
+class Bool
+  def to_json : String = to_s
+end
+
+class Array(T)
+  def to_json : String = "[" + map { |x| __to_json(x) }.join(",") + "]"
+end
+
+class Set(T)
+  def to_json : String = to_a.to_json
+end
+
+class Hash(K, V)
+  def to_json : String = "{" + map { |k, v| k.to_s.to_json + ":" + __to_json(v) }.join(",") + "}"
+end
+
+# `value.to_json` for values that can be nil
+def __to_json(value : Nil) : String = "null"
+def __to_json(value) : String = value.to_json

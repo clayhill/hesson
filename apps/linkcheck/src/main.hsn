@@ -1,5 +1,5 @@
+require "optparse"
 require "./crawler"
-require "./options"
 require "./report"
 require "./settings"
 require "./store"
@@ -8,28 +8,23 @@ BANNER = "Finds broken links on a website
 
 Usage: linkcheck [options] <address>
        linkcheck history [address]
-       linkcheck show <run>"
+       linkcheck show <run>
+
+Options:"
 
 class App
   def initialize
     @settings = Settings.new
-    @help = false
   end
 
   def run(args)
-    parser = options
-    words = parser.parse(args)
-    if @help
-      puts parser
-      return 0
-    end
-
+    words = options.parse(args)
     case words.first?
     when "history" then history(words[1]?)
     when "show"    then show(words[1]?)
     else
       @settings.start = words.first if words.any?
-      raise OptionError.new("which address? For example: linkcheck https://example.com") if @settings.start.empty?
+      raise UsageError.new("which address? For example: linkcheck https://example.com") if @settings.start.empty?
       check
     end
   end
@@ -37,24 +32,24 @@ class App
   private
 
   def options
-    parser = OptionParser.new(BANNER)
-    parser.on("-c", "--config FILE", "Read settings from a JSON file") { |v| @settings.load(v) }
-    parser.on("-d", "--depth N", "Links to follow from the first page (10)") { |v| @settings.depth = Integer(v) }
-    parser.on("-m", "--max-pages N", "Stop after this many pages (1000)") { |v| @settings.max_pages = Integer(v) }
-    parser.on("-i", "--ignore PATTERN", "Skip addresses that match; can be repeated") { |v| @settings.add_ignore(v) }
-    parser.on("-t", "--timeout SECONDS", "How long to wait for an answer (10)") { |v| @settings.timeout = Float(v) }
-    parser.on("-r", "--retries N", "Extra tries after a failure (1)") { |v| @settings.retries = Integer(v) }
-    parser.on("-w", "--delay SECONDS", "Wait between requests to one server (0)") { |v| @settings.delay = Float(v) }
-    parser.on("-f", "--format NAME", "text, json, csv or html") { |v| @settings.format = v }
-    parser.on("-o", "--output FILE", "Write the report to a file") { |v| @settings.output = v }
-    parser.on("-b", "--database FILE", "Where to remember runs (linkcheck.db)") { |v| @settings.database = v }
-    parser.on("-n", "--only-changes", "Report only problems that are new") { @settings.only_changes = true }
-    parser.on("", "--no-external", "Do not check other websites") { @settings.external = false }
-    parser.on("", "--no-fragments", "Do not check #anchors") { @settings.fragments = false }
-    parser.on("", "--no-robots", "Ignore robots.txt") { @settings.robots = false }
-    parser.on("-v", "--verbose", "Show each page while checking") { @settings.verbose = true }
-    parser.on("-h", "--help", "Show this help") { @help = true }
-    parser
+    OptionParser.new do |opts|
+      opts.banner = BANNER
+      opts.on("-c", "--config FILE", "Read settings from a JSON file") { |v| @settings.load(v) }
+      opts.on("-d", "--depth N", Integer, "Links to follow from the first page (10)") { |v| @settings.depth = v }
+      opts.on("-m", "--max-pages N", Integer, "Stop after this many pages (1000)") { |v| @settings.max_pages = v }
+      opts.on("-i", "--ignore PATTERN", "Skip addresses that match; can be repeated") { |v| @settings.add_ignore(v) }
+      opts.on("-t", "--timeout SECONDS", Float, "How long to wait for an answer (10)") { |v| @settings.timeout = v }
+      opts.on("-r", "--retries N", Integer, "Extra tries after a failure (1)") { |v| @settings.retries = v }
+      opts.on("-w", "--delay SECONDS", Float, "Wait between requests to one server (0)") { |v| @settings.delay = v }
+      opts.on("-f", "--format NAME", Settings::FORMATS, "text, json, csv or html") { |v| @settings.format = v }
+      opts.on("-o", "--output FILE", "Write the report to a file") { |v| @settings.output = v }
+      opts.on("-b", "--database FILE", "Where to remember runs (linkcheck.db)") { |v| @settings.database = v }
+      opts.on("-n", "--only-changes", "Report only problems that are new") { @settings.only_changes = true }
+      opts.on("--[no-]external", "Check other websites") { |v| @settings.external = v }
+      opts.on("--[no-]fragments", "Check #anchors") { |v| @settings.fragments = v }
+      opts.on("--[no-]robots", "Follow robots.txt") { |v| @settings.robots = v }
+      opts.on("-v", "--verbose", "Show each page while checking") { @settings.verbose = true }
+    end
   end
 
   def check
@@ -81,7 +76,7 @@ class App
       return 0
     end
     if @settings.format == "json"
-      puts json(runs)
+      puts runs.to_json
     else
       runs.each do |r|
         puts "#{r.id.to_s.rjust(4)}  #{ago(r.time).ljust(15)}  #{plural(r.pages, "page").rjust(10)}  #{r.broken.to_s.rjust(4)} broken  #{r.start}"
@@ -91,10 +86,10 @@ class App
   end
 
   def show(id)
-    raise OptionError.new("which run? See linkcheck history") unless id
+    raise UsageError.new("which run? See linkcheck history") unless id
     store = Store.new(@settings.database)
     run = store.run(Integer(id))
-    raise OptionError.new("there is no run #{id}") unless run
+    raise UsageError.new("there is no run #{id}") unless run
     problems = store.problems(run.id)
     problems.group_by { |p| p.page }.each do |page, list|
       puts page
@@ -113,11 +108,11 @@ class App
   end
 end
 
+class UsageError < StandardError
+end
+
 begin
   exit App.new.run(ARGV)
-rescue e : OptionError
-  warn "linkcheck: #{e.message}"
-  exit 2
 rescue e
   warn "linkcheck: #{e.message}"
   exit 2

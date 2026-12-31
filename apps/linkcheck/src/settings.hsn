@@ -1,5 +1,4 @@
-require "./bindings/json"
-require "./bindings/regex"
+require "json"
 
 class SettingsError < StandardError
 end
@@ -55,16 +54,15 @@ class Settings
   end
 
   def add_ignore(pattern)
-    @ignore << Regex.new(pattern)
-  rescue e
-    raise SettingsError.new("bad pattern #{pattern}: #{e.message.lines.last}")
+    @ignore << Regexp.new(pattern)
+  rescue e : RegexpError
+    raise SettingsError.new("bad pattern: #{e.message}")
   end
 
   def ignore?(url) = ignore.any? { |r| r.match?(url) }
 
   def load(path)
-    json = JsonValue.parse(File.read(path))
-    json.keys.each { |key| set(key, json[key]) }
+    JSON.parse(File.read(path)).as_h.each { |key, value| set(key, value) }
   rescue e : SettingsError
     raise SettingsError.new("#{path}: #{e.message}")
   end
@@ -87,23 +85,23 @@ class Settings
     when "robots"       then self.robots = flag(key, value)
     when "only_changes" then self.only_changes = flag(key, value)
     when "ignore"
-      items = value.items? || wrong(key, "a list of patterns", value)
+      items = value.as_a? || wrong(key, "a list of patterns", value)
       items.each { |item| add_ignore(text(key, item)) }
     else
       raise SettingsError.new("unknown setting #{key}")
     end
   end
 
-  def text(key, value) = value.string? || wrong(key, "text", value)
-  def whole(key, value) = value.int? || wrong(key, "a whole number", value)
-  def number(key, value) = value.float? || wrong(key, "a number", value)
+  def text(key, value) = value.as_s? || wrong(key, "text", value)
+  def whole(key, value) = value.as_i? || wrong(key, "a whole number", value)
+  def number(key, value) = value.as_f? || wrong(key, "a number", value)
 
   def flag(key, value)
-    flag = value.bool?
+    flag = value.as_bool?
     flag.nil? ? wrong(key, "true or false", value) : flag
   end
 
   def wrong(key, wanted, value)
-    raise SettingsError.new("#{key} must be #{wanted}, not #{value}")
+    raise SettingsError.new("#{key} must be #{wanted}, not #{value.inspect}")
   end
 end

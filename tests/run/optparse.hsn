@@ -1,0 +1,39 @@
+require "optparse"
+depth = 1
+loud = false
+name = "?"
+ratio = 0.5
+tags = [] of String
+log = "none"
+parser = OptionParser.new do |opts|
+  opts.banner = "Usage: demo [options] address"
+  opts.separator ""
+  opts.on("-d", "--depth N", Integer, "how deep", "to go") { |n| depth = n * 2 }
+  opts.on("-l", "--[no-]loud", "in capitals") { |on| loud = on }
+  opts.on("-v", "a flag") { puts "v!" }
+  opts.on("--name=NAME", "who") { |s| name = s.upcase }
+  opts.on("--format FORMAT", ["text", "json"], "format") { |f| puts f }
+  opts.on("--ratio R", Float) { |r| ratio = r + 1 }
+  opts.on("--tags A,B", Array, "several") { |t| tags = t }
+  opts.on("--log [FILE]", "log") { |f| log = f || "default" }
+  opts.on("--a-very-long-option-name-here VALUE", "text") { |f| puts f }
+end
+puts parser
+def attempt(parser, args)
+  puts parser.parse(args).inspect
+rescue e : OptionParser::ParseError
+  puts "#{e.class}: #{e.message}"
+end
+attempt(parser, ["-d", "3", "x", "--loud", "--name=bo", "--tags", "a, b", "--log", "--", "-z"])
+puts depth, loud, name, tags.inspect, log
+attempt(parser, ["-vld5", "--no-loud", "--log", "f", "--ratio", "2", "--format", "json"])
+puts depth, loud, log, ratio
+attempt(parser, ["--depht", "3"])
+attempt(parser, ["--depth"])
+attempt(parser, ["--depth", "x"])
+attempt(parser, ["--format", "xml"])
+attempt(parser, ["--loud=3"])
+rest = ["a", "-v", "b"]
+parser.parse!(rest)
+puts rest.inspect
+puts parser.parse!.inspect

@@ -1,0 +1,52 @@
+require "json"
+data = JSON.parse(%q({"name": "Ada", "age": 36, "tags": ["a", "b"], "address": {"city": "London", "zip": null}, "score": 1.5, "ok": true}))
+puts data["name"], data["age"].as_i + 1, data["tags"].map(&:as_s).join("+")
+puts data["address"]["city"], data.dig("address", "city").inspect, data.dig("address", "x", "y").inspect
+puts data["address"]["zip"].null?
+puts data["name"] == "Ada", data["age"] == 36, data["ok"] == true
+puts data
+data["tags"].each { |t| puts "- #{t}" }
+data.as_h.each { |k, v| puts "#{k}: #{v.inspect}" }
+puts data[:score].as_f
+puts data["missing"]?.inspect
+begin
+  data["name"].as_i
+rescue e
+  puts e.message
+end
+begin
+  JSON.parse("{")
+rescue e : JSON::ParserError
+  puts e.message
+end
+puts({name: "Bo", tags: ["x", "y"], n: 1, none: nil}.to_json)
+puts [1, 2.5, "x\"y", nil, true, :sym].to_json
+puts JSON.pretty_generate({a: [1, 2], b: {} of String => Int, c: {d: "e:{,"}})
+
+class Author
+  include JSON::Serializable
+  getter name : String
+end
+class Book
+  include JSON::Serializable
+  attr_reader :title
+  getter pages : Int?
+  getter price : Float = 9.99
+  getter tags : Array(String)
+  getter author : Author?
+  getter others : Array(Author) = [] of Author
+  getter counts : Hash(String, Int) = {} of String => Int
+
+  def initialize(@title : String, @tags : Array(String))
+  end
+end
+b = Book.from_json(%q({"title": "Emma", "tags": ["novel"], "author": {"name": "Jane"}, "counts": {"a": 1}, "others": [{"name": "Q"}]}))
+puts b.title, b.pages.inspect, b.price, b.tags.inspect, b.author&.name, b.others.size, b.counts["a"]
+puts b.to_json
+puts Book.new("X", []).to_json
+begin
+  Book.from_json(%q({"title": 3}))
+rescue e
+  puts e.message
+end
+puts JSON.parse("[[1,2],[3]]").as(Array(Array(Int))).inspect

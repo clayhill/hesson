@@ -1,33 +1,14 @@
-require "./bindings/json"
+require "json"
 require "./crawler"
 require "./html_builder"
 require "./store"
 
-# `include ToJson` writes the instance variables of a class as JSON
-module ToJson
-  def to_json : String
-    parts = [] of String
-    {% for v in @type.instance_vars %}
-      parts << "\"{{v.name}}\":" + json(@{{v.name}})
-    {% end %}
-    "{" + parts.join(",") + "}"
-  end
-end
-
-def json(value : String) : String = json_quote(value)
-def json(value : Symbol) : String = json_quote(value.to_s)
-def json(value : Array(T)) : String = "[" + value.map { |v| json(v) }.join(",") + "]"
-def json(value : Nil) : String = "null"
-def json(value : Int) : String = value.to_s
-def json(value : Float) : String = value.to_s
-def json(value) : String = value.to_json
-
 class Problem
-  include ToJson
+  include JSON::Serializable
 end
 
 class Run
-  include ToJson
+  include JSON::Serializable
 end
 
 def plural(count, word) = count == 1 ? "1 #{word}" : "#{count} #{word}s"
@@ -87,18 +68,17 @@ end
 
 class JsonReport < Report
   def to_s : String
-    fields = {
-      "start" => json(start),
-      "pages" => json(crawl.pages),
-      "links" => json(crawl.links),
-      "external" => json(crawl.external),
-      "skipped" => json(crawl.skipped),
-      "seconds" => json(crawl.seconds.round(3)),
-      "problems" => json(shown),
-      "new" => json(changes.first? ? [] : changes.added),
-      "fixed" => json(changes.fixed),
-    }
-    "{" + fields.map { |k, v| "#{json(k)}:#{v}" }.join(",") + "}"
+    {
+      start: start,
+      pages: crawl.pages,
+      links: crawl.links,
+      external: crawl.external,
+      skipped: crawl.skipped,
+      seconds: crawl.seconds.round(3),
+      problems: shown,
+      new: changes.first? ? [] : changes.added,
+      fixed: changes.fixed,
+    }.to_json
   end
 end
 

@@ -1,7 +1,7 @@
 //! Method lookup, overloads and calls.
 use crate::hir::*;
 use crate::infer::*;
-use crate::program::{closest, err, Checker, State, Stop, R};
+use crate::program::{closest, err, reads_json, Checker, State, Stop, R};
 use hesson_macro::Val;
 use hesson_syntax::ast::*;
 use hesson_syntax::{Diag, Span};
@@ -49,7 +49,7 @@ enum Slot1 {
 fn bx(h: HExpr) -> Box<HExpr> {
     Box::new(h)
 }
-fn seq(set: Option<HExpr>, h: HExpr) -> HExpr {
+pub fn seq(set: Option<HExpr>, h: HExpr) -> HExpr {
     match set {
         None => h,
         Some(s) => {
@@ -403,6 +403,39 @@ impl Checker {
             }
             _ => {}
         }
+        if name == "to_json" && site.args.is_empty() && self.funcs.contains_key("__to_json") {
+            match &ty {
+                Ty::Opt(_) | Ty::Nil => return self.call_name_done(fx, "__to_json", vec![recv], sp),
+                Ty::Tuple(ts) => {
+                    let (set, v) = self.temp(fx, recv);
+                    let mut parts = vec![hx(HKind::Str("[".into()), Ty::str(), sp)];
+                    for (i, t) in ts.iter().enumerate() {
+                        if i > 0 {
+                            parts.push(hx(HKind::Str(",".into()), Ty::str(), sp));
+                        }
+                        parts.push(self.call_name_done(fx, "__to_json", vec![hx(HKind::TupleGet(bx(v.clone()), i), t.clone(), sp)], sp)?);
+                    }
+                    parts.push(hx(HKind::Str("]".into()), Ty::str(), sp));
+                    return Ok(seq(set, hx(HKind::Concat(parts), Ty::str(), sp)));
+                }
+                _ => {}
+            }
+        }
+        // The number of groups decides what `scan` returns
+        if name == "scan" && ty.is(STR) && site.args.len() == 1 {
+            if let AVal::Ast(e) = &site.args[0].val {
+                if self.pattern(fx, e).is_some_and(|p| hesson_syntax::lexer::groups(&p) > 0) {
+                    let site = CallSite { name: "__scan_groups".into(), ..site.clone() };
+                    return self.send_exact(fx, recv, &site);
+                }
+            }
+        }
+        if let ("on", Ty::Con(c, _)) = (name, &ty) {
+            if self.classes[*c].name == "OptionParser" && self.sm.file(self.classes[*c].span.file).internal {
+                let site = self.option(site)?;
+                return self.send_exact(fx, recv, &site);
+            }
+        }
         if name == "hash" && site.args.is_empty() && !matches!(&ty, Ty::Con(c, a) | Ty::Exact(c, a) if !self.find_defs(*c, a, "hash", false).is_empty()) {
             fn float(s: &Checker, t: &Ty) -> bool {
                 match s.shallow(t) {
@@ -513,6 +546,65 @@ impl Checker {
                 _ => err(site.nsp, format!("undefined method `{name}` for {}", self.show(&ty))),
             },
             Ty::Var(_) | Ty::Union(_) => unreachable!("`known` never returns a variable, and unions were dispatched"),
+        }
+    }
+
+    /// `opts.on("-n", "--count N", Integer, "help") { |n| ... }`: what the arguments say about the
+    /// value decides the type of `n`, so each kind has a method of its own.
+    fn option<'a>(&self, site: &CallSite<'a>) -> R<CallSite<'a>> {
+        let (mut texts, mut name, mut choices) = (vec![], None, Expr::new(K::Array(vec![], None), site.sp));
+        for a in &site.args {
+            let AVal::Ast(e) = &a.val else { return Ok(site.clone()) };
+            match &e.kind {
+                K::Array(..) => (name, choices) = (Some("__on_text"), e.clone()),
+                K::Const(n) if !n.rsplit("::").next().unwrap().contains(|c: char| c.is_ascii_lowercase()) => (name, choices) = (Some("__on_text"), e.clone()),
+                K::Const(n) => name = Some(match n.as_str() {
+                    "Integer" | "Int" => "__on_int",
+                    "Float" | "Numeric" => "__on_float",
+                    "String" => "__on_text",
+                    "Array" => "__on_list",
+                    _ => return Err(Stop::Err(Diag::new(e.span, format!("an option cannot be read as {n}")).help("use Integer, Float, String or Array, or a list of the allowed texts"))),
+                }),
+                K::Str(s) => {
+                    if s.starts_with('-') {
+                        let long = s.trim_start_matches("--[no-]");
+                        let kind = if long.contains('[') {
+                            Some("__on_optional")
+                        } else if s.contains([' ', '=']) || (!s.starts_with("--") && s.len() > 2) {
+                            Some("__on_text")
+                        } else {
+                            None
+                        };
+                        name = name.or(kind);
+                    }
+                    texts.push(e.clone());
+                }
+                K::Interp(_) if !texts.is_empty() => texts.push(e.clone()),
+                _ => return Err(Stop::Err(Diag::new(e.span, "`on` takes literal texts, because they decide the type of the value").help("for example `opts.on(\"-n\", \"--count N\", Integer, \"how many\") { |n| ... }`"))),
+            }
+        }
+        let arg = |e| CArg { name: None, splat: false, val: AVal::Ast(e) };
+        let list = Expr::new(K::Array(texts, None), site.sp);
+        Ok(CallSite { name: name.unwrap_or("__on_flag").into(), args: vec![arg(list), arg(choices)], ..site.clone() })
+    }
+
+    /// The source of a regular expression, if `e` is one or a constant that stands for one.
+    pub fn pattern(&self, fx: &Fx, e: &Expr) -> Option<String> {
+        match &e.kind {
+            K::Call(c) if matches!(c.name.as_str(), "literal" | "new") && matches!(&c.recv, Some(Expr { kind: K::Const(n), .. }) if n == "Regexp") => {
+                Some(c.args.first().map_or(String::new(), |a| match &a.value.kind {
+                    K::Str(s) => s.clone(),
+                    K::Interp(p) => p.iter().map(|p| if let StrPart::Lit(s) = p { s.as_str() } else { "" }).collect(),
+                    _ => String::new(),
+                }))
+            }
+            K::Const(n) => {
+                let own = self.lookup_name(&fx.scope, n, |n| self.global_names.get(n).copied());
+                let above = || self.ancestors(fx.class?).into_iter().find_map(|a| self.global_names.get(&format!("{}::{n}", self.classes[a].name)).copied());
+                let g = &self.global_defs[own.or_else(above)?];
+                if g.mutable || matches!(g.value.kind, K::Const(_)) { None } else { self.pattern(fx, &g.value) }
+            }
+            _ => None,
         }
     }
 
@@ -892,6 +984,11 @@ impl Checker {
         let names: Vec<String> = self.ancestors(c).iter().flat_map(|a| self.classes[*a].defs.iter().filter(|d| d.vis == Vis::Public).map(|d| d.name.clone())).collect();
         if c == STR && matches!(name.as_str(), "<<" | "concat" | "gsub!" | "upcase!" | "downcase!" | "strip!") {
             d = d.help("strings are immutable; build a new one, for example with `+=` or interpolation");
+        } else if name == "to_json" {
+            d = d.help(match self.by_name.contains_key("JSON") {
+                false => "add `require \"json\"` at the top of the file",
+                true => "add `include JSON::Serializable` to the class",
+            });
         } else if let Some(n) = closest(name, names.iter().map(|s| s.as_str())) {
             d = d.help(format!("did you mean `{n}`?"));
         } else if self.ivar_names(c).iter().any(|n| n == name.trim_end_matches('=')) {
@@ -951,6 +1048,16 @@ impl Checker {
         let me = if self.is_poly(c) { Ty::Exact(c, a.clone()) } else { t.clone() };
         self.obj(c, &a);
         let mut cands = self.find_defs(c, &a, "initialize", false);
+        if !site.args.iter().any(|a| a.name.as_deref() == Some("__json")) {
+            let all = cands.len();
+            cands.retain(|d| !reads_json(&d.0));
+            let set = |n: &String| self.ancestors(c).iter().any(|a| self.classes[*a].ivar_inits.iter().any(|i| i.0 == *n));
+            if let (true, Some(n)) = (cands.is_empty() && all > 0, self.ivar_names(c).iter().find(|n| !set(n))) {
+                let k = &self.classes[c].name;
+                return Err(Stop::Err(Diag::new(site.sp, format!("`{k}` has no `initialize` that sets `@{n}`"))
+                    .help(format!("without one, only `{k}.from_json` can create it"))));
+            }
+        }
         if cands.is_empty() {
             let d = self.synthetic.entry("initialize".into()).or_insert_with(|| {
                 Rc::new(Def {

@@ -65,6 +65,7 @@ fn describe(t: &Tok) -> String {
         Tok::CVar(n) => format!("`@@{n}`"),
         Tok::Int(_) | Tok::Float(_) => "a number".into(),
         Tok::Str(_) => "a string".into(),
+        Tok::Regex(..) => "a regular expression".into(),
         Tok::Sym(_) => "a symbol".into(),
         Tok::Words(..) => "a word list".into(),
         Tok::MacroCode | Tok::MacroBody => "macro code".into(),
@@ -567,7 +568,7 @@ impl<'a> Parser<'a> {
             let (l, right) = match o {
                 "||" => (0, false),
                 "&&" => (1, false),
-                "==" | "!=" | "<=>" | "===" => (2, false),
+                "==" | "!=" | "<=>" | "===" | "=~" | "!~" => (2, false),
                 "<" | "<=" | ">" | ">=" => (3, false),
                 "|" | "^" => (4, false),
                 "&" => (5, false),
@@ -587,8 +588,8 @@ impl<'a> Parser<'a> {
             a = self.mk(lo, match o {
                 "||" => K::Or(Box::new(a), Box::new(b)),
                 "&&" => K::And(Box::new(a), Box::new(b)),
-                "!=" => {
-                    let eq = self.mk(lo, Self::op_call(a, "==", op_span, vec![b]));
+                "!=" | "!~" => {
+                    let eq = self.mk(lo, Self::op_call(a, if o == "!=" { "==" } else { "=~" }, op_span, vec![b]));
                     K::Not(Box::new(eq))
                 }
                 _ => Self::op_call(a, o, op_span, vec![b]),
@@ -710,7 +711,7 @@ impl<'a> Parser<'a> {
             return false;
         }
         match self.tok() {
-            Tok::Int(_) | Tok::Float(_) | Tok::Str(_) | Tok::Sym(_) | Tok::Words(..) | Tok::Ident(_) | Tok::Const(_)
+            Tok::Int(_) | Tok::Float(_) | Tok::Str(_) | Tok::Regex(..) | Tok::Sym(_) | Tok::Words(..) | Tok::Ident(_) | Tok::Const(_)
             | Tok::IVar(_) | Tok::CVar(_) | Tok::Label(_) | Tok::MacroCode => true,
             Tok::Kw(k) => matches!(*k, "nil" | "true" | "false" | "self" | "not" | "super" | "yield" | "case"),
             Tok::Op("->" | "!") => true,
@@ -854,8 +855,12 @@ impl<'a> Parser<'a> {
                     let pat = p.pattern()?;
                     let ty = if p.op(":") { Some(p.type_no_union()?) } else { None };
                     params.push((pat, ty));
-                    if !p.op(",") && !p.is_op("|") {
+                    let comma = p.op(",");
+                    if !comma && !p.is_op("|") {
                         return p.unexpected("`,` or `|`");
+                    }
+                    if comma && p.is_op("|") {
+                        return Err(Diag::new(p.prev_span(), "a comma after the last block parameter does nothing in Hesson").help("name the whole item, as in `|item|`, and use `item[0]`"));
                     }
                 }
             }
@@ -1036,6 +1041,11 @@ impl<'a> Parser<'a> {
                     k = K::Interp(a);
                 }
                 k
+            }
+            Tok::Regex(p, flags) => {
+                let source = self.str_expr(p)?;
+                let args = vec![self.mk(lo, source), self.mk(lo, K::Str(flags))];
+                Self::op_call(self.mk(lo, K::Const("Regexp".into())), "literal", lo, args)
             }
             Tok::Sym(s) => K::Sym(s),
             Tok::Words(w, sym) => K::Array(
@@ -1528,7 +1538,7 @@ impl<'a> Parser<'a> {
                 self.expect("]")?;
                 if self.op("?") { "[]?".into() } else { "[]".into() }
             }
-            Tok::Op(o @ ("+" | "-" | "*" | "/" | "%" | "**" | "==" | "<=>" | "===" | "<" | ">" | "<=" | ">=" | "<<" | ">>" | "&" | "|" | "^" | "~")) => o.to_string(),
+            Tok::Op(o @ ("+" | "-" | "*" | "/" | "%" | "**" | "==" | "=~" | "<=>" | "===" | "<" | ">" | "<=" | ">=" | "<<" | ">>" | "&" | "|" | "^" | "~")) => o.to_string(),
             _ => return Err(Diag::new(sp, "expected a method name")),
         };
         // Setter: `def name=(v)`, `def []=(i, v)`
@@ -1641,16 +1651,8 @@ impl<'a> Parser<'a> {
                 Err(_) => break,
             }
         }
-        if self.op("->") {
-            if params.len() == 1 {
-                if let TypeExprKind::Tuple(v) = &params[0].kind {
-                    if self.text.as_bytes().get(params[0].span.lo as usize) == Some(&b'(') {
-                        params = v.clone();
-                    }
-                }
-            }
-            let r = self.type_expr()?;
-            return Ok(TypeExpr { kind: TypeExprKind::Proc(params, Box::new(r)), span: lo.to(self.prev_span()) });
+        if self.is_op("->") {
+            return self.proc_type(lo, params);
         }
         self.pos = save;
         self.type_rest(params.swap_remove(0))
@@ -1672,6 +1674,22 @@ impl<'a> Parser<'a> {
             all.push(self.type_no_union()?);
         }
         Ok(TypeExpr { kind: TypeExprKind::Union(all), span: lo.to(self.prev_span()) })
+    }
+
+    /// `-> U` after the types of the parameters.
+    fn proc_type(&mut self, lo: Span, mut params: Vec<TypeExpr>) -> R<TypeExpr> {
+        self.expect("->")?;
+        if params.len() == 1 {
+            if let TypeExprKind::Tuple(v) = &params[0].kind {
+                if self.text.as_bytes().get(params[0].span.lo as usize) == Some(&b'(') {
+                    params = v.clone();
+                }
+            }
+        }
+        // `Int ->` returns nothing of interest
+        let nil = matches!(self.tok(), Tok::Op(")" | "," | "=") | Tok::Newline | Tok::Eof);
+        let r = if nil { TypeExpr { kind: TypeExprKind::Named("Nil".into(), vec![]), span: self.prev_span() } } else { self.type_expr()? };
+        Ok(TypeExpr { kind: TypeExprKind::Proc(params, Box::new(r)), span: lo.to(self.prev_span()) })
     }
 
     fn type_no_union(&mut self) -> R<TypeExpr> {
@@ -1702,7 +1720,10 @@ impl<'a> Parser<'a> {
                     self.next();
                     while !self.op(")") {
                         self.skip_nl();
-                        args.push(self.type_union()?);
+                        let lo = self.span();
+                        let t = self.type_union()?;
+                        // `Array(String -> Nil)`
+                        args.push(if self.is_op("->") { self.proc_type(lo, vec![t])? } else { t });
                         self.skip_nl();
                         if !self.op(",") && !self.is_op(")") {
                             return self.unexpected("`,` or `)`");

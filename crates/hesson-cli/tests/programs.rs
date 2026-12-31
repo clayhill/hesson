@@ -132,6 +132,64 @@ fn crates() {
     assert_eq!(run(), ("7\n".into(), true));
 }
 
+/// Answers with what it was asked: enough of HTTP to test the client without the internet.
+fn answer(mut c: std::net::TcpStream) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let mut lines = BufReader::new(c.try_clone().unwrap());
+    loop {
+        let mut first = String::new();
+        if lines.read_line(&mut first).unwrap_or(0) == 0 {
+            return;
+        }
+        let (mut size, mut kind, mut x) = (0, String::new(), String::new());
+        loop {
+            let mut l = String::new();
+            lines.read_line(&mut l).unwrap();
+            let Some((k, v)) = l.trim().split_once(": ") else { break };
+            match k.to_lowercase().as_str() {
+                "content-length" => size = v.parse().unwrap(),
+                "content-type" => kind = v.into(),
+                "x-a" => x = v.into(),
+                _ => {}
+            }
+        }
+        let mut body = vec![0; size];
+        lines.read_exact(&mut body).unwrap();
+        let mut words = first.split(' ');
+        let (method, path) = (words.next().unwrap(), words.next().unwrap());
+        if path == "/slow" {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        let status = match path {
+            "/r" => "302 Found\r\nLocation: /x?r=1",
+            "/no" => "404 Not Found",
+            _ => "200 OK",
+        };
+        let body = String::from_utf8(body).unwrap().replace('"', "'");
+        let text = format!(r#"{{"method": "{method}", "path": "{path}", "body": "{body}", "type": "{kind}", "x": "{x}"}}"#);
+        let sent = if method == "HEAD" { "" } else { &text };
+        if write!(c, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nX-Two: 1\r\nX-Two: 2\r\n\r\n{sent}", text.len()).is_err() {
+            return;
+        }
+    }
+}
+
+#[test]
+fn http() {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let site = format!("http://{}", server.local_addr().unwrap());
+    std::thread::spawn(move || server.incoming().flatten().for_each(|c| {
+        std::thread::spawn(|| answer(c));
+    }));
+    let (got, ok) = output(hsn().args(["run", "tests/http/main.hsn", &site]).arg(root().join("target/test-http.txt")));
+    let want = root().join("tests/http/main.out");
+    if std::env::var_os("UPDATE").is_some() {
+        std::fs::write(&want, &got).unwrap();
+    }
+    assert_eq!(got, std::fs::read_to_string(want).unwrap());
+    assert!(ok);
+}
+
 #[test]
 fn formatting() {
     let dir = root().join("target/test-fmt");
@@ -143,7 +201,7 @@ fn formatting() {
     assert_eq!(std::fs::read_to_string(&f).unwrap(), "def f(x)\n  if x\n    1\n  else\n    2\n  end\nend\n");
     // Formatting is stable, also for the core library
     assert!(output(hsn().args(["fmt", "--check"]).arg(&f)).1);
-    for f in ["prelude", "spec"] {
+    for f in ["prelude", "spec", "http", "json", "optparse", "regexp"] {
         let (o, ok) = output(hsn().args(["fmt", "--check"]).arg(format!("crates/hesson-std/src/{f}.hsn")));
         assert!(ok, "{o}");
     }

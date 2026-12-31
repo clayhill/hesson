@@ -1,4 +1,4 @@
-require "./bindings/http"
+require "http"
 require "./bindings/url"
 require "./settings"
 
@@ -45,7 +45,7 @@ class Fetcher
   attr_reader :requests
 
   def initialize(@settings)
-    @http = HttpAgent.new("#{AGENT}/0.1", settings.timeout)
+    @http = HTTP::Client.new(headers: {"User-Agent" => "#{AGENT}/0.1"}, timeout: settings.timeout, redirects: 0, max_body: MAX_BODY)
     @last_visit = {}
     @requests = 0
   end
@@ -97,10 +97,10 @@ class Fetcher
   def request(url, whole)
     response = whole ? @http.get(url.to_s) : @http.head(url.to_s)
     status = response.status
-    type = (response.header("content-type") || "").downcase
+    type = (response["content-type"] || "").downcase
     readable = type.start_with?("text/") || type.include?("xml")
-    body = whole && status < 300 && readable ? response.read(MAX_BODY) : ""
-    target = REDIRECTS.include?(status) ? response.header("location") : nil
+    body = whole && status < 300 && readable ? response.body : ""
+    target = REDIRECTS.include?(status) ? response["location"] : nil
     Reply.new(status, type, body, nil, target)
   end
 
@@ -115,16 +115,16 @@ class Fetcher
   end
 
   def explain(message)
-    if message.include?("timeout")
+    if message.include?("answer within")
       "no answer within #{@settings.timeout} seconds"
-    elsif message.include?("lookup")
+    elsif message.include?("unknown server")
       "unknown server"
     elsif message.include?("refused")
       "connection refused"
     elsif message.include?("certificate")
       "bad certificate"
     else
-      message.delete_prefix("io: ")
+      message
     end
   end
 end

@@ -217,6 +217,14 @@ pub fn check(input: Input) -> Result<Program, (Diag, SourceMap)> {
     }
 }
 
+/// The constructor behind `from_json`, which sets every instance variable.
+pub fn reads_json(d: &Def) -> bool {
+    d.params.first().is_some_and(|p| p.name == "__json")
+}
+fn sets_up(d: &Rc<Def>) -> bool {
+    d.name == "initialize" && !reads_json(d)
+}
+
 impl Checker {
     fn run(&mut self, prelude: Vec<Vec<Expr>>, user: Vec<Vec<Expr>>) -> Result<InstId, Diag> {
         for b in BUILTINS {
@@ -815,7 +823,12 @@ impl Checker {
                 let t = &o.ivars.iter().find(|i| i.0 == n)?.1;
                 (!self.has_vars(t)).then(|| self.show(t))
             });
-            ivars.push((n, ty));
+            let set = |d: &&Rc<Def>| d.name == "initialize" && !reads_json(d);
+            let param = self.ancestors(c).into_iter().find_map(|a| self.classes[a].defs.iter().filter(set).find_map(|d| d.params.iter().find(|p| p.ivar && p.name == n).cloned()));
+            let ty = ty.or_else(|| param.as_ref()?.ty.as_ref().map(|t| self.sm.text(t.span).to_string()));
+            let init = self.ancestors(c).into_iter().find_map(|a| self.classes[a].ivar_inits.iter().find(|i| i.0 == n).map(|i| i.1.span));
+            let value = init.or_else(|| param?.default.map(|d| d.span)).map(|s| self.sm.text(s).to_string());
+            ivars.push((n, ty, value));
         }
         let mut methods = vec![];
         for a in self.ancestors(c).into_iter().filter(|a| *a != OBJECT) {
@@ -909,18 +922,21 @@ impl Checker {
     pub fn init_assigns(&self, c: ClassId) -> HashSet<String> {
         let anc = self.ancestors(c);
         let mut out: HashSet<String> = anc.iter().flat_map(|a| self.classes[*a].ivar_inits.iter().map(|i| i.0.clone())).collect();
-        if let Some(i) = anc.iter().position(|a| self.classes[*a].defs.iter().any(|d| d.name == "initialize")) {
+        if let Some(i) = anc.iter().position(|a| self.classes[*a].defs.iter().any(sets_up)) {
             out.extend(self.init_from(&anc[i..]));
+        } else if anc.iter().any(|a| self.classes[*a].defs.iter().any(|d| reads_json(d))) {
+            // Only `from_json` creates this
+            out.extend(self.ivar_names(c));
         }
         out
     }
 
     fn init_from(&self, anc: &[ClassId]) -> HashSet<String> {
         let mut result: Option<HashSet<String>> = None;
-        let Some(i) = anc.iter().position(|a| self.classes[*a].defs.iter().any(|d| d.name == "initialize")) else {
+        let Some(i) = anc.iter().position(|a| self.classes[*a].defs.iter().any(sets_up)) else {
             return HashSet::new();
         };
-        for d in self.classes[anc[i]].defs.iter().filter(|d| d.name == "initialize") {
+        for d in self.classes[anc[i]].defs.iter().filter(|d| sets_up(d)) {
             let mut s: HashSet<String> = d.params.iter().filter(|p| p.ivar).map(|p| p.name.clone()).collect();
             self.definite(&d.body, &anc[i + 1..], &mut s);
             result = Some(match result {

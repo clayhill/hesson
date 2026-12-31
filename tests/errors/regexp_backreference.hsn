@@ -1,0 +1,1 @@
+puts "ab".match?(/(a)\1/)

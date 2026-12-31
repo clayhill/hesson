@@ -1,0 +1,5 @@
+require "json"
+class A
+  getter name : String = "x"
+end
+puts A.new.to_json

@@ -72,3 +72,12 @@ pub fn now() -> f64 {
 pub fn args() -> crate::Array<Str> {
     crate::Array::from(std::env::args().skip(1).map(Str::from).collect::<Vec<_>>())
 }
+/// The name of the running program, for usage texts.
+pub fn program_name() -> Str {
+    let name = std::env::current_exe().ok().and_then(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).unwrap_or_default();
+    // Loose scripts are built as `name_1234abcd`
+    Str::from(match name.rsplit_once('_') {
+        Some((a, b)) if b.len() == 8 && b.chars().all(|c| c.is_ascii_hexdigit()) => a,
+        _ => &name,
+    })
+}

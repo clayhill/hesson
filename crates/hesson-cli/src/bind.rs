@@ -4,7 +4,7 @@
 //! `RUSTC_BOOTSTRAP`, so everything that depends on it stays in this file.
 use crate::project::{find_root, Project};
 use crate::rustc::{manifest, write, write_runtime};
-use crate::{fail, PRELUDE};
+use crate::{fail, LIBS, PRELUDE, REGEXP};
 use hesson_bind::{generate, World};
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -148,7 +148,7 @@ pub fn file(root: &Path, name: &str) -> Result<PathBuf, String> {
 
 /// Classes and modules that every program has.
 fn core_names() -> HashSet<String> {
-    PRELUDE.lines().filter_map(|l| {
+    [PRELUDE, REGEXP].into_iter().chain(LIBS.iter().map(|l| l.1)).flat_map(str::lines).filter_map(|l| {
         let l = l.strip_prefix("extern ").unwrap_or(l);
         let l = ["class ", "module ", "struct ", "enum "].iter().find_map(|k| l.strip_prefix(k))?;
         Some(l.split(|c: char| !c.is_alphanumeric() && c != '_').next()?.to_string())

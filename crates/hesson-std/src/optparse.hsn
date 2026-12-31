@@ -1,0 +1,242 @@
+# `require "optparse"`: options of a command-line program.
+#
+#     parser = OptionParser.new do |opts|
+#       opts.banner = "Usage: greet [options] name"
+#       opts.on("-t", "--times N", Integer, "how often") { |n| times = n }
+#       opts.on("-l", "--[no-]loud", "in capitals") { |on| loud = on }
+#     end
+#     names = parser.parse!
+
+class OptionParser
+  # Anything wrong with the options that were given
+  class ParseError < StandardError
+  end
+
+  class InvalidOption < OptionParser::ParseError
+  end
+
+  class MissingArgument < OptionParser::ParseError
+  end
+
+  class InvalidArgument < OptionParser::ParseError
+  end
+
+  class NeedlessArgument < OptionParser::ParseError
+  end
+
+  # One line of the help text, and what to do when the option is given
+  class Option
+    getter short : String = ""
+    getter long : String = ""
+    # `--[no-]name`
+    getter negated : Bool = false
+    # "", "N" or "[N]"
+    getter argument : String = ""
+    getter help : Array(String) = [] of String
+    getter action : (String?, String) ->
+
+    def initialize(texts : Array(String), @action : (String?, String) ->)
+      texts.each do |text|
+        if text.start_with?("--")
+          name = text.split(text.include?("=") ? "=" : " ", 2)
+          @long = name[0]
+          if @long.start_with?("--[no-]")
+            @negated = true
+            @long = "--" + @long.delete_prefix("--[no-]")
+          elsif at = @long.index("[")
+            @argument = @long[at, @long.size]
+            @long = @long[0, at]
+          end
+          @argument = name[1].strip if name.size > 1
+        elsif text.start_with?("-") && text.size > 1
+          @short = text[0, 2]
+          rest = text[2, text.size].strip
+          @argument = rest unless rest.empty?
+        else
+          @help << text
+        end
+      end
+      raise ArgumentError.new("an option needs a name that starts with `-`") if @short.empty? && @long.empty?
+    end
+
+    def flag? : Bool = argument.empty?
+    def optional? : Bool = argument.start_with?("[")
+
+    def name : String = long.empty? ? short : long
+
+    def summary : String
+      left = negated ? "--[no-]" + long.delete_prefix("--") : long
+      left = left + " " + argument unless flag? || long.empty?
+      left = short + (left.empty? ? (flag? ? "" : " " + argument) : ", " + left) unless short.empty?
+      left = "    " + left if short.empty?
+      line = "    " + left.ljust(32)
+      lines = [] of String
+      # A long name pushes its explanation to the next line
+      if left.size > 32 && !help.empty?
+        lines << "    " + left
+        line = " " * 36
+      end
+      lines << (line + " " + (help.first? || "")).rstrip
+      help.drop(1).each { |text| lines << " " * 37 + text }
+      lines.join("\n")
+    end
+  end
+
+  attr_accessor :banner
+
+  def initialize
+    @banner = "Usage: " + __program + " [options]"
+    @options = [] of OptionParser::Option
+    @lines = [] of String | OptionParser::Option
+  end
+
+  def initialize(&)
+    @banner = "Usage: " + __program + " [options]"
+    @options = [] of OptionParser::Option
+    @lines = [] of String | OptionParser::Option
+    yield self
+  end
+
+  extern def __program : String = "rt::program_name()"
+
+  # A line of text between the options in the help
+  def separator(text : String)
+    @lines << text
+  end
+
+  # What `on` becomes, depending on the kind of value
+  def __on_flag(texts : Array(String), choices : Array(String), &action : Bool ->)
+    __add(texts, ->(value : String?, name : String) { action.call(value != "false") })
+  end
+
+  def __on_text(texts : Array(String), choices : Array(String), &action : String ->)
+    __add(texts, ->(value : String?, name : String) {
+        text = value || ""
+        unless choices.empty? || choices.include?(text)
+          raise OptionParser::InvalidArgument.new("invalid argument: #{name} #{text} (choose from #{choices.join(", ")})")
+        end
+        action.call(text)
+    })
+  end
+
+  def __on_optional(texts : Array(String), choices : Array(String), &action : String? ->)
+    __add(texts, ->(value : String?, name : String) { action.call(value) })
+  end
+
+  def __on_int(texts : Array(String), choices : Array(String), &action : Int ->)
+    __add(texts, ->(value : String?, name : String) {
+        number = (value || "").to_i?
+        raise OptionParser::InvalidArgument.new("invalid argument: #{name} #{value} (not a whole number)") unless number
+        action.call(number)
+    })
+  end
+
+  def __on_float(texts : Array(String), choices : Array(String), &action : Float ->)
+    __add(texts, ->(value : String?, name : String) {
+        number = (value || "").to_f?
+        raise OptionParser::InvalidArgument.new("invalid argument: #{name} #{value} (not a number)") unless number
+        action.call(number)
+    })
+  end
+
+  def __on_list(texts : Array(String), choices : Array(String), &action : Array(String) ->)
+    __add(texts, ->(value : String?, name : String) { action.call((value || "").split(",").map(&:strip)) })
+  end
+
+  def __add(texts : Array(String), action : (String?, String) ->)
+    option = OptionParser::Option.new(texts, action)
+    @options << option
+    @lines << option
+    self
+  end
+
+  # Runs the blocks of the options in `args`, removes them, and returns what is left.
+  # `--` ends the options.
+  def parse!(args : Array(String) = ARGV) : Array(String)
+    rest = parse(args)
+    args.replace(rest)
+    args
+  end
+
+  # The same without changing `args`
+  def parse(args : Array(String) = ARGV) : Array(String)
+    rest = [] of String
+    todo = args.dup
+    while arg = todo.shift?
+      if arg == "--"
+        rest.concat(todo)
+        break
+      elsif arg.start_with?("--")
+        __long(arg, todo)
+      elsif arg.start_with?("-") && arg.size > 1
+        __short(arg, todo)
+      else
+        rest << arg
+      end
+    end
+    rest
+  end
+
+  def __long(arg : String, todo : Array(String))
+    parts = arg.split("=", 2)
+    name = parts[0]
+    value = parts[1]?
+    option = @options.find { |o| o.long == name }
+    if !option && name.start_with?("--no-")
+      option = @options.find { |o| o.negated && o.long == "--" + name.delete_prefix("--no-") }
+      if option
+        raise OptionParser::NeedlessArgument.new("needless argument: #{arg}") if value
+        return option.action.call("false", name)
+      end
+    end
+    return __unknown(name) unless option
+    if option.flag?
+      raise OptionParser::NeedlessArgument.new("needless argument: #{arg}") if value
+      return option.action.call(nil, name)
+    end
+    option.action.call(value || __value(option, name, todo), name)
+  end
+
+  # `-v`, `-n5`, `-n 5`, and `-xvf` for several flags
+  def __short(arg : String, todo : Array(String))
+    i = 1
+    while i < arg.size
+      name = "-" + arg[i]
+      option = @options.find { |o| o.short == name }
+      return __unknown(name) unless option
+      i += 1
+      if option.flag?
+        option.action.call(nil, name)
+      else
+        rest = arg[i, arg.size]
+        return option.action.call(rest.empty? ? __value(option, name, todo) : rest, name)
+      end
+    end
+  end
+
+  def __value(option : OptionParser::Option, name : String, todo : Array(String)) : String?
+    if option.optional?
+      following = todo.first?
+      return following && !following.start_with?("-") ? todo.shift : nil
+    end
+    raise OptionParser::MissingArgument.new("missing argument: #{name} #{option.argument}") if todo.empty?
+    todo.shift
+  end
+
+  # `-h` and `--help` work without being defined
+  def __unknown(name : String)
+    if name == "-h" || name == "--help"
+      puts self
+      exit
+    end
+    start = name[0, 4]
+    near = @options.find { |o| name.size > 3 && o.long.start_with?(start) }
+    raise OptionParser::InvalidOption.new("invalid option: #{name}" + (near ? " (did you mean #{near.long}?)" : ""))
+  end
+
+  def help : String = to_s
+
+  def to_s : String
+    ([@banner] + @lines.map { |line| line.is_a?(String) ? line : line.summary }).join("\n")
+  end
+end

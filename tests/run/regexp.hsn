@@ -1,0 +1,55 @@
+line = "2024-05-17 ERROR disk full (code 28)"
+if m = line.match(/(\d+)-(\d+)-(\d+) (?<level>\w+)/)
+  puts m[1], m["1".to_i], m.size
+  puts m.pre_match.inspect, m.post_match
+end
+if m = line.match(/(?<year>\d+)-(?<month>\d\d)/)
+  puts m["year"], m[:month], m.names.inspect
+  puts m.named_captures.inspect
+  puts m.begin(2)
+end
+puts line =~ /ERROR/
+puts (line =~ /nope/).inspect
+puts "has error" if line =~ /error/i
+puts "no nope" if line !~ /nope/
+puts "a1b22".scan(/\d+/).map(&:to_i).sum
+"a=1, b=2".scan(/(\w)=(\d)/) { |k, v| puts "#{k} is #{v}" }
+puts "a=1, b=2".scan(/(\w)=(\d)/).inspect
+puts "john smith".gsub(/\b\w/) { |s| s.upcase }
+puts "john smith".gsub(/(\w+) (\w+)/, "\\2, \\1")
+puts "john smith".sub(/(?<a>\w+)/, '<\k<a>>')
+puts "x-y_z".gsub(/[-_]/, {"-" => " ", "_" => "."})
+puts "a, b;c".split(/[,;]\s*/).inspect
+puts "abc".split(//).inspect
+WORD = /^[a-z]+$/
+def kind(s)
+  case s
+  when WORD then "word"
+  when /^\d+$/ then "number"
+  when /\A\s*\z/, nil then "blank"
+  else "other"
+  end
+end
+puts kind("abc"), kind("12"), kind(""), kind("a b"), kind(nil)
+total = 10
+puts total / 2 / 5
+puts total /2
+word = "disk"
+puts line.match?(/#{word} full/)
+puts line[/\d+\)/]?.inspect, line[/code (\d+)/, 1]
+puts "/usr/bin".gsub(/\//, ":"), %r{/usr/(\w+)}.match("/usr/bin")&.[](1).inspect
+puts /a.b/im.inspect, /a/
+puts %w[apple pear plum].grep(/^p/).inspect
+multi = /
+  (\d+)   # digits
+  \s* px
+/x
+puts "10 px".match(multi).not_nil![1]
+begin
+  Regexp.new("(")
+rescue e : RegexpError
+  puts e.message
+end
+puts Regexp.escape("a.b"), "aXb".match?(Regexp.union(["X", "."]))
+puts "tel: 555".match(/(\d+)|(\w+)$/).not_nil!.captures.inspect
+puts ["b", "a"].map { |x| x =~ /a/ }.inspect

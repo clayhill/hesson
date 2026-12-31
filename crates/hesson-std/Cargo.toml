@@ -9,3 +9,13 @@ description = "Runtime library linked into every compiled Hesson program"
 name = "hesson_std"
 
 [dependencies]
+regex = { version = "1.10", optional = true }
+serde = { version = "1", optional = true }
+serde_json = { version = "1", optional = true }
+ureq = { version = "3", optional = true }
+
+# `hsn` turns on what a program uses. Without any of these there are no crates to compile.
+[features]
+regex = ["dep:regex"]
+json = ["dep:serde", "dep:serde_json"]
+http = ["dep:ureq"]

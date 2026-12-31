@@ -1,4 +1,5 @@
 //! Inference of bodies: expressions, local variables and flow typing.
+use crate::calls::seq;
 use crate::hir::*;
 use crate::program::{closest, err, with_trace, Checker, InstState, Origin, State, Stop, LIST, R};
 use crate::unify::Slot;
@@ -1168,6 +1169,17 @@ impl Checker {
             }
             K::As(a, t) => {
                 let h = self.val(fx, a)?;
+                if self.is_json(&h.ty) {
+                    let name = format!("__json{}", t.span.lo);
+                    if let Some(e) = self.json_as(fx, &name, t)? {
+                        let l = fx.new_local("json", h.ty.clone(), sp);
+                        fx.flow.assigned.insert(l);
+                        fx.scopes.last_mut().unwrap().vars.insert(name, l);
+                        let put = hx(HKind::SetLocal(l, bx(h)), Ty::Nil, sp);
+                        let r = self.ex(fx, &e, w)?;
+                        return Ok(seq(Some(put), r));
+                    }
+                }
                 let t = self.type_in(fx, t)?;
                 let src = self.known(&h.ty, sp)?;
                 let mut inner = src.clone();
@@ -2557,6 +2569,50 @@ impl Checker {
         })
     }
 
+    fn is_json(&self, t: &Ty) -> bool {
+        matches!(self.shallow(t), Ty::Con(c, _) if self.classes[c].name == "JSON::Value" && self.sm.file(self.classes[c].span.file).internal)
+    }
+
+    /// `json.as(Array(Book))`: the code that reads such a value from the JSON in variable `v`.
+    fn json_as(&mut self, fx: &mut Fx, v: &str, t: &TypeExpr) -> R<Option<Expr>> {
+        let sp = t.span;
+        let var = |n: &str| Expr::new(K::Ident(n.into()), sp);
+        let call = |recv: Expr, name: &str, args: Vec<Expr>, block: Option<Block>| {
+            let args = args.into_iter().map(|value| Arg { name: None, splat: false, value }).collect();
+            Expr::new(K::Call(Box::new(Call { recv: Some(recv), name: name.into(), name_span: sp, args, block, safe: false })), sp)
+        };
+        // `map { |x| x.as(T) }`
+        let each = |recv: Expr, name: &str, t: &TypeExpr| {
+            let x = format!("__item{}", t.span.lo);
+            let body = vec![Expr::new(K::As(Box::new(var(&x)), t.clone()), sp)];
+            call(recv, name, vec![], Some(Block { params: vec![(Pat::Name(x, sp), None)], body, forward: None, span: sp }))
+        };
+        if let TypeExprKind::Option(t) = &t.kind {
+            let read = Expr::new(K::As(Box::new(var(v)), (**t).clone()), sp);
+            return Ok(Some(Expr::new(K::If(Box::new(call(var(v), "null?", vec![], None)), vec![Expr::new(K::Nil, sp)], vec![read]), sp)));
+        }
+        let ty = self.type_in(fx, t)?;
+        if self.is_json(&ty) {
+            return Ok(None);
+        }
+        let args = if let TypeExprKind::Named(_, a) = &t.kind { &a[..] } else { &[] };
+        Ok(Some(match (&ty, args) {
+            (Ty::Con(INT, _), _) => call(var(v), "as_i", vec![], None),
+            (Ty::Con(FLOAT, _), _) => call(var(v), "as_f", vec![], None),
+            (Ty::Con(BOOL, _), _) => call(var(v), "as_bool", vec![], None),
+            (Ty::Con(STR, _), _) => call(var(v), "as_s", vec![], None),
+            (Ty::Con(SYM, _), _) => call(call(var(v), "as_s", vec![], None), "to_sym", vec![], None),
+            (Ty::Con(ARRAY, _), [t]) => each(call(var(v), "as_a", vec![], None), "map", t),
+            (Ty::Con(HASH, k), [_, t]) if self.shallow(&k[0]).is(STR) => each(call(var(v), "as_h", vec![], None), "transform_values", t),
+            (Ty::Con(c, _), _) if !self.find_defs(*c, &[], "from_json", true).is_empty() => {
+                let class = if let (TypeExprKind::Named(n, _), []) = (&t.kind, args) { K::Const(n.clone()) } else { K::Generic(t.clone()) };
+                call(Expr::new(class, sp), "from_json", vec![var(v)], None)
+            }
+            _ => return Err(Stop::Err(Diag::new(sp, format!("cannot read {} from JSON", self.show(&ty)))
+                .help("this works for texts, numbers, booleans, arrays, hashes with String keys, and classes that `include JSON::Serializable`"))),
+        }))
+    }
+
     fn when_test(&mut self, fx: &Fx, s: Option<&Expr>, c: &Expr) -> R<Expr> {
         let Some(s) = s else { return Ok(c.clone()) };
         let generic = fx.def.as_ref().is_some_and(|d| d.params.iter().any(|p| p.ty.is_none()));
@@ -2570,10 +2626,12 @@ impl Checker {
             K::Const(n) if n == "Nil" || n == "Proc" => K::IsA(Box::new(s.clone()), named(n)),
             K::Const(n) => match self.find_class(&fx.scope, n) {
                 Some(_) => K::IsA(Box::new(s.clone()), named(n)),
+                None if self.pattern(fx, c).is_some() => call(c, "===", s),
                 None => call(s, "==", c),
             },
             K::Generic(t) => K::IsA(Box::new(s.clone()), t.clone()),
             K::Range(..) => call(c, "includes?", s),
+            _ if self.pattern(fx, c).is_some() => call(c, "===", s),
             _ => call(s, "==", c),
         };
         Ok(Expr::new(kind, c.span))
@@ -3183,6 +3241,15 @@ impl Checker {
             Some(g) => self.global(g, sp),
             None => {
                 let d = Diag::new(sp, format!("undefined constant `{n}`"));
+                let library = match n.split("::").next() {
+                    Some("JSON") => Some("json"),
+                    Some("HTTP") => Some("http"),
+                    Some("OptionParser") => Some("optparse"),
+                    _ => None,
+                };
+                if let Some(l) = library {
+                    return Err(Stop::Err(d.help(format!("add `require \"{l}\"` at the top of the file"))));
+                }
                 let near = closest(n, self.by_name.keys().chain(self.global_names.keys()).map(|s| s.as_str()));
                 Err(Stop::Err(match near {
                     Some(s) => d.help(format!("did you mean `{s}`?")),

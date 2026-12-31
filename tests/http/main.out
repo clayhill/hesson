@@ -1,0 +1,22 @@
+200
+true
+/a?q=a+b%26c&page=2
+/a?q=a+b%26c&page=2
+1
+1, 2
+#<HTTP::Response 200 /a?q=a+b%26c&page=2>
+{"method": "POST", "path": "/a", "body": "{'name':'Bo','n':[1,2]}", "type": "application/json", "x": ""}
+{"method": "POST", "path": "/a", "body": "name=Bo+%C3%A9", "type": "application/x-www-form-urlencoded", "x": ""}
+{"method": "PUT", "path": "/a", "body": "hi", "type": "", "x": ""}
+/x?r=1
+404
+""
+302
+client
+DELETE
+70
+70
+HTTP::TimeoutError: no answer within 0.3 seconds
+HTTP::Error: connection refused
+HTTP::Error: http: invalid uri character
+HTTP::Error: the answer is larger than 10 bytes

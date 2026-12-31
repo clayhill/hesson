@@ -14,6 +14,8 @@ pub enum Tok {
     Float(f64),
     Str(Vec<Piece>),
     Sym(String),
+    /// `/pattern/` and the letters after it
+    Regex(Vec<Piece>, String),
     /// `%w[a b]` / `%i[a b]`
     Words(Vec<String>, bool),
     Ident(String),
@@ -47,7 +49,7 @@ const KEYWORDS: &[&str] = &[
 ];
 
 const OPS: &[&str] = &[
-    "**=", "<=>", "===", "...", "<<=", ">>=", "&&=", "||=", "&.", "**", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>",
+    "**=", "<=>", "===", "...", "<<=", ">>=", "&&=", "||=", "&.", "**", "==", "=~", "!~", "!=", "<=", ">=", "&&", "||", "<<", ">>",
     "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^=", "->", "=>", "::", "..", "+", "-", "*", "/", "%", "=", "<", ">",
     "!", "&", "|", "^", "~", "?", ":", ",", ".", "(", ")", "[", "]", "{", "}",
 ];
@@ -75,6 +77,64 @@ pub fn lex(src: &str, file: u32, lo: usize, hi: usize) -> R<Vec<Token>> {
     Ok(l.toks)
 }
 
+/// The regular expressions in a file that do not depend on `#{}`. None if it does not use any,
+/// nor `Regexp` by name.
+pub fn patterns(src: &str, file: u32) -> Option<Vec<(Span, String, String)>> {
+    let mut out = vec![];
+    let used = find_patterns(src, file, 0, src.len(), &mut out);
+    used.then_some(out)
+}
+
+fn find_patterns(src: &str, file: u32, lo: usize, hi: usize, out: &mut Vec<(Span, String, String)>) -> bool {
+    // Half a statement in a macro body may not have valid tokens on its own
+    let Ok(toks) = lex(src, file, lo, hi) else { return ["Regexp", "=~", "MatchData"].iter().any(|w| src[lo..hi].contains(w)) };
+    let mut used = false;
+    let mut code = |v: &[Piece], out: &mut _| {
+        for p in v {
+            if let Piece::Code(a, b) = p {
+                used |= find_patterns(src, file, *a, *b, out);
+            }
+        }
+    };
+    let mut named = false;
+    for t in toks {
+        match &t.tok {
+            Tok::Regex(v, flags) => {
+                named = true;
+                if let [Piece::Lit(s)] = &v[..] {
+                    out.push((t.span, s.clone(), flags.clone()));
+                }
+                code(v, out);
+            }
+            Tok::Str(v) => code(v, out),
+            Tok::Const(n) => named |= n == "Regexp" || n == "MatchData",
+            Tok::MacroBody => named |= find_patterns(src, file, t.span.lo as usize, t.span.hi as usize, &mut vec![]),
+            _ => {}
+        }
+    }
+    used || named
+}
+
+/// How many groups of a regular expression keep what they match.
+pub fn groups(pattern: &str) -> usize {
+    let b = pattern.as_bytes();
+    let (mut n, mut i, mut class) = (0, 0, false);
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 1,
+            b'[' => class = true,
+            b']' => class = false,
+            b'(' if !class => {
+                let rest = &pattern[i + 1..];
+                n += (!rest.starts_with('?') || (rest.starts_with("?<") && !rest.starts_with("?<=") && !rest.starts_with("?<!"))) as usize;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    n
+}
+
 impl<'a> Lexer<'a> {
     fn at(&self, i: usize) -> u8 {
         let p = self.pos + i;
@@ -99,7 +159,7 @@ impl<'a> Lexer<'a> {
             self.prev(),
             Some(
                 Tok::Int(_) | Tok::Float(_) | Tok::Str(_) | Tok::Sym(_) | Tok::Words(..) | Tok::Ident(_) | Tok::Const(_)
-                    | Tok::IVar(_) | Tok::CVar(_) | Tok::MacroCode
+                    | Tok::IVar(_) | Tok::CVar(_) | Tok::MacroCode | Tok::Regex(..)
                     | Tok::Op(")" | "]" | "}")
                     | Tok::Kw("end" | "self" | "true" | "false" | "nil" | "super" | "yield")
             )
@@ -172,6 +232,16 @@ impl<'a> Lexer<'a> {
                     let w = self.src[s..self.pos].split_whitespace().map(String::from).collect();
                     self.pos += 1;
                     self.push(Tok::Words(w, sym), lo, sp);
+                }
+                b'%' if self.at(1) == b'r' && matches!(self.at(2), b'(' | b'{' | b'[' | b'|' | b'!') && !(self.after_value() && !sp) => {
+                    let open = self.at(2);
+                    let close = match open { b'[' => b']', b'(' => b')', b'{' => b'}', c => c };
+                    self.pos += 3;
+                    self.regex(open, close, lo, sp)?;
+                }
+                b'/' if self.starts_regex(sp) => {
+                    self.pos += 1;
+                    self.regex(b'/', b'/', lo, sp)?;
                 }
                 b'<' if self.at(1) == b'<' && matches!(self.at(2), b'~' | b'-')
                     && (self.at(3).is_ascii_uppercase() || self.at(3) == b'\'') =>
@@ -252,6 +322,9 @@ impl<'a> Lexer<'a> {
                         None => {
                             let ch = rest.chars().next().unwrap();
                             self.pos += ch.len_utf8();
+                            if ch == '$' && (self.at(0).is_ascii_digit() || self.at(0) == b'~') {
+                                return Err(self.err::<()>(lo, "Hesson has no `$1` or `$~`").unwrap_err().help("keep the match in a variable: `if m = text.match(/(\\d+)/)`, and then `m[1]`"));
+                            }
                             if ch == '$' {
                                 return self.err(lo, "global variables are not supported; use a class variable such as `@@count`, or pass the value along");
                             }
@@ -500,6 +573,66 @@ impl<'a> Lexer<'a> {
             out.push(Piece::Lit(cur));
         }
         Ok(out)
+    }
+
+    /// `/` divides after a value. `puts /x/` is a call, though, with a space on one side only.
+    fn starts_regex(&self, sp: bool) -> bool {
+        if matches!(self.prev(), Some(Tok::Kw("def") | Tok::Op("." | "&."))) {
+            return false;
+        }
+        if !self.after_value() {
+            return true;
+        }
+        let line = self.src[self.pos + 1..self.end].lines().next().unwrap_or("");
+        sp && matches!(self.prev(), Some(Tok::Ident(_))) && !line.starts_with([' ', '=']) && line.contains('/')
+    }
+
+    /// Reads a regular expression; what opens it is already consumed. Escapes stay as they are.
+    fn regex(&mut self, open: u8, close: u8, lo: usize, sp: bool) -> R<()> {
+        let mut out = vec![];
+        let mut cur = String::new();
+        let mut depth = 0;
+        loop {
+            if self.pos >= self.end || (self.at(0) == b'\n' && open == b'/' && !self.src[self.pos..self.end].contains('/')) {
+                self.pos = lo + 1;
+                return self.err(lo, "this regular expression is never closed");
+            }
+            let c = self.at(0);
+            if c == open && open != close {
+                depth += 1;
+            } else if c == close && depth > 0 {
+                depth -= 1;
+            } else if c == close {
+                self.pos += 1;
+                break;
+            }
+            if c == b'\\' && self.at(1) == b'/' {
+                self.pos += 1;
+            } else if c == b'\\' {
+                cur.push('\\');
+                self.pos += 1;
+            } else if c == b'#' && self.at(1) == b'{' {
+                self.interpolation(&mut cur, &mut out)?;
+                continue;
+            }
+            if let Some(ch) = self.src[self.pos..self.end].chars().next() {
+                cur.push(ch);
+                self.pos += ch.len_utf8();
+            }
+        }
+        if !cur.is_empty() || out.is_empty() {
+            out.push(Piece::Lit(cur));
+        }
+        let s = self.pos;
+        while is_ident(self.at(0)) {
+            self.pos += 1;
+        }
+        let flags = self.src[s..self.pos].to_string();
+        if let Some(f) = flags.chars().find(|f| !matches!(f, 'i' | 'm' | 'x')) {
+            return self.err(s, &format!("unknown option `{f}` after a regular expression; there are `i`, `m` and `x`"));
+        }
+        self.push(Tok::Regex(out, flags), lo, sp);
+        Ok(())
     }
 
     fn interpolation(&mut self, cur: &mut String, out: &mut Vec<Piece>) -> R<()> {

@@ -1,16 +1,15 @@
-# Handwritten bindings for the `url` crate
+# What the link checker adds to the crate `url`
+require "url"
 
-extern class Url = "url::Url"
-  extern def self.parse(text : String) : Url = "url::Url::parse({&text}.as_str())"
-  extern def join(relative : String) : Url = "{&self}.join({&relative}.as_str())"
-  extern def scheme : String = "{&self}.scheme()"
-  extern def host : String? = "{&self}.host_str().map(String::from)"
-  extern def port : Int? = "{&self}.port_or_known_default()"
-  extern def path : String = "{&self}.path()"
-  extern def query : String? = "{&self}.query().map(String::from)"
-  extern def fragment : String? = "{&self}.fragment().map(String::from)"
-  extern def without_fragment : Url = "{ let mut u = {&self}.clone(); u.set_fragment(None); u }"
-  extern def to_s : String = "{&self}.as_str()"
+class Url
+  def host = host_str
+  def port = port_or_known_default
+
+  def without_fragment
+    copy = dup
+    copy.set_fragment(nil)
+    copy
+  end
 
   def origin : String = "#{scheme}://#{host}:#{port}"
   def web? : Bool = scheme == "http" || scheme == "https"
