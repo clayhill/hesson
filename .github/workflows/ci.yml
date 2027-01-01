@@ -17,9 +17,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
       - name: Install Rust
@@ -33,3 +36,102 @@ jobs:
       # Compiles and runs every program in tests/ and examples/
       - name: Test
         run: cargo test --workspace --locked
+
+  # The type checker for the playground, as the website workflow builds it
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: scripts/web.sh
+      - run: node scripts/web-test.mjs
+
+  # Extensions for several versions of Ruby. The `test` job uses the one that is installed
+  ruby:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        ruby: ["2.7", "3.1", "3.4", "4.0"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Test
+        run: cargo test -p hesson-cli --test programs --locked -- ruby convert
+
+  # Programs for other systems, built here and run where that is possible
+  cross:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Install a linker for Windows
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64
+      - name: Build
+        run: |
+          cargo build --locked
+          mkdir out
+          for system in linux linux-arm; do
+            target/debug/hsn build --target $system tests/run/unix_files.hsn -o out/files-$system
+            target/debug/hsn build --target $system tests/http/main.hsn -o out/http-$system
+          done
+      - name: Build for Windows
+        if: runner.os == 'Linux'
+        run: |
+          target/debug/hsn build --target windows tests/run/csv.hsn -o out/csv.exe
+          target/debug/hsn build --target windows tests/http/main.hsn -o out/http.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs-${{ runner.os }}
+          path: out
+
+  run-cross:
+    needs: cross
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, os: ubuntu-latest, from: Linux }
+          - { system: linux, os: ubuntu-latest, from: macOS }
+          - { system: linux-arm, os: ubuntu-24.04-arm, from: Linux }
+          - { system: linux-arm, os: ubuntu-24.04-arm, from: macOS }
+          - { system: windows, os: windows-latest, from: Linux }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: programs-${{ matrix.from }}
+      - name: Run
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          if [ "$SYSTEM" = windows ]; then
+            ./csv.exe | diff - tests/run/csv.out
+          else
+            chmod +x files-* http-*
+            ./files-$SYSTEM | diff - tests/run/unix_files.out
+            # Static, so it also runs without the usual C library
+            file files-$SYSTEM | grep -E "statically|static-pie"
+          fi

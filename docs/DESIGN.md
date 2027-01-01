@@ -23,7 +23,8 @@ decisions that shape the compiler and why they were made.
 | `hesson-codegen` | HIR to Rust text plus the line table |
 | `hesson-std` | Runtime crate, plus the prelude written in Hesson |
 | `hesson-lsp` | The language server, `hsn lsp` |
-| `hesson-cli` | The `hsn` binary, with `hsn play` |
+| `hesson-cli` | The `hsn` binary, with `hsn play` and `hsn repl` |
+| `hesson-web` | The type checker as WebAssembly, for the playground on the website |
 
 ## Decisions
 
@@ -128,8 +129,8 @@ it mutates an array while iterating over it. One `RefCell` around the whole
 object would not give that guarantee.
 
 `Rc`, not `Arc<Mutex<_>>`: atomic reference counts would slow down all code, up to
-twice in our tests. Threads will take turns instead; see [CONCURRENCY.md](CONCURRENCY.md).
-Programs are single-threaded today. Reference cycles leak.
+twice in our tests. Threads take turns instead; see [CONCURRENCY.md](CONCURRENCY.md).
+Reference cycles leak.
 
 Strings are immutable, as in Crystal. Use `+` or interpolation.
 
@@ -294,3 +295,28 @@ The page can run any code, so other programs must not be able to use it:
 - The page may not load anything from elsewhere or be shown inside another page.
 
 This does not limit the program you run. It can do whatever you can.
+
+The playground on the website is the same page (`play.html`) without the parts that run
+something. `hesson-web` is the checker compiled to WebAssembly. It loads the library and one
+file, and gives the same answer as `hsn play` gives for a program that it does not run. A test
+writes `site/play.html` and `site/library.html`, and the website workflow builds the checker.
+
+## `hsn repl`
+
+A new line can change the type of a variable from an earlier one: `x = []` is a list of
+integers once there is an `x << 1`. So there is no way to add a piece to a program that is
+already running. The console makes a new program of all lines and runs it from the start.
+
+To make that invisible, the runtime keeps a journal (`replay.rs`). Whatever depends on the
+world outside the program, or changes it, goes through `known` and `keep`: files, other
+programs, HTTP, the clock, random numbers and what someone types. The first time, the answer is
+written down. In the next run it comes from the journal and nothing happens. Output and `sleep`
+do nothing until the program arrives at the new line. Anything new in the runtime that touches
+the outside world has to do the same.
+
+- A line that raises an exception or doesn't compile is not kept, and neither is its journal.
+- A line that changes nothing, such as `fib(30)`, does not run again. `Pure` in `repl.rs`
+  decides that from a list of methods that are known to be harmless.
+- The journal can hold secrets, so its directory is only readable by the user, and it is
+  deleted at the end.
+- Crates from `Hesson.toml` know nothing of the journal, so their calls do happen again.

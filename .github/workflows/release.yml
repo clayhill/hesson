@@ -1,0 +1,95 @@
+# Builds hsn for every system when a tag such as v0.1.0 is pushed, and publishes the files that
+# site/install.sh and site/install.ps1 download.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Only builds, to see whether that works
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check that the tag is the version
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test "$TAG" = "v$version" || { echo "the tag is $TAG but Cargo.toml says $version"; exit 1; }
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+      - name: Build
+        run: |
+          case "$TARGET" in
+            *-linux-musl) export RUSTFLAGS="-Clinker=rust-lld -Clink-self-contained=yes" ;;
+            # Without this, Windows needs the Visual C++ runtime to start it
+            *-windows-msvc) export RUSTFLAGS="-Ctarget-feature=+crt-static" ;;
+          esac
+          cargo build --release --locked -p hesson-cli --target "$TARGET"
+      - name: Try it
+        run: |
+          hsn="target/$TARGET/release/hsn"
+          # An Intel program only runs on these Macs with Rosetta
+          if [ "$TARGET" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true; then exit 0; fi
+          "$hsn" --version
+          test "$("$hsn" run examples/hello.hsn | head -1)" = "Hello, Hesson"
+      - name: Pack
+        run: |
+          mkdir out
+          cp README.md LICENSE-MIT LICENSE-APACHE "target/$TARGET/release/"
+          cd "target/$TARGET/release"
+          case "$TARGET" in
+            *-windows-*) 7z a "$GITHUB_WORKSPACE/out/hsn-$TARGET.zip" hsn.exe README.md LICENSE-MIT LICENSE-APACHE ;;
+            *) tar -czf "$GITHUB_WORKSPACE/out/hsn-$TARGET.tar.gz" hsn README.md LICENSE-MIT LICENSE-APACHE ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hsn-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: files
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd files
+          sha256sum hsn-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$TAG" --title "Hesson $TAG" --generate-notes --verify-tag hsn-* SHA256SUMS

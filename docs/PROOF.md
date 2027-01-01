@@ -40,7 +40,7 @@ How to read these numbers:
 
 - The timing site runs on the same computer and answers at once. On a real website both
   programs mostly wait for the network. Neither checks links in parallel; Crystal has
-  fibers for that, and Hesson has nothing yet.
+  fibers for that, and Hesson had nothing at the time.
 - The programs were run two or three times each, so treat small differences as noise.
 - The Hesson program contains SQLite, and Crystal's uses the one that comes with macOS.
   That explains part of the difference in size.

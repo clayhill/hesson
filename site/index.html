@@ -19,6 +19,9 @@
   <a class="logo" href="./"><img src="favicon.svg" alt="" width="24" height="24">Hesson</a>
   <nav aria-label="Main">
     <a href="#install">Install</a>
+    <a href="play.html">Playground</a>
+    <a href="https://github.com/clayhill/hesson/blob/main/docs/TUTORIAL.md">Tutorial</a>
+    <a href="library.html">Library</a>
     <a href="https://github.com/clayhill/hesson/blob/main/README.md">Docs</a>
     <a href="https://github.com/clayhill/hesson/tree/main/examples">Examples</a>
     <a href="https://github.com/clayhill/hesson">GitHub</a>
@@ -33,6 +36,7 @@
     <li><a href="#tour">Types</a></li>
     <li><a href="#dsl">Your own DSL</a></li>
     <li><a href="#library">Library</a></li>
+    <li><a href="#threads">Threads</a></li>
     <li><a href="#crates">Rust crates</a></li>
     <li><a href="#safety">Memory safety</a></li>
     <li><a href="#speed">Speed</a></li>
@@ -82,7 +86,7 @@ note: `find` returns nil when nothing matches
 18 | in_debt = accounts.find { |a| a.balance &lt; 0 }
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   help: check it with `if` first, or use `&amp;.owner`</code></pre>
-<p>This is version 0.1. It’s good enough to write small tools with, and new enough that you will run into bugs. You can <a href="#install">install it</a> from source.</p>
+<p>This is version 0.1. It’s good enough to write small tools with, and new enough that you will run into bugs. You can <a href="#install">install it</a> with one command, or look at how it works out types in the <a href="play.html">playground</a> first.</p>
 
 <h2 id="why">Compared with Rust</h2>
 <p>In Rust you decide who owns every value. That is worth the effort in a kernel or a game engine, and mostly extra work in a command-line tool. Here two people share one bank account, and either of them can take money out:</p>
@@ -161,7 +165,7 @@ fn main() {
 }</code></pre>
 </details>
 <p>The Rust version needs <code>Rc</code> and <code>RefCell</code> before two people can hold the same account, and <code>withdraw</code> has to return a <code>Result</code> that every caller deals with. Hesson counts references for you, and an error is an exception that you rescue where it suits you.</p>
-<p>You pay for this in speed, and you give up threads and async for now. <code>hsn emit</code> prints the Rust code that Hesson makes of your program, if you’re curious or don’t trust it.</p>
+<p>You pay for this in speed. Threads share all objects but take turns, and only <code>Parallel</code>, which works on copies, uses several cores. <code>hsn emit</code> prints the Rust code that Hesson makes of your program, if you’re curious or don’t trust it.</p>
 
 <h2 id="tour">Types</h2>
 <p>A list can hold different kinds of values, as in Ruby. Inside <code>when Int</code> the compiler knows it has an integer, so you can calculate with it.</p>
@@ -305,7 +309,22 @@ JSON.parse(text).as(Array(Release)).each do |release|
 end</code></pre>
 <pre class="out"><code>v1.4.0 fixes 2 issues #12 #31
 v1.3.9 fixes 0 issues</code></pre>
-<p>If <code>notes</code> were a plain <code>String</code>, the second release would raise an error that says which field was null. <a href="https://github.com/clayhill/hesson/blob/main/docs/LIBRARY.md">The library guide</a> covers all four.</p>
+<p>If <code>notes</code> were a plain <code>String</code>, the second release would raise an error that says which field was null. <a href="https://github.com/clayhill/hesson/blob/main/docs/LIBRARY.md">The library guide</a> covers these, and also files, other programs, dates, CSV and logging.</p>
+
+<h2 id="threads">Threads</h2>
+<p>Threads work as in Ruby. They share all objects, and another one gets its turn when this one waits. These three take a tenth of a second together:</p>
+<pre data-lang="hsn"><code>def fetch(name)
+  sleep 0.1
+  "page #{name}"
+end
+
+threads = %w[a b c].map { |name| Thread.new { fetch(name) } }
+puts threads.map { |t| t.value }.join(", ")
+
+puts Parallel.map(1..4) { |n| n * n }.sum</code></pre>
+<pre class="out"><code>page a, page b, page c
+30</code></pre>
+<p><code>Parallel</code> is for calculations. It runs the block on all cores, with copies of everything the block uses. If the block tries to change a variable outside it, the program doesn’t compile.</p>
 
 <h2 id="crates">Rust crates</h2>
 <p>For anything else there are Rust crates. Add one to <code>Hesson.toml</code> and require it. Hesson reads its API and makes the classes and methods.</p>
@@ -348,29 +367,32 @@ puts "year #{found[1]&amp;.as_str}" if found</code></pre>
 <p class="note">Best of several runs on an Apple M6, including start-up, with Rust 1.100 and Python 3.15. Rust and Hesson were release builds with overflow checks on.</p>
 
 <h2 id="others">Ruby, Python and Go</h2>
-<p>If you write Ruby, Hesson finds your typos and forgotten nils before the program runs, and you can give someone the result without asking them to install Ruby. You lose Rails, every gem, the console and <code>eval</code>.</p>
+<p>If you write Ruby, Hesson finds your typos and forgotten nils before the program runs, and you can give someone the result without asking them to install Ruby. You lose Rails, every gem and <code>eval</code>.</p>
+<p><code>hsn convert app.rb</code> rewrites a Ruby file as far as it can and lists the lines that need you. You can also leave the Ruby program as it is and write only the slow part in Hesson: <code>hsn gem</code> packs it as a gem. Comparing two texts of 208 letters that way took 0.11 ms, against 4 ms in Ruby 2.6. <a href="https://github.com/clayhill/hesson/blob/main/docs/RUBY.md">Coming from Ruby</a> explains both.</p>
 <p>Python has a library for everything, and nobody should do data science in Hesson. It makes more sense for a small tool that you want to hand to others, or one that spends its time looping over its own objects.</p>
-<p>Go is the better choice for a network service, since Hesson has no threads yet and Go’s tools are years ahead. What Hesson has over Go is exceptions, lists with <code>map</code> and <code>find</code>, and a compiler that checks for nil.</p>
+<p>Go is the better choice for a network service. Hesson has no HTTP server, a thread takes more memory than a goroutine, and Go’s tools are years ahead. What Hesson has over Go is exceptions, lists with <code>map</code> and <code>find</code>, and a compiler that checks for nil.</p>
 
 <h2 id="ai">Language models</h2>
 <p>Models write better Rust than Hesson, because they have seen a lot of Rust and next to no Hesson. They do know Ruby, and the compiler catches much of what they get wrong. In <a href="https://arxiv.org/abs/2602.11481">a study of Idris</a>, another language that models rarely see, GPT-5 solved 22 of 56 exercises on its own and 54 once it could read the compiler errors. Nobody has tried that with Hesson yet.</p>
 <p>If you do, start by giving the model <a href="llms.txt">this short guide</a>. It lists the places where Hesson isn’t Ruby.</p>
 
 <h2 id="install">Installing</h2>
-<p>You need <a href="https://rustup.rs">Rust</a>, because <code>hsn</code> uses it to build your programs. Then:</p>
-<pre><code>git clone https://github.com/clayhill/hesson.git
-cd hesson
-cargo install --path crates/hesson-cli</code></pre>
+<p>On macOS and Linux:</p>
+<pre><code>curl -fsSL https://clayhill.github.io/hesson/install.sh | sh</code></pre>
+<p>On Windows, in PowerShell:</p>
+<pre><code>irm https://clayhill.github.io/hesson/install.ps1 | iex</code></pre>
+<p>Hesson needs <a href="https://rustup.rs">Rust</a> to build your programs. If you don’t have it, the installer offers to get it.</p>
 <p>To start a project:</p>
 <pre><code>hsn new hello
 cd hello
 hsn run</code></pre>
-<p><code>hsn check</code> only looks for type errors, <code>hsn test</code> runs specs written in the style of RSpec, and <code>hsn build --release</code> makes an optimised program. It has been tested on macOS and Linux.</p>
-<p><code>hsn play</code> opens a page in your browser to try things out. It shows the value and the type of each line next to your code. For your editor there is a <a href="https://github.com/clayhill/hesson/blob/main/docs/EDITORS.md">language server</a> that reports errors while you type.</p>
+<p><code>hsn check</code> only looks for type errors, <code>hsn test</code> runs specs written in the style of RSpec, and <code>hsn build --release</code> makes an optimised program. With <code>--target linux</code> or <code>--target windows</code> it does that for <a href="https://github.com/clayhill/hesson/blob/main/docs/SHIPPING.md">another system</a>.</p>
+<p>Then follow <a href="https://github.com/clayhill/hesson/blob/main/docs/TUTORIAL.md">the tutorial</a>, which takes about half an hour and ends with a small program that reads your expenses.</p>
+<p><code>hsn play</code> opens a page in your browser to try things out. It shows the value and the type of each line next to your code. <code>hsn repl</code> does that in the terminal, like <code>irb</code>. For your editor there is a <a href="https://github.com/clayhill/hesson/blob/main/docs/EDITORS.md">language server</a> that reports errors while you type.</p>
 
 <h2 id="status">What is missing</h2>
 <ul>
-<li>Threads and async</li>
+<li>Async crates, such as those built on tokio</li>
 <li>An HTTP server</li>
 <li>Syntax colouring in editors, and an extension for VS Code</li>
 <li>Freeing objects that refer to each other in a circle</li>

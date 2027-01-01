@@ -40,7 +40,7 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
    leaves out.* Still open:
    - It uses an unsupported switch of stable Rust (`RUSTC_BOOTSTRAP`) and a format that can
      change between Rust versions.
-   - Async methods wait for step 11, and with them giving up the turn during a call.
+   - Async functions are left out.
    - Traits that the program would have to implement, fixed-size arrays and `Read`/`Write`
      parameters are left out.
    - A borrowed parameter that another object stores is left out.
@@ -96,19 +96,43 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
    - Values of conditions and arguments in `hsn play`.
 9. **The rest of the standard library**: processes, directories, dates, CSV and logging,
    with Ruby's names where they fit.
+   *Done. [LIBRARY.md](LIBRARY.md) describes all of it.* Still open:
+   - Time zones by name, and files that are not text.
+   - A program that runs in the background while yours goes on.
 10. **Easy installation and shipping.** Install `hsn` without cloning the repository, and
     set up the Rust toolchain if it is missing. Build for other platforms with one option,
     make static Linux programs, and support Windows, which CI does not test today.
+    *Done: an installer for each system, `hsn setup` for Rust, and `hsn build --target`.
+    [SHIPPING.md](SHIPPING.md) has the details.* Still open:
+    - The installer needs a first release: push a tag such as `v0.1.0`.
+    - Homebrew, winget and Linux packages.
 11. **Threads**: `Thread`, `Queue`, `Mutex` and `Parallel`, as decided in step 2.
+    *Done. [LIBRARY.md](LIBRARY.md#threads) shows how to use them, and
+    [CONCURRENCY.md](CONCURRENCY.md) what they cost.* Still open:
+    - Crates that need an async runtime, such as `tokio`.
+    - Stopping a thread from outside.
 
 ## Phase 3: something others can depend on
 
-12. **A way in from Ruby.** Build a Hesson file as a Ruby gem extension, so a team can
-    replace one slow part of an existing app. Add a guide for Ruby developers.
+12. **A way in from Ruby**, in this order:
+    - Build a Hesson file as a Ruby gem extension, so a team can replace one slow part of
+      an existing app.
+    - `hsn convert app.rb` rewrites a single Ruby file as far as it can, and lists the lines
+      that need a person. It does not convert gems or whole projects.
+    - A guide for Ruby developers, which starts where the converter stops.
+
+    *Done. [RUBY.md](RUBY.md) is the guide, and covers the other two.* Still open:
+    - Extensions for Ruby on Windows, and building one for Linux on another system.
+    - Converting a project with several files in one go.
 13. **Learning material**: API docs generated from source (`hsn doc`), a tutorial, an
     interactive console (`hsn repl`) and a public playground. The playground can start
     with only the type checker, running in the browser; running strangers' code needs a
     sandboxed server.
+    *Done: `hsn doc`, [the tutorial](TUTORIAL.md), `hsn repl`, and a playground with the type
+    checker.* Still open:
+    - Running programs in the playground.
+    - Comments for the library methods that have none. `hsn doc` shows only their types.
+    - A console that keeps the value of a slow calculation, which now runs again each time.
 14. **Packages.** Share Hesson code: dependencies from git or a path, a lock file,
     versions, and later a place to find packages.
 15. **Memory without surprises.** Reference cycles leak today. Add weak references, then

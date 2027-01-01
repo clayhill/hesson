@@ -1,7 +1,7 @@
 # Threads and async
 
-Step 2 of the [roadmap](ROADMAP.md): decide how a Hesson program does several things at
-once. Building it is step 11. Nothing described here works yet.
+How a Hesson program does several things at once, and why it works this way.
+[The library guide](LIBRARY.md#threads) shows how to use it.
 
 ## The decision
 
@@ -60,16 +60,20 @@ runs such a call in a closure that Rust requires to be `Send`. If the call touch
 something that is not safe to use from two threads, the generated code does not compile.
 The prototype confirmed that Rust refuses a call that touches an `Rc`.
 
-This gives rules for the crate bindings of step 3:
+This gives rules for the [crate bindings](BINDINGS.md):
 
-- A binding gives up the turn when every crate type it uses is `Sync`, or `Send` if the
-  call changes it. Rustdoc's data says which types are.
+- `hesson-bind` first proposes a version of each function that gives up the turn, and one
+  that keeps it as the second choice. Rust rejects the first when the call uses something
+  that is not `Send`. Calls that take a block always keep the turn.
 - Text, lists and other Hesson values are converted before the turn is given up, and
   results are converted after it is back.
 - A crate's object that is in use by one thread makes another thread wait, not fail.
 - A type that is not `Send` stays on the thread that made it. Using it elsewhere raises
   an error.
 - With only one thread, all this is a single check per call.
+
+Constants and class variables are kept per group of threads, so the threads of a program
+share them, and a worker of `Parallel` has its own copy.
 
 ## Rules for programs
 
@@ -85,8 +89,25 @@ This gives rules for the crate bindings of step 3:
 - What `Parallel` copies must be data. A block that uses a crate's object, or a stored
   block, is a compile error there.
 
-## Still to find out in step 11
+## What it costs
 
-- Whether copying large data for `Parallel` takes so long that it needs an exception for
-  text and other things that never change.
-- How to run async crates that expect their own runtime, such as those built on `tokio`.
+Measured on the same Apple M6, which has 12 cores of different speeds.
+
+| | `map` | `Parallel.map` |
+| --- | --- | --- |
+| Heavy work on 400,000 numbers | 51 ms | 9 ms |
+| Light work on 3 million numbers | 184 ms | 38 ms |
+| `upcase` on 400,000 short texts | 11 ms | 15 ms |
+
+Copying is fast enough that texts did not need an exception, but it is not free. Work that
+takes less time than copying its item gets slower. A block that uses a large list or hash
+copies it once for each worker: 63 ms for a hash of 200,000 lists and two workers.
+
+Programs without threads are about as fast as before. Reading a constant and `rand` take
+less than a nanosecond longer, and `puts` about one.
+
+## Still open
+
+- Async crates that expect their own runtime, such as those built on `tokio`. The bindings
+  leave async functions out.
+- A thread cannot be stopped from outside; there is no `Thread#kill`.

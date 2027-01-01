@@ -86,7 +86,7 @@ number 2 A nothing
 - Strings are immutable: `s += "x"`, not `s << "x"`.
 - `Int` is 64-bit and raises on overflow.
 - Types are optional: `def add(a : Int, b : Int) : Int`.
-- There is no `eval`, `send`, global variable, `$1`, thread or async.
+- There is no `eval`, `send`, global variable, `$1` or async.
 - Regular expressions work as in Ruby (`text =~ /a/`, `match`, `scan`, `gsub`), without look-around and backreferences. `m[1]` raises for a group that did not match; `m[1]?` gives nil.
 
 ## Macros and small languages
@@ -161,7 +161,7 @@ It prints `port 8080: example.org {https: true}`. [web.hsn](https://github.com/c
 
 ## Library
 
-`require "json"`, `require "http"` and `require "optparse"` come with Hesson. [The library](https://github.com/clayhill/hesson/blob/main/docs/LIBRARY.md) has the details.
+Files, `ENV`, backticks, `Time` and threads are always there. `json`, `http`, `optparse`, `csv`, `date`, `logger`, `fileutils` and `open3` need a `require` and come with Hesson. [The library](https://github.com/clayhill/hesson/blob/main/docs/LIBRARY.md) has the details.
 
 ```ruby
 require "json"
@@ -185,6 +185,21 @@ puts book.to_json
 ```
 
 `JSON.parse(text)["key"].as_s` reads JSON without a class. `HTTP.get(url, params: {q: "x"}).json` fetches it.
+
+Threads share objects and only switch while one waits, so `count += 1` needs no lock. `Parallel` uses all cores and works on copies; its block cannot change outside variables.
+
+```ruby
+pages = %w[a b].map { |name| Thread.new { "page #{name}" } }.map { |t| t.value }
+puts pages.join(", ")
+
+jobs = Queue(Int).new
+worker = Thread.new { jobs.each { |n| puts n } }
+jobs << 1 << 2
+jobs.close
+worker.join
+
+puts Parallel.map([1, 2, 3]) { |n| n * n }.sum
+```
 
 ## Calling Rust
 
@@ -212,4 +227,7 @@ puts hypot(3.0, 4.0)
 ## More
 
 - [README](https://github.com/clayhill/hesson/blob/main/README.md): the full introduction
+- [Every class and method of the library](https://clayhill.github.io/hesson/library.html), or `hsn doc String#center` in a terminal
+- [Tutorial](https://github.com/clayhill/hesson/blob/main/docs/TUTORIAL.md)
+- [Coming from Ruby](https://github.com/clayhill/hesson/blob/main/docs/RUBY.md): `hsn convert app.rb`, what to write instead of `eval` and `send`, and `hsn gem` to call Hesson from Ruby
 - [Examples](https://github.com/clayhill/hesson/tree/main/examples): complete programs

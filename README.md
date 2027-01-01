@@ -42,11 +42,26 @@ note: `find` returns nil when nothing matches
 
 ## Install
 
-You need [Rust](https://rustup.rs). It builds the `hsn` command, and `hsn` uses it to
-build your programs.
+On macOS and Linux:
 
 ```bash
-cargo install --path crates/hesson-cli
+curl -fsSL https://clayhill.github.io/hesson/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://clayhill.github.io/hesson/install.ps1 | iex
+```
+
+This puts `hsn` in `~/.hesson/bin`. Hesson needs [Rust](https://rustup.rs) to build your
+programs, and the installer offers to get that too if you don't have it. `hsn setup` does
+the same later on.
+
+If you have Rust already, you can also build `hsn` from source:
+
+```bash
+cargo install --git https://github.com/clayhill/hesson hesson-cli
 ```
 
 | Command | |
@@ -54,21 +69,43 @@ cargo install --path crates/hesson-cli
 | `hsn new app` | Create a project |
 | `hsn run [file.hsn] [args]` | Compile and run a file, or the current project |
 | `hsn build [--release] [-o path]` | Compile only |
+| `hsn build --target linux` | Compile for [another system](docs/SHIPPING.md) |
 | `hsn check` | Report type errors without compiling |
 | `hsn test` | Run `*_spec.hsn` files |
 | `hsn fmt [--check]` | Fix indentation |
 | `hsn emit` | Show the generated Rust |
 | `hsn bind regex` | Show what a crate offers |
+| `hsn convert app.rb` | Rewrite a [Ruby file](docs/RUBY.md) as far as possible |
+| `hsn build --ruby`, `hsn gem` | Make an extension or a gem that [Ruby](docs/RUBY.md#replacing-one-slow-part) can use |
 | `hsn play [file.hsn]` | Try out code in the browser |
+| `hsn repl [file.hsn]` | Try out code in the terminal, line by line |
+| `hsn doc` | Make a page about your project from its comments |
+| `hsn doc String#center` | Explain a class or method |
 | `hsn lsp` | Language server for [editors](docs/EDITORS.md) |
+| `hsn setup` | Check that Rust is there, or install it |
 
 `hsn play` opens a page where you can change a program and run it. Next to each line it shows
 the value and the type, and below that the output and the generated Rust. The page is only
 available on your own machine.
 
+`hsn repl` is a console like `irb`. It shows the value and the type of everything you enter:
+
+```
+1> words = %w[pear fig banana]
+=> ["pear", "fig", "banana"] : Array(String)
+2> words.find { |w| w.size > 9 }
+=> nil : String?
+```
+
+It compiles your lines as one program, and runs the earlier ones again for each new line.
+You don't notice that, because nothing is printed, written or sent a second time. But after a
+slow calculation, every next line is slow too if you kept the result in a variable.
+
 Build files go in `.hesson/` for a project and in `~/.cache/hesson` for a single file.
 
 ## A tour
+
+The [tutorial](docs/TUTORIAL.md) goes slower than this, and ends with a complete program.
 
 ### Nil
 
@@ -172,6 +209,18 @@ end
 
 [docs/LIBRARY.md](docs/LIBRARY.md) describes them.
 
+### Threads
+
+Threads share all objects, and another one goes on when this one waits. `Parallel` is for
+calculations: it uses all cores, and works on copies.
+
+```ruby
+threads = urls.map { |url| Thread.new { HTTP.get(url).body.size } }
+p threads.map { |t| t.value }
+
+p Parallel.map(1..4) { |n| n * n }.sum
+```
+
 ### Your own small languages
 
 A block can run with another object as `self`, a class body can call class methods, and
@@ -242,9 +291,12 @@ end
 - You sometimes have to write the return type of a recursive method. The compiler tells
   you when.
 
+[docs/RUBY.md](docs/RUBY.md) shows what to write instead of `eval`, `send` and the rest. It also
+explains how to convert a Ruby file, and how to call Hesson code from a Ruby program.
+
 ## What is missing
 
-- Threads or async
+- Async crates, such as those built on `tokio`. [Threads](docs/LIBRARY.md#threads) work.
 - Nested targets such as `(a, b), c = ...`, and lazy enumerators
 - An HTTP server
 - Syntax colouring and a VS Code extension

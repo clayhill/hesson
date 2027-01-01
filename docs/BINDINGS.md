@@ -67,6 +67,11 @@ Rust makes some rules visible that Ruby does not have:
 - **An object that is lent to a block**, such as a row from SQLite, only works inside the
   block, and so do the results that point into it.
 
+- **Threads.** A call to a crate lets [other threads](LIBRARY.md#threads) go on, if Rust
+  allows it for the types in question and the call takes no block. An object that is not
+  `Send` in Rust only works in the thread that made it: "this Local can only be used by the
+  thread that made it".
+
 ## Adding to a class
 
 Open the class again to add methods:
@@ -106,6 +111,12 @@ end
 
 Objects from generated bindings are a `rt::Foreign<T>`. In a template, `{self}.get()` borrows
 the Rust value and `{self}.get_mut()` borrows it to change it.
+
+If your Rust code waits for something, `rt::thread::waiting(|| ...)` around that part lets
+other threads go on. The closure has to be `Send`, so it can't touch Hesson objects. Hesson
+doesn't check whether a type in `extern class` may be used by several threads. They never run
+at the same moment, but a type that is tied to one thread, such as a window, has to stay
+there.
 
 ## How it works
 
