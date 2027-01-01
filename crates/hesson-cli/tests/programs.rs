@@ -317,12 +317,22 @@ fn formatting() {
     assert!(output(hsn().arg("fmt").arg(&f)).1);
     assert_eq!(std::fs::read_to_string(&f).unwrap(), "if true\r\n  puts \"a\r\nb\".size\r\nend\r\n");
     assert_eq!(output(hsn().arg("run").arg(&f)), ("3\n".into(), true));
-    // Formatting is stable, also for the core library
-    assert!(output(hsn().args(["fmt", "--check"]).arg(&f)).1);
-    for f in ["prelude", "spec", "http", "json", "optparse", "regexp", "csv", "date", "fileutils", "logger", "open3"] {
-        let (o, ok) = output(hsn().args(["fmt", "--check"]).arg(format!("crates/hesson-std/src/{f}.hsn")));
-        assert!(ok, "{o}");
-    }
+    // All of the layout, and formatting it again changes nothing
+    let pipe = |file: &str| {
+        let text = std::fs::File::open(root().join(file)).unwrap();
+        output(hsn().args(["fmt", "-"]).stdin(text))
+    };
+    let want = std::fs::read_to_string(root().join("tests/fmt/messy.out")).unwrap();
+    assert_eq!(pipe("tests/fmt/messy.hsn"), (want.clone(), true));
+    assert_eq!(pipe("tests/fmt/messy.out"), (want, true));
+    // Our own code has the layout
+    let (o, ok) = output(hsn().current_dir(root()).args(["fmt", "--check", "crates", "apps/linkcheck", "examples"]));
+    assert!(ok, "{o}");
+    // A file with an error does not keep the others from being formatted
+    std::fs::write(dir.join("b.hsn"), "def f(\n").unwrap();
+    std::fs::write(&f, "x=1\n").unwrap();
+    assert!(!output(hsn().arg("fmt").arg(dir.join("b.hsn")).arg(&f)).1);
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), "x = 1\n");
 }
 
 /// Two extensions in one Ruby program, and a gem.

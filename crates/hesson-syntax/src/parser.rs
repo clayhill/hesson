@@ -37,21 +37,41 @@ pub fn parse_range(text: &str, file: u32, lo: usize, hi: usize, locals: &[String
     parse_all(text, file, lo, hi, locals).map(|r| r.0)
 }
 
+/// What a token is for, where its text alone does not tell. `hsn fmt` needs this.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Role {
+    #[default]
+    Plain,
+    /// `-`, `!`, `*` or `&` that belongs to what follows
+    Prefix,
+    /// `?` after a type, and the later parts of a name such as `[]=`
+    Suffix,
+    /// The braces of a block
+    Block,
+    /// The `|` before and after block parameters
+    Before,
+    After,
+    /// `->` that starts a lambda
+    Lambda,
+    /// An operator that is the name of a method, as in `def ==(other)`
+    Name,
+}
+
+/// The roles of all tokens, and for each how many `end`s close what it opens.
+pub struct Roles {
+    pub of: Vec<Role>,
+    pub opens: Vec<u8>,
+}
+
+/// Parse a file and tell what its tokens are for.
+pub fn parse_roles(text: &str) -> R<(Vec<Expr>, Roles)> {
+    let mut p = Parser::new(text, 0, lex(text, 0, 0, text.len())?, &[]);
+    Ok((p.all()?, p.roles))
+}
+
 fn parse_all(text: &str, file: u32, lo: usize, hi: usize, locals: &[String]) -> R<(Vec<Expr>, Vec<String>)> {
-    let mut p = Parser {
-        toks: lex(text, file, lo, hi)?,
-        pos: 0,
-        text,
-        file,
-        locals: vec![locals.iter().cloned().collect()],
-        no_do: false,
-        retry: false,
-    };
-    let body = p.stmts(&[])?;
-    match p.tok() {
-        Tok::Eof => Ok((body, p.locals.swap_remove(0).into_iter().collect())),
-        _ => p.unexpected("a statement"),
-    }
+    let mut p = Parser::new(text, file, lex(text, file, lo, hi)?, locals);
+    Ok((p.all()?, p.locals.swap_remove(0).into_iter().collect()))
 }
 
 struct Parser<'a> {
@@ -64,6 +84,7 @@ struct Parser<'a> {
     no_do: bool,
     /// Set by `retry`, read by the `rescue` it belongs to
     retry: bool,
+    roles: Roles,
 }
 
 fn describe(t: &Tok) -> String {
@@ -86,6 +107,29 @@ fn describe(t: &Tok) -> String {
 }
 
 impl<'a> Parser<'a> {
+    fn new(text: &'a str, file: u32, toks: Vec<Token>, locals: &[String]) -> Self {
+        let roles = Roles { of: vec![Role::Plain; toks.len()], opens: vec![0; toks.len()] };
+        Parser { toks, pos: 0, text, file, locals: vec![locals.iter().cloned().collect()], no_do: false, retry: false, roles }
+    }
+    fn all(&mut self) -> R<Vec<Expr>> {
+        let body = self.stmts(&[])?;
+        match self.tok() {
+            Tok::Eof => Ok(body),
+            _ => self.unexpected("a statement"),
+        }
+    }
+    /// What the token that was just read is for
+    fn was(&mut self, r: Role) {
+        self.roles.of[self.pos - 1] = r;
+    }
+    /// Reads an operator that belongs to what follows.
+    fn prefix(&mut self, o: &str) -> bool {
+        let r = self.op(o);
+        if r {
+            self.was(Role::Prefix);
+        }
+        r
+    }
     fn tok(&self) -> &Tok {
         &self.toks[self.pos].tok
     }
@@ -136,6 +180,8 @@ impl<'a> Parser<'a> {
     }
     fn expect_end(&mut self, open: Span, what: &str) -> R<Span> {
         if self.is_kw("end") {
+            let at = self.toks.partition_point(|t| t.span.lo < open.lo);
+            self.roles.opens[at.min(self.pos)] += 1;
             self.next();
             return Ok(self.prev_span());
         }
@@ -290,11 +336,13 @@ impl<'a> Parser<'a> {
     }
 
     fn alias_name(&mut self) -> R<String> {
+        self.roles.of[self.pos] = Role::Name;
         let mut name = match self.next() {
             Tok::Ident(n) | Tok::Sym(n) => n,
             Tok::Kw(k) => k.to_string(),
             Tok::Op("[") => {
                 self.expect("]")?;
+                self.was(Role::Suffix);
                 "[]".into()
             }
             Tok::Op(o) => o.to_string(),
@@ -302,6 +350,7 @@ impl<'a> Parser<'a> {
         };
         if self.is_op("=") && !self.sp() {
             self.next();
+            self.was(Role::Suffix);
             name.push('=');
         }
         Ok(name)
@@ -354,6 +403,11 @@ impl<'a> Parser<'a> {
         }
         let Some(at) = splat else { return Ok(None) };
         let lo = self.span();
+        for j in self.pos..i {
+            if self.toks[j].tok == Tok::Op("*") {
+                self.roles.of[j] = Role::Prefix;
+            }
+        }
         self.pos = i;
         self.skip_nl();
         let mut vals = vec![self.expr()?];
@@ -571,8 +625,7 @@ impl<'a> Parser<'a> {
 
     fn binary(&mut self, min: u8) -> R<Expr> {
         let lo = self.span();
-        let mut a = if self.is_op("!") {
-            self.next();
+        let mut a = if self.prefix("!") {
             let e = self.binary(9)?;
             self.mk(lo, K::Not(Box::new(e)))
         } else {
@@ -619,8 +672,7 @@ impl<'a> Parser<'a> {
 
     fn unary(&mut self) -> R<Expr> {
         let lo = self.span();
-        if self.is_op("-") {
-            self.next();
+        if self.prefix("-") {
             // `-2.abs` is (-2).abs but `-2 ** 2` is -(2 ** 2)
             let lit = matches!(self.tok(), Tok::Int(_) | Tok::Float(_)) && !matches!(self.peek(1).tok, Tok::Op("**"));
             if lit {
@@ -636,11 +688,10 @@ impl<'a> Parser<'a> {
             let e = self.binary(10)?;
             return Ok(self.mk(lo, Self::op_call(e, "-@", lo, vec![])));
         }
-        if self.op("+") {
+        if self.prefix("+") {
             return self.unary();
         }
-        if self.is_op("~") {
-            self.next();
+        if self.prefix("~") {
             let e = self.unary()?;
             return Ok(self.mk(lo, Self::op_call(e, "~", lo, vec![])));
         }
@@ -693,11 +744,13 @@ impl<'a> Parser<'a> {
                 Tok::Op("[") if !self.sp() || matches!(&e.kind, K::Ident(n) if self.is_local(n)) => {
                     let name_span = self.span();
                     self.next();
+                    self.was(Role::Suffix);
                     let args = self.fresh(false, |p| p.args("]"))?;
                     // `a[i]?` with no space is the nilable lookup
                     let q = self.is_op("?") && !self.sp();
                     if q {
                         self.next();
+                        self.was(Role::Suffix);
                     }
                     let name = if q { "[]?" } else { "[]" }.into();
                     e = self.mk(lo, K::Call(Box::new(Call { recv: Some(e), name, name_span, args, block: None, safe: false })));
@@ -809,6 +862,7 @@ impl<'a> Parser<'a> {
         if self.is_op("&.") {
             let lo = self.span();
             self.toks[self.pos].tok = Tok::Op(".");
+            self.roles.of[self.pos] = Role::Prefix;
             let value = self.postfix_of(lo, Expr::new(K::Ident("it".into()), lo))?;
             return Ok(Arg { name: Some("&.".into()), splat: false, value });
         }
@@ -823,11 +877,11 @@ impl<'a> Parser<'a> {
             };
             return Ok(Arg { name: Some(n), splat: false, value });
         }
-        if self.op("&") {
+        if self.prefix("&") {
             let value = self.ternary()?;
             return Ok(Arg { name: Some("&".into()), splat: false, value });
         }
-        if self.op("**") {
+        if self.prefix("**") {
             let value = self.unary()?;
             return Ok(Arg { name: Some("**".into()), splat: false, value });
         }
@@ -835,7 +889,7 @@ impl<'a> Parser<'a> {
         if matches!(self.tok(), Tok::Ident(_)) && self.peek(1).tok == Tok::Op(":") && self.peek(1).sp {
             return Ok(Arg { name: None, splat: false, value: self.stmt_base()? });
         }
-        let splat = self.op("*");
+        let splat = self.prefix("*");
         let lo = self.span();
         let value = self.not_expr()?;
         if splat || !self.is_op("=>") {
@@ -863,12 +917,16 @@ impl<'a> Parser<'a> {
     fn block(&mut self) -> R<Block> {
         let lo = self.span();
         let brace = self.next() == Tok::Op("{");
+        if brace {
+            self.was(Role::Block);
+        }
         let scope = self.locals.last().unwrap().clone();
         self.locals.push(scope);
         let r = self.fresh(false, |p| {
             let mut params = vec![];
             if p.op("||") {
             } else if p.op("|") {
+                p.was(Role::Before);
                 while !p.op("|") {
                     p.skip_nl();
                     let pat = p.pattern()?;
@@ -882,10 +940,12 @@ impl<'a> Parser<'a> {
                         return Err(Diag::new(p.prev_span(), "a comma after the last block parameter does nothing in Hesson").help("name the whole item, as in `|item|`, and use `item[0]`"));
                     }
                 }
+                p.was(Role::After);
             }
             let body = if brace {
                 let b = p.stmts(&["}"])?;
                 p.expect("}")?;
+                p.was(Role::Block);
                 b
             } else {
                 let b = p.body(&["end"])?;
@@ -1137,6 +1197,7 @@ impl<'a> Parser<'a> {
             }
             Tok::Op("{") => self.fresh(false, |p| p.brace_literal())?,
             Tok::Op("->") => {
+                self.was(Role::Lambda);
                 let scope = self.locals.last().unwrap().clone();
                 self.locals.push(scope);
                 let r = self.lambda(lo);
@@ -1206,7 +1267,7 @@ impl<'a> Parser<'a> {
         };
         while !self.op("}") {
             let sp = self.span();
-            if self.op("**") {
+            if self.prefix("**") {
                 let v = self.unary()?;
                 let first = before.is_none() && pairs.is_empty();
                 before = Some(if first {
@@ -1442,9 +1503,9 @@ impl<'a> Parser<'a> {
                 let mut params = vec![];
                 let parens = self.op("(");
                 while !matches!(self.tok(), Tok::MacroBody | Tok::Newline) && !(parens && self.op(")")) {
-                    let rest = self.op("**");
-                    let splat = self.op("*");
-                    let amp = self.op("&");
+                    let rest = self.prefix("**");
+                    let splat = self.prefix("*");
+                    let amp = self.prefix("&");
                     let (name, label) = match self.next() {
                         Tok::Ident(n) if amp => (format!("&{n}"), false),
                         Tok::Ident(n) => (n, false),
@@ -1598,6 +1659,11 @@ impl<'a> Parser<'a> {
             self.next();
             name.push('=');
         }
+        // The parts of `[]=`, and the parenthesis after any name
+        let first = self.toks.partition_point(|t| t.span.lo < sp.lo) + 1;
+        let paren = self.is_op("(") as usize;
+        self.roles.of[first - 1] = Role::Name;
+        self.roles.of[first..self.pos + paren].fill(Role::Suffix);
         let sp = sp.to(self.prev_span());
         self.locals.push(HashSet::new());
         let r = self.def_rest(lo, sp, name, on_self, abstract_, ext);
@@ -1619,7 +1685,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             let psp = self.span();
-            if self.op("&") {
+            if self.prefix("&") {
                 let mut colon = false;
                 let n = match self.tok().clone() {
                     Tok::Ident(n) => { self.next(); n }
@@ -1630,8 +1696,8 @@ impl<'a> Parser<'a> {
                 let ty = if colon || self.op(":") { Some(self.type_expr()?) } else { None };
                 block = Some(BlockParam { name: n, ty, captured: false });
             } else {
-                let rest = self.op("**");
-                let splat = self.op("*");
+                let rest = self.prefix("**");
+                let splat = self.prefix("*");
                 // `def start(*)` takes anything and ignores it
                 let unnamed = (rest || splat) && (self.is_op(",") || self.is_op(")"));
                 let (n, ivar, colon) = match if unnamed { Tok::Ident(if rest { "__options" } else { "__others" }.into()) } else { self.next() } {
@@ -1755,8 +1821,8 @@ impl<'a> Parser<'a> {
 
     fn type_no_union(&mut self) -> R<TypeExpr> {
         let mut t = self.type_atom()?;
-        while self.is_op("?") {
-            self.next();
+        while self.op("?") {
+            self.was(Role::Suffix);
             if !matches!(t.kind, TypeExprKind::Option(_)) {
                 let span = t.span.to(self.prev_span());
                 t = TypeExpr { kind: TypeExprKind::Option(Box::new(t)), span };

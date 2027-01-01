@@ -63,6 +63,8 @@ pub struct Lexer<'a> {
     toks: Vec<Token>,
     /// Heredocs announced on this line: token index, terminator, squiggly, raw
     heredocs: Vec<(usize, String, bool, bool)>,
+    /// Where the texts of heredocs are, with the line that closes them
+    bodies: Vec<(usize, usize)>,
 }
 
 type R<T> = Result<T, Diag>;
@@ -72,9 +74,19 @@ pub fn is_ident(c: u8) -> bool {
 }
 
 pub fn lex(src: &str, file: u32, lo: usize, hi: usize) -> R<Vec<Token>> {
-    let mut l = Lexer { src, b: src.as_bytes(), pos: lo, end: hi, file, toks: vec![], heredocs: vec![] };
+    let mut l = Lexer { src, b: src.as_bytes(), pos: lo, end: hi, file, toks: vec![], heredocs: vec![], bodies: vec![] };
     l.run()?;
     Ok(l.toks)
+}
+
+/// Where pieces of text start and end
+pub type Places = Vec<(usize, usize)>;
+
+/// The tokens of a file, and where the texts of its heredocs are.
+pub fn lex_all(src: &str) -> R<(Vec<Token>, Places)> {
+    let mut l = Lexer { src, b: src.as_bytes(), pos: 0, end: src.len(), file: 0, toks: vec![], heredocs: vec![], bodies: vec![] };
+    l.run()?;
+    Ok((l.toks, l.bodies))
 }
 
 /// The regular expressions in a file that do not depend on `#{}`. None if it does not use any,
@@ -443,7 +455,7 @@ impl<'a> Lexer<'a> {
         let bol = self.src[..lo].rfind('\n').map_or(0, |i| i + 1);
         let indent = self.src[bol..lo].len() - self.src[bol..lo].trim_start().len();
         let eol = self.src[self.pos..self.end].find('\n').map_or(self.end, |i| self.pos + i);
-        let mut head = Lexer { src: self.src, b: self.b, pos: self.pos, end: eol, file: self.file, toks: vec![], heredocs: vec![] };
+        let mut head = Lexer { src: self.src, b: self.b, pos: self.pos, end: eol, file: self.file, toks: vec![], heredocs: vec![], bodies: vec![] };
         head.run()?;
         head.toks.pop();
         self.toks.append(&mut head.toks);
@@ -753,6 +765,7 @@ impl<'a> Lexer<'a> {
             }
             self.toks[idx].tok = Tok::Str(out);
             self.pos = (close + 1).min(self.end);
+            self.bodies.push((start, self.pos));
         }
         Ok(())
     }

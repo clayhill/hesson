@@ -146,6 +146,17 @@ fn project() {
     assert!(e.open(&spec).is_empty());
     assert_eq!(e.definition(&spec, 4, 37), ("greeter.hsn".into(), 7, 6));
 
+    let layout = |e: &mut Editor, text: &str| {
+        e.change(&greeter, text);
+        let _ = e.errors(&greeter);
+        e.ask("textDocument/formatting", json!({ "textDocument": { "uri": uri(&greeter) }, "options": {} }))
+    };
+    let edits = layout(&mut e, &good.replace("  ", ""));
+    assert_eq!(edits[0]["newText"], json!(good));
+    assert_eq!(edits[0]["range"]["start"], json!({ "line": 0, "character": 0 }));
+    assert_eq!(layout(&mut e, "class Greeter\n  def ("), json!([]));
+    assert_eq!(layout(&mut e, &good), json!([]));
+
     assert_eq!(e.ask("textDocument/rename", json!({}))["code"], -32601);
 
     // A mistake in the project file is an error, not the end

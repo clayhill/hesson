@@ -41,7 +41,7 @@ Usage: hsn <command> [options]
   gem [file]            the same extension, packed as a gem
   check [file]          only report type errors
   test [files]          run *_spec.hsn files
-  fmt [files]           fix indentation; --check only reports
+  fmt [files]           format files or directories; --check only reports
   emit [file]           print the generated Rust
   convert <file.rb>     rewrite a Ruby file to Hesson, and list what it cannot do
   doc                   make a page about the project, doc/index.html
@@ -148,7 +148,7 @@ fn real_main() {
         return packages::add(packages::Add { name, git, path, version: version.or(at), pick, features });
     }
     if cmd != "run" || args.first().is_some_and(|a| a.starts_with('-')) {
-        if let Some(a) = args.iter().find(|a| a.starts_with('-') && *a != "-o" && !(cmd == "repl" && *a == repl::STEP) && !(cmd.starts_with('-'))) {
+        if let Some(a) = args.iter().find(|a| a.starts_with('-') && *a != "-o" && !(cmd == "fmt" && *a == "-") && !(cmd == "repl" && *a == repl::STEP) && !(cmd.starts_with('-'))) {
             fail(format!("unknown option `{a}`"));
         }
     }
@@ -466,21 +466,36 @@ fn test(args: Vec<String>, release: bool) {
 }
 
 fn format_files(args: Vec<String>, only_check: bool) {
-    let mut files: Vec<PathBuf> = args.into_iter().map(PathBuf::from).collect();
-    if files.is_empty() {
-        walk(Path::new("."), &|n| n.ends_with(".hsn"), &mut files);
+    let mut files = vec![];
+    for a in if args.is_empty() { vec![".".into()] } else { args } {
+        let p = PathBuf::from(a);
+        if p.is_dir() {
+            walk(&p, &|n| n.ends_with(".hsn"), &mut files);
+        } else {
+            files.push(p);
+        }
     }
-    let mut changed = 0;
+    // `hsn fmt -` is for editors: from standard input to standard output
+    let piped = files == [PathBuf::from("-")];
+    let (mut changed, mut failed) = (0, false);
     for f in &files {
-        let text = std::fs::read_to_string(f).unwrap_or_else(|e| fail(format!("cannot read {}: {e}", f.display())));
-        let crlf = text.contains("\r\n");
-        let new = fmt::format(&text).unwrap_or_else(|d| {
-            let mut sm = SourceMap::default();
-            sm.add(&f.display().to_string(), &text, false, None);
-            stop(&d, &sm)
-        });
-        // Lines keep ending the way they do
-        let new = if crlf { new.replace("\r\n", "\n").replace('\n', "\r\n") } else { new };
+        let text = if piped { std::io::read_to_string(std::io::stdin()) } else { std::fs::read_to_string(f) };
+        let text = text.unwrap_or_else(|e| fail(format!("cannot read {}: {e}", f.display())));
+        let new = match fmt::format(&text) {
+            Ok(new) => new,
+            // The other files can still be formatted
+            Err(d) => {
+                let mut sm = SourceMap::default();
+                sm.add(&if piped { "standard input".into() } else { f.display().to_string() }, &text, false, None);
+                analyse::stop(&d, &sm);
+                failed = true;
+                continue;
+            }
+        };
+        if piped && !only_check {
+            print!("{new}");
+            continue;
+        }
         if new != text {
             changed += 1;
             println!("{}{}", if only_check { "needs formatting: " } else { "formatted " }, f.display());
@@ -491,7 +506,7 @@ fn format_files(args: Vec<String>, only_check: bool) {
             }
         }
     }
-    if only_check && changed > 0 {
+    if failed || only_check && changed > 0 {
         exit(1);
     }
 }

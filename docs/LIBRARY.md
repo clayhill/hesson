@@ -364,7 +364,7 @@ turn the automatic search off and on, for a part of the program that cannot wait
 numbers:
 
 ```ruby
-p GC.stat   # {count: 0, objects: 0, freed: 0}
+p GC.stat  # {count: 0, objects: 0, freed: 0}
 ```
 
 `objects` only counts those that could be part of a circle.
@@ -375,9 +375,9 @@ whether something is still in use:
 ```ruby
 list = [1, 2]
 ref = WeakRef.new(list)
-p ref.value    # [1, 2]
+p ref.value  # [1, 2]
 list = [3]
-p ref.value    # nil
+p ref.value  # nil
 ```
 
 `value` is nil once the object is gone. `weak_property` makes an instance variable like that,
@@ -401,7 +401,7 @@ end
 
 site = Site.new
 site << Page.new
-p site.pages[0].site.nil?   # false
+p site.pages[0].site.nil?  # false
 ```
 
 Objects from a crate cannot be in a `WeakRef`, and a circle that goes through one is not found.

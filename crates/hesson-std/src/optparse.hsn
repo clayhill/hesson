@@ -111,11 +111,11 @@ class OptionParser
 
   def __on_text(texts : Array(String), choices : Array(String), &action : String ->)
     __add(texts, ->(value : String?, name : String) {
-        text = value || ""
-        unless choices.empty? || choices.include?(text)
-          raise OptionParser::InvalidArgument.new("invalid argument: #{name} #{text} (choose from #{choices.join(", ")})")
-        end
-        action.call(text)
+      text = value || ""
+      unless choices.empty? || choices.include?(text)
+        raise OptionParser::InvalidArgument.new("invalid argument: #{name} #{text} (choose from #{choices.join(", ")})")
+      end
+      action.call(text)
     })
   end
 
@@ -125,17 +125,17 @@ class OptionParser
 
   def __on_int(texts : Array(String), choices : Array(String), &action : Int ->)
     __add(texts, ->(value : String?, name : String) {
-        number = (value || "").to_i?
-        raise OptionParser::InvalidArgument.new("invalid argument: #{name} #{value} (not a whole number)") unless number
-        action.call(number)
+      number = (value || "").to_i?
+      raise OptionParser::InvalidArgument.new("invalid argument: #{name} #{value} (not a whole number)") unless number
+      action.call(number)
     })
   end
 
   def __on_float(texts : Array(String), choices : Array(String), &action : Float ->)
     __add(texts, ->(value : String?, name : String) {
-        number = (value || "").to_f?
-        raise OptionParser::InvalidArgument.new("invalid argument: #{name} #{value} (not a number)") unless number
-        action.call(number)
+      number = (value || "").to_f?
+      raise OptionParser::InvalidArgument.new("invalid argument: #{name} #{value} (not a number)") unless number
+      action.call(number)
     })
   end
 

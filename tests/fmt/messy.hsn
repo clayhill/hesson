@@ -1,0 +1,120 @@
+#!/usr/bin/env hsn
+
+
+# about
+class   Foo<Bar   # c
+   attr_reader :a,:b
+   alias   eql? ==
+   def ==(o)=o.a==a
+   def -@ = 1
+   def [] (i) = i
+   def []=(i,v)
+   @a[i]=v
+   end
+   def each(&  : Int->Nil)
+     yield 1
+     end
+   def go(a  :  Int,b=2,*c,k: 1,**o,&b2)
+
+
+     x=a+b*-c.size
+     y = a ?1 :2
+     z = !x&&y||  not_it
+     t = [1,2,  3].map{|i|i+1}
+     u = { a=>1, :b=>2 }
+     if a>1 and b<2 then puts 1 else puts 2 end
+     # before when
+     case a
+     # first
+     when 1,2
+     puts 1
+       # inside
+     # about the next
+     when 3 then puts 2
+
+
+     else
+     puts "a#{ x+1 }b"
+
+     end
+     foo(1,
+     2, bar: [
+     1,
+     2
+     ])
+     list
+     .map{|x|x*2}
+     # why
+     .select(&:odd?)
+     .each do |x|
+     puts x
+     end
+     r = a+
+     b+
+     c
+     h = {
+     a: 1,   # one
+     bcd: 2, # two
+     }
+     begin;  risky;  rescue IOError=>e;  p e;end
+     v = if a
+     1
+     else
+     2
+     end
+     puts -1, *c, a -1, a - 1
+     w = ->(q: Int){q+1}
+     w2 = ->{ 1 }
+     puts `ls   -l`, %w[a  b], /a  b/, "x  y"
+     s = <<~A+"x"
+       text
+         more
+     A
+     while x<3 do x+=1 end
+     z = a \
+     + 1
+     return if a==1
+     a&.b&.c ; Foo::Bar ; x ..y; (1..)
+     puts(a)if b
+     n = -x ** 2
+     until   x
+     end
+   rescue=>e
+   p e
+   ensure
+   p 1
+   end
+   {% for x in [1] %}
+      def   {{x}}
+      end
+   {% end %}
+
+
+   private
+
+   def q : Array( Int )? = nil
+   macro foo( a,*b )
+       def   x
+     end
+   end
+
+end
+x = {{ 1 + 1 }}
+# Columns that are lined up stay lined up
+   case x
+when   "csv"   then  a
+when   "list"  then  b
+  else             c
+  end
+ab  =  1
+c   =  2
+a=1
+bc=2
+puts "first"   if
+x==1
+p [1,-1], x[1 ..-1], x[-2 ..], (1+2)*3, !a, a[ 1 ], a [1]
+p(list.map do|x|
+ x
+ end)
+text = "two
+   lines"

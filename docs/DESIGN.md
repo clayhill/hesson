@@ -232,6 +232,19 @@ share one Cargo project, so their crates are combined into one list of dependenc
 Ruby's grammar is context-sensitive (`foo -1` against `foo - 1`, newlines before
 `.`, `{` as block or hash). Parser combinators handle that badly.
 
+### The formatter checks itself
+`hsn fmt` has one layout and no settings. It sets the indentation, the spaces inside lines
+and the empty lines. Where a line ends is up to the author. Columns that are lined up in the
+source, such as the `then` of several `when` lines, stay lined up.
+
+Spaces can have a meaning: `puts -1` prints a number and `puts - 1` subtracts. The parser
+therefore tells the formatter what each token is for (`Role` in `parser.rs`), so there is no
+second set of rules that could disagree with it. Before anything is written, the result is
+parsed too. If its syntax tree or any character other than a space is different, `hsn fmt`
+reports a mistake of its own and leaves the file alone.
+
+It leaves the text of strings, heredocs and macros as it is. 5,000 lines take less than 0.1 s.
+
 ### Errors belong to Hesson
 The type checker should reject every bad program before Rust sees it. If `rustc`
 does report an error, `hsn` maps it to the `.hsn` line. Outside `extern def`

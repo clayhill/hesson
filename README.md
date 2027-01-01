@@ -72,7 +72,7 @@ cargo install --git https://github.com/clayhill/hesson hesson-cli
 | `hsn build --target linux` | Compile for [another system](docs/SHIPPING.md) |
 | `hsn check` | Report type errors without compiling |
 | `hsn test` | Run `*_spec.hsn` files |
-| `hsn fmt [--check]` | Fix indentation |
+| `hsn fmt [--check] [files]` | Format code |
 | `hsn emit` | Show the generated Rust |
 | `hsn add regex`, `hsn add --git <address>` | Use a crate, or a [package](docs/PACKAGES.md) with Hesson code |
 | `hsn update [name]`, `hsn packages` | Take newer versions, or list the current ones |
@@ -315,7 +315,6 @@ explains how to convert a Ruby file, and how to call Hesson code from a Ruby pro
 - Nested targets such as `(a, b), c = ...`, and lazy enumerators
 - An HTTP server
 - Syntax colouring and a VS Code extension
-- A full formatter. `hsn fmt` only fixes indentation.
 
 The [roadmap](docs/ROADMAP.md) says what comes next.
 

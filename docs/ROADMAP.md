@@ -147,6 +147,11 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
     - The search starts after a number of new objects, whatever their size. A few objects with
       very large lists can wait long for it; `GC.start` helps.
 16. **A real formatter**: `hsn fmt` corrects only indentation today.
+    *Done: it also sets the spaces inside lines and the empty lines, as
+    [DESIGN.md](DESIGN.md#the-formatter-checks-itself) describes, and editors can use it
+    through `hsn lsp` or `hsn fmt -`.* Still open:
+    - Long lines are not split, and short ones are not joined.
+    - Code inside `#{}`, macro bodies and `{% %}` stays as it is.
 17. **Debugging and profiling**: stack traces with `.hsn` lines, a debugger that steps
     through Hesson code, and profiles that show Hesson method names.
 18. **Published benchmarks** against Ruby, Crystal and Go: speed, memory, program size and

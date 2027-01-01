@@ -7,6 +7,10 @@ it and then shows:
 - the type of a variable, a method or a literal when you hover over it
 - the definition of a method, variable, class or required file
 
+It also formats a file, as `hsn fmt` does, when the editor asks for it. For an editor without
+support for language servers there is `hsn fmt -`, which reads standard input and writes the
+result to standard output.
+
 A method that nothing calls has no types, because Hesson only checks what a program uses.
 The hover text says so. After an error, the server shows the types from before the mistake.
 
@@ -32,7 +36,8 @@ vim.lsp.config("hesson", {
 vim.lsp.enable("hesson")
 ```
 
-`K` shows the type, and `Ctrl-]` goes to the definition.
+`K` shows the type, and `Ctrl-]` goes to the definition. `:lua vim.lsp.buf.format()` formats
+the file.
 
 ## Helix
 
@@ -53,4 +58,4 @@ indent = { tab-width = 2, unit = "  " }
 language-servers = ["hesson"]
 ```
 
-`Space k` shows the type, and `gd` goes to the definition.
+`Space k` shows the type, and `gd` goes to the definition. `:format` formats the file.

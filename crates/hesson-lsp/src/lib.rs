@@ -123,6 +123,7 @@ impl Server {
                     "textDocumentSync": { "openClose": true, "change": 1, "save": true },
                     "hoverProvider": true,
                     "definitionProvider": true,
+                    "documentFormattingProvider": true,
                 },
                 "serverInfo": { "name": "hesson-lsp", "version": env!("CARGO_PKG_VERSION") },
             }),
@@ -146,6 +147,7 @@ impl Server {
             // Another file that the program uses may have changed
             ("textDocument/didSave" | "workspace/didChangeWatchedFiles", _) => return self.change(),
             ("textDocument/hover", Some(f)) => self.hover(&f, &p["position"]),
+            ("textDocument/formatting", Some(f)) => self.format(&f),
             ("textDocument/definition", Some(f)) => self.definition(&f, &p["position"]),
             _ => {
                 if !m["id"].is_null() {
@@ -235,6 +237,15 @@ impl Server {
     fn place(&self, f: &Path, at: &Value) -> Option<(&str, usize)> {
         let d = self.docs.get(f)?;
         Some((&d.text, text::offset(&d.text, at["line"].as_u64()? as usize, at["character"].as_u64()? as usize)))
+    }
+
+    /// Like `hsn fmt`. A file with an error stays as it is; the editor shows the error already.
+    fn format(&self, f: &Path) -> Value {
+        let Some(d) = self.docs.get(f) else { return Value::Null };
+        match hesson_syntax::fmt::format(&d.text) {
+            Ok(new) if new != d.text => json!([{ "range": range(&d.text, 0, d.text.len()), "newText": new }]),
+            _ => json!([]),
+        }
     }
 
     fn hover(&self, f: &Path, at: &Value) -> Value {
