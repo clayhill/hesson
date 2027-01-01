@@ -141,6 +141,8 @@ pub struct Checker {
     pub live: HashSet<ClassId>,
     /// Methods that store blocks whose results have different types
     pub void_blocks: HashSet<*const Def>,
+    /// Methods that give their block to another method, which keeps it
+    pub keep_blocks: HashSet<*const Def>,
     /// Most parameters that a block stored by a method has
     pub block_arity: HashMap<*const Def, usize>,
     /// Item types that lists passed to constructors need, by parameter
@@ -229,6 +231,7 @@ pub fn check(input: Input) -> Result<Program, Failure> {
         dead: HashSet::new(),
         live: HashSet::new(),
         void_blocks: HashSet::new(),
+        keep_blocks: HashSet::new(),
         block_arity: HashMap::new(),
         param_over: HashMap::new(),
         pins: HashMap::new(),
@@ -269,7 +272,13 @@ pub fn check(input: Input) -> Result<Program, Failure> {
         report: None,
     };
     match c.run(input.prelude, input.user) {
-        Ok(main) => Ok(c.finish(main)),
+        Ok(main) => {
+            let p = c.finish(main);
+            match p.check_parallel() {
+                Ok(()) => Ok(p),
+                Err(diag) => Err(Failure { diag, sm: p.sm, notes: p.notes }),
+            }
+        }
         Err(diag) => {
             let notes = c.finish_notes();
             Err(Failure { diag, sm: c.sm, notes })
@@ -436,6 +445,8 @@ impl Checker {
             objects,
             wrap_error: self.wrap_error,
             report: self.report,
+            funcs: self.funcs,
+            ruby: None,
             notes,
         }
     }
@@ -1314,6 +1325,10 @@ pub fn with_trace(mut d: Diag, at: Span, what: &str) -> Diag {
 
 /// The candidate with the smallest edit distance, if it is close enough.
 pub fn closest<'a>(name: &str, all: impl Iterator<Item = &'a str>) -> Option<String> {
+    // `/` is not a typing mistake for `*`
+    if !name.contains(|c: char| c.is_alphanumeric()) {
+        return None;
+    }
     let dist = |a: &str, b: &str| {
         let b: Vec<char> = b.chars().collect();
         let mut row: Vec<usize> = (0..=b.len()).collect();

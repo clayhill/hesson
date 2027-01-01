@@ -1,0 +1,2 @@
+q = Queue(Int).new
+Parallel.each([1, 2]) { |x| q << x }

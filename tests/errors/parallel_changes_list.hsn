@@ -1,0 +1,2 @@
+found = [] of Int
+Parallel.each([1, 2, 3]) { |x| found << x if x > 1 }

@@ -1,0 +1,69 @@
+# Called from Ruby
+GREETING = "Hello"
+
+def greet(name : String, mark : String = "!") = "#{GREETING}, #{name}#{mark}"
+
+def helper(x) = x
+
+module Fast
+  class TooLong < StandardError
+  end
+
+  def self.count(text : String, limit : Int = 3) : Hash(String, Int)
+    counts = Hash(String, Int).new(0)
+    text.split.each { |w| counts[w] += 1 if w.size <= limit }
+    counts
+  end
+  def self.sum(*xs : Float) = xs.sum
+  def self.check(text : String)
+    raise TooLong.new("#{text} is too long") if text.size > 5
+    10 / (text.size - 3)
+  end
+  def self.either(x : Int | String | Nil) = x
+  def self.swap(p : {Int, String}) = {p[1], p[0]}
+  def self.each_word(text : String, &block : String, Int -> Nil)
+    text.split.each_with_index { |w, i| yield w, i }
+  end
+  def self.pick(xs : Array(Int), &block : Int -> Bool) = xs.select { |x| yield x }
+  def self.say(x : Symbol) = puts "said #{x.inspect}"
+  def self.wait(n : Float)
+    sleep n
+    n
+  end
+  def self.span(r : Range) = r.to_a
+  def self.fib(n : Int) : Int = n < 2 ? n : fib(n - 1) + fib(n - 2)
+  def self.untyped(x) = x
+
+  class Shape
+    include Comparable
+    attr_reader :name
+    attr_accessor :note
+    def initialize(@name : String, @note : String? = nil)
+    end
+    def area = 0.0
+    def <=>(other : Shape) : Int = area <=> other.area
+    def bigger(other : Shape) = area >= other.area ? self : other
+  end
+  class Circle < Shape
+    def initialize(@r : Float)
+      super("circle")
+    end
+    def area = @r * @r * 3.0
+  end
+  class Point
+    attr_reader :x
+    def initialize(@x = 0)
+    end
+    def ==(other : Point) = @x == other.x
+    def +(other : Point) = Point.new(@x + other.x)
+    def [](i : Int) = @x + i
+    def move(by : Int)
+      @x += by
+      self
+    end
+    def each(&block : Int -> Nil)
+      @x.times { |i| yield i }
+    end
+    private def secret = 1
+  end
+end

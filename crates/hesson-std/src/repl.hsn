@@ -1,0 +1,3 @@
+# Around the newest line of `hsn repl`
+extern def __repl_now : Nil = "rt::replay::now()"
+extern def __repl_done : Nil = "rt::replay::done()"

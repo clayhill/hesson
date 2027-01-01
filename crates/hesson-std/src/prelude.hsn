@@ -5,6 +5,7 @@
 
 # ---- macros ----
 
+# `attr_reader :name` makes a method `name` that gives `@name`
 macro attr_reader(*names)
   {% for n in names %}
     def {{n.id}}
@@ -13,6 +14,7 @@ macro attr_reader(*names)
   {% end %}
 end
 
+# `attr_writer :name` makes `object.name = value` set `@name`
 macro attr_writer(*names)
   {% for n in names %}
     def {{n.id}}=(value)
@@ -21,6 +23,7 @@ macro attr_writer(*names)
   {% end %}
 end
 
+# Both `attr_reader` and `attr_writer`
 macro attr_accessor(*names)
   {% for n in names %}
     attr_reader :{{n.id}}
@@ -41,6 +44,7 @@ macro getter(*decls)
   {% end %}
 end
 
+# `getter` with an `attr_writer`
 macro property(*decls)
   {% for d in decls %}
     getter {{d.name}}{% if d.type %} : {{d.type}}{% end %}{% if d.value %} = {{d.value}}{% end %}
@@ -103,6 +107,7 @@ macro __struct(*fields)
   end
 end
 
+# Raises an `AssertionError` with the source of the condition if it is not true
 macro assert(cond)
   __assert({{cond}}, {{cond.stringify}})
 end
@@ -270,6 +275,7 @@ class Int
   def positive? : Bool = self > 0
   def negative? : Bool = self < 0
   def divmod(other : Int) = {self / other, self % other}
+  def div(other : Int) : Int = self / other
   def fdiv(other : Int) : Float = to_f / other.to_f
 
   def gcd(other : Int) : Int
@@ -456,6 +462,7 @@ class String
   extern def strip : String = "rt::Str::from({&self}.trim())"
   extern def lstrip : String = "rt::Str::from({&self}.trim_start())"
   extern def rstrip : String = "rt::Str::from({&self}.trim_end())"
+  extern def __trim_zeros : String = "rt::Str::from({&self}.trim_end_matches('0'))"
   extern def chomp : String = "rt::Str::from({&self}.trim_end_matches(['\\n', '\\r']))"
   extern def include?(text : String) : Bool = "{&self}.contains({&text}.as_str())"
   extern def includes?(text : String) : Bool = "{&self}.contains({&text}.as_str())"
@@ -467,6 +474,11 @@ class String
   extern def delete_suffix(text : String) : String = "{ let s = {self}; rt::Str::from(s.strip_suffix({&text}.as_str()).unwrap_or(&s)) }"
   extern def index(text : String) : Int? = "{&self}.find_at({&text})"
   extern def sub(from : String, to : String) : String = "rt::Str::from({&self}.replacen({&from}.as_str(), {&to}, 1))"
+  def sub(from : String, &) : String = include?(from) ? sub(from, (yield from).to_s) : self
+  def gsub(from : String, &) : String
+    first, *rest = split(from, -1)
+    rest.reduce(first) { |out, part| out + (yield from).to_s + part }
+  end
   extern def gsub(from : String, to : String) : String = "rt::Str::from({&self}.replace({&from}.as_str(), {&to}))"
   extern def tr(from : String, to : String) : String = "{&self}.tr({&from}, {&to})"
   extern def delete(chars : String) : String = "{&self}.tr({&chars}, \"\")"
@@ -487,6 +499,7 @@ class String
   extern def to_i : Int = "{&self}.to_i()"
   extern def to_i(base : Int) : Int = "{&self}.to_i_base({base})"
   extern def to_f : Float = "{&self}.to_f()"
+  def hex : Int = delete_prefix("0x").to_i(16)
   # nil unless the whole string is a number
   extern def to_i? : Int? = "{&self}.parse_i()"
   extern def to_f? : Float? = "{&self}.parse_f()"
@@ -984,6 +997,10 @@ end
 
 extern def __join(parts : Array(String), sep : String) : String = "rt::join({&parts}, {&sep})"
 
+# `[a, b].min` and `[a, b].max`
+def __min_of(a : T, b : T) : T = b < a ? b : a
+def __max_of(a : T, b : T) : T = b > a ? b : a
+
 # `==` of lists whose items have different types
 def __same_items(a, b) : Bool
   return false if a.size != b.size
@@ -1199,6 +1216,9 @@ class Array(T)
     replace(reject { |x| yield x })
     self
   end
+
+  def keep_if(&) = select! { |x| yield x }
+  def delete_if(&) = reject! { |x| yield x }
 
   def sort!
     replace(sort)
@@ -1735,10 +1755,15 @@ class OverflowError < StandardError
 end
 class IOError < StandardError
 end
+class ThreadError < StandardError
+end
+class ClosedQueueError < StopIteration
+end
 
 def __wrap_error(kind : String, message : String) : Exception
   case kind
   when "ArgumentError" then ArgumentError.new(message)
+  when "ThreadError" then ThreadError.new(message)
   when "TypeError" then TypeError.new(message)
   when "NilError" then NilError.new(message)
   when "IndexError" then IndexError.new(message)
@@ -1795,34 +1820,681 @@ end
 extern def rand : Float = "rt::rand_float()"
 extern def rand(limit : Int) : Int = "rt::rand_int({limit})"
 extern def srand(seed : Int) : Nil = "rt::srand({seed})"
-extern def sleep(seconds : Float) : Nil = "std::thread::sleep(std::time::Duration::from_secs_f64({seconds}))"
+extern def sleep(seconds : Float) : Nil = "rt::thread::sleep({seconds})"
 extern def __args : Array(String) = "rt::args()"
 
 def rand(range : Range) : Int
   range.first + rand(range.size)
 end
 
+# What was written after the name of the program
 ARGV = __args
+# For usage texts
+extern def __program_name : String = "rt::program_name()"
+# How the program was started, as `$0` in Ruby
+PROGRAM_NAME = __program_name
 
-module File
+# An open file. The methods on `File` itself work with paths:
+#
+#     File.open("notes.txt", "a") { |f| f.puts "one more line" }
+extern class File = "rt::File"
   extern def self.read(path : String) : String = "rt::read_file({&path})"
   extern def self.write(path : String, text : String) : Nil = "rt::write_file({&path}, {&text})"
   extern def self.delete(path : String) : Nil = "rt::delete_file({&path})"
-  extern def self.exist?(path : String) : Bool = "std::path::Path::new({&path}.as_str()).exists()"
+  extern def self.exist?(path : String) : Bool = "rt::path::exists({&path})"
+  extern def self.file?(path : String) : Bool = "rt::path::is_file({&path})"
+  extern def self.directory?(path : String) : Bool = "rt::path::is_dir({&path})"
+  extern def self.symlink?(path : String) : Bool = "rt::path::is_link({&path})"
+  extern def self.executable?(path : String) : Bool = "rt::path::is_executable({&path})"
+  # In bytes
+  extern def self.size(path : String) : Int = "rt::path::size({&path})"
+  def self.empty?(path : String) : Bool = size(path) == 0
+  extern def self.__modified(path : String) : {Int, Int} = "rt::path::modified({&path})"
+  # When the file was last changed
+  def self.mtime(path : String) : Time = Time.__local(__modified(path))
+  extern def self.rename(from : String, to : String) : Nil = "rt::path::rename({&from}, {&to})"
+
+  # Without line breaks
   def self.lines(path : String) : Array(String) = read(path).lines
-end
+  def self.readlines(path : String) : Array(String) = lines(path)
 
-class Time
-  include Comparable
-  getter to_f : Float
-
-  def initialize(@to_f : Float)
+  # Reads line by line, for files that are too large to read at once
+  def self.foreach(path : String, &)
+    open(path) { |f| f.each_line { |line| yield line } }
   end
 
-  extern def self.__now : Float = "rt::now()"
-  def self.now : Time = Time.new(__now)
+  extern def self.__join(parts : Array(String)) : String = "rt::path::join({&parts})"
+  def self.join(*parts : String) : String = __join(parts.to_a)
+  extern def self.dirname(path : String) : String = "rt::path::dirname({&path})"
+  # `File.basename("a/b.txt", ".txt")` is "b", and ".*" removes any extension
+  extern def self.basename(path : String, suffix : String = "") : String = "rt::path::basename({&path}, {&suffix})"
+  extern def self.extname(path : String) : String = "rt::path::extname({&path})"
+  # The whole path, without `.`, `..` and `~`
+  extern def self.expand_path(path : String, dir : String = "") : String = "rt::path::expand({&path}, {&dir})"
+  # The same, with links followed. The file has to exist.
+  extern def self.realpath(path : String) : String = "rt::path::real({&path})"
+  extern def self.fnmatch?(pattern : String, name : String) : Bool = "rt::dir::fits({&pattern}, {&name})"
+
+  # "r" reads, "w" starts an empty file and "a" adds to the end
+  extern def self.open(path : String, mode : String = "r") : File = "rt::File::open({&path}, {&mode})"
+
+  # Closes the file at the end of the block
+  def self.open(path : String, mode : String = "r", &)
+    file = open(path, mode)
+    begin
+      yield file
+    ensure
+      file.close
+    end
+  end
+
+  extern def self.__standard(number : Int) : File = "rt::File::standard({number})"
+
+  extern def path : String = "{&self}.path()"
+  extern def close : Nil = "{&self}.close()"
+  extern def closed? : Bool = "{&self}.is_closed()"
+  extern def flush : Nil = "{&self}.flush()"
+  # The rest of the file
+  extern def read : String = "{&self}.read()"
+  # The next line with its line break, or nil at the end
+  extern def gets : String? = "{&self}.gets()"
+  extern def __write(text : String) : Nil = "{&self}.write({&text})"
+
+  def write(value) : Nil = __write(value.to_s)
+  def print(value) : Nil = __write(value.to_s)
+
+  def puts
+    __write("\n")
+  end
+
+  def puts(items : Array(T))
+    items.each { |x| puts x }
+  end
+
+  def puts(value)
+    text = value.to_s
+    __write(text.end_with?("\n") ? text : text + "\n")
+  end
+
+  def <<(value) : File
+    __write(value.to_s)
+    self
+  end
+
+  # Without line breaks
+  def each_line(&)
+    while line = gets
+      yield line.chomp
+    end
+  end
+
+  def readlines : Array(String) = read.lines
+  def to_s : String = inspect
+  def inspect : String = "#<File #{path}#{closed? ? " (closed)" : ""}>"
+end
+
+# What the program reads
+STDIN = File.__standard(0)
+# Where `puts` writes
+STDOUT = File.__standard(1)
+# Where `warn` writes
+STDERR = File.__standard(2)
+
+module Dir
+  extern def self.pwd : String = "rt::dir::pwd()"
+  extern def self.home : String = "rt::dir::home()"
+  extern def self.tmpdir : String = "rt::dir::temporary()"
+  def self.exist?(path : String) : Bool = File.directory?(path)
+  def self.empty?(path : String) : Bool = exist?(path) && children(path).empty?
+  extern def self.__make(path : String, all : Bool) : Nil = "rt::dir::make({&path}, {all})"
+  # The directory above it has to exist. `FileUtils.mkdir_p` makes that one too.
+  def self.mkdir(path : String) : Nil = __make(path, false)
+  # Only an empty one
+  extern def self.delete(path : String) : Nil = "rt::dir::remove({&path})"
+  def self.rmdir(path : String) : Nil = delete(path)
+  # The names in it, sorted, without `.` and `..`
+  extern def self.children(path : String = ".") : Array(String) = "rt::dir::children({&path})"
+
+  def self.each_child(path : String, &)
+    children(path).each { |name| yield name }
+  end
+
+  extern def self.__glob(pattern : String, base : String) : Array(String) = "rt::dir::glob({&pattern}, {&base})"
+  # Paths that match, sorted: `Dir.glob("src/**/*.{hsn,rs}")`
+  def self.glob(pattern : String, base : String = "") : Array(String) = __glob(pattern, base)
+  def self.[](pattern : String) : Array(String) = __glob(pattern, "")
+
+  def self.glob(pattern : String, base : String = "", &)
+    __glob(pattern, base).each { |path| yield path }
+  end
+
+  extern def self.chdir(path : String) : Nil = "rt::dir::change({&path})"
+
+  # Goes back at the end of the block
+  def self.chdir(path : String, &)
+    before = pwd
+    chdir(path)
+    begin
+      yield path
+    ensure
+      chdir(before)
+    end
+  end
+
+  extern def self.__unique(prefix : String) : String = "rt::dir::unique({&prefix})"
+  extern def self.__remove(path : String) : Nil = "rt::path::remove_all({&path}, true)"
+
+  # A new directory in `tmpdir`. With a block, it is deleted at the end of the block.
+  def self.mktmpdir(prefix : String = "d") : String = __unique(prefix)
+
+  def self.mktmpdir(prefix : String = "d", &)
+    path = __unique(prefix)
+    begin
+      yield path
+    ensure
+      __remove(path)
+    end
+  end
+end
+
+# ---- other programs ----
+
+# The environment variables. Like a hash, `ENV["X"]` raises if there is none and `ENV["X"]?`
+# gives nil.
+module ENV
+  extern def self.[]?(name : String) : String? = "rt::process::env({&name})"
+  def self.[](name : String) : String = self[name]? || raise KeyError.new("there is no environment variable #{name}")
+  extern def self.__set(name : String, value : String?) : Nil = "rt::process::set_env({&name}, {value})"
+  def self.[]=(name : String, value : String?) : Nil = __set(name, value)
+  def self.fetch(name : String) : String = self[name]
+  def self.fetch(name : String, default : String) : String = self[name]? || default
+  def self.key?(name : String) : Bool = !self[name]?.nil?
+  def self.has_key?(name : String) : Bool = key?(name)
+
+  def self.delete(name : String) : String?
+    old = self[name]?
+    __set(name, nil)
+    old
+  end
+
+  extern def self.to_h : Hash(String, String) = "rt::process::all_env()"
+
+  def self.each(&)
+    to_h.each { |name, value| yield name, value }
+  end
+end
+
+module Process
+  # How a program ended. A program that was stopped by a signal has 128 and the signal's number.
+  class Status
+    getter exitstatus : Int
+
+    def initialize(@exitstatus : Int)
+    end
+
+    def success? : Bool = exitstatus == 0
+    def to_i : Int = exitstatus
+    def ==(other : Process::Status) : Bool = exitstatus == other.exitstatus
+    def to_s : String = "exit #{exitstatus}"
+    def inspect : String = "#<Process::Status exit #{exitstatus}>"
+  end
+
+  CLOCK_MONOTONIC = 0
+  extern def self.pid : Int = "rt::process::pid()"
+  extern def self.__clock : Float = "rt::process::clock()"
+  # Seconds on a clock that never goes back, to measure how long something takes
+  def self.clock_gettime(clock : Int = 0) : Float = __clock
+
+  extern def self.__system(words : Array(String), dir : String?, env : Hash(String, String)) : Int? = "rt::process::system({&words}, {dir}, {&env})"
+  extern def self.__capture(words : Array(String), dir : String?, env : Hash(String, String), input : String?, errors : Int) : {String, String, Int} = "rt::process::capture({&words}, {dir}, {&env}, {input}, {errors})"
+end
+
+# Runs a program and shows what it writes. The result is true if it succeeded, false if not,
+# and nil if it could not start. With one text the shell runs it.
+def system(command : String, *args : String, chdir : String? = nil, env = {} of String => String) : Bool?
+  status = Process.__system([command] + args.to_a, chdir, env)
+  status.nil? ? nil : status == 0
+end
+
+# `date`
+def __shell(command : String) : String
+  Process.__capture([command], nil, {} of String => String, nil, 0)[0]
+end
+
+# ---- time ----
+
+# A moment, to the nanosecond, together with the clock that shows it: the local one, UTC, or
+# one with a fixed offset.
+class Time
+  include Comparable
+  # Whole seconds since 1970
+  getter to_i : Int
+  # The nanoseconds after that
+  getter nsec : Int
+  # Seconds east of Greenwich
+  getter utc_offset : Int
+
+  extern def self.__now : {Int, Int} = "rt::time::now()"
+  extern def self.__split(seconds : Float) : {Int, Int} = "rt::time::split({seconds})"
+  extern def self.__carry(seconds : Int, nanos : Int) : {Int, Int} = "rt::time::carry({seconds}, {nanos})"
+  extern def self.__days(year : Int, month : Int, day : Int) : Int? = "rt::time::days({year}, {month}, {day})"
+  extern def self.__civil(days : Int) : {Int, Int, Int} = "rt::time::civil({days})"
+  extern def self.__offset_at(seconds : Int) : Int = "rt::time::offset_at({seconds})"
+  extern def self.__zone_at(seconds : Int) : String = "rt::time::zone_at({seconds})"
+  extern def self.__from_local(seconds : Int) : Int = "rt::time::from_local({seconds})"
+  extern def self.__offset(text : String) : Int? = "rt::time::offset({&text})"
+  extern def self.__format(seconds : Int, nanos : Int, offset : Int, zone : String, pattern : String) : String = "rt::time::format({seconds}, {nanos}, {offset}, {&zone}, {&pattern})"
+  extern def self.__parse(text : String, today : Int) : {Int, Int, Int, Int?}? = "rt::time::parse({&text}, {today})"
+  extern def self.__parse_as(text : String, pattern : String, today : Int) : {Int, Int, Int, Int?}? = "rt::time::parse_as({&text}, {&pattern}, {today})"
+  extern def self.__weekday(days : Int) : Int = "rt::time::weekday({days})"
+  extern def self.__year_day(days : Int) : Int = "rt::time::year_day({days})"
+
+  # On the clock of this computer, or on one with an offset such as "+02:00"
+  def initialize(year : Int, month : Int = 1, day : Int = 1, hour : Int = 0, min : Int = 0, sec : Float = 0.0, offset : String? = nil)
+    shown = Time.__shown(year, month, day, hour, min, sec)
+    if offset
+      @utc_offset = Time.__offset(offset) || raise ArgumentError.new("#{offset.inspect} is not an offset such as \"+02:00\"")
+      @to_i = shown[0] - @utc_offset
+      @kind = offset == "UTC" || offset == "Z" ? 1 : 2
+    else
+      @to_i = Time.__from_local(shown[0])
+      @utc_offset = Time.__offset_at(@to_i)
+      @kind = 0
+    end
+    @nsec = shown[1]
+  end
+
+  # The kind is 0 for local time, 1 for UTC and 2 for a fixed offset
+  def initialize(at : {Int, Int}, @utc_offset : Int, @kind : Int)
+    @to_i = at[0]
+    @nsec = at[1]
+  end
+
+  def self.__shown(year : Int, month : Int, day : Int, hour : Int, min : Int, sec : Float) : {Int, Int}
+    days = day < 1 ? nil : __days(year, month, day)
+    # 24:00 is the start of the next day
+    fits = hour.between?(0, 23) || (hour == 24 && min == 0 && sec == 0.0)
+    if days.nil? || month < 1 || !fits || !min.between?(0, 59) || sec < 0.0 || sec >= 61.0
+      raise ArgumentError.new("there is no time #{year}-#{month}-#{day} #{hour}:#{min}:#{sec}")
+    end
+    parts = __split(sec)
+    {days * 86400 + hour * 3600 + min * 60 + parts[0], parts[1]}
+  end
+
+  def self.__local(at : {Int, Int}) : Time = Time.new(at, __offset_at(at[0]), 0)
+
+  # The other parts of a time that was read, such as `today` when only the hour is known
+  def self.__moment(found : {Int, Int, Int, Int?}) : Time
+    shown = found[0] * 86400 + found[1]
+    offset = found[3]
+    return __local({__from_local(shown), found[2]}) if offset.nil?
+    Time.new({shown - offset, found[2]}, offset, offset == 0 ? 1 : 2)
+  end
+
+  def self.now : Time = __local(__now)
+  # Seconds since 1970
+  def self.at(seconds : Int) : Time = __local({seconds, 0})
+  def self.at(seconds : Float) : Time = __local(__split(seconds))
+
+  def self.utc(year : Int, month : Int = 1, day : Int = 1, hour : Int = 0, min : Int = 0, sec : Float = 0.0) : Time
+    Time.new(__shown(year, month, day, hour, min, sec), 0, 1)
+  end
+
+  def self.local(year : Int, month : Int = 1, day : Int = 1, hour : Int = 0, min : Int = 0, sec : Float = 0.0) : Time
+    Time.new(year, month, day, hour, min, sec)
+  end
+
+  # Reads the usual ways to write a time. `Time.strptime` takes any other.
+  def self.parse(text : String) : Time
+    now = Time.now
+    __moment(__parse(text, now.__day) || raise ArgumentError.new("#{text.inspect} is not a time"))
+  end
+
+  # Reads a time that is written as the format says: `Time.strptime("31/12/2026", "%d/%m/%Y")`
+  def self.strptime(text : String, format : String) : Time
+    now = Time.now
+    __moment(__parse_as(text, format, now.__day) || raise ArgumentError.new("#{text.inspect} is not a time like #{format.inspect}"))
+  end
+
+  # What the clock shows, in seconds and in days
+  def __shows : Int = @to_i + @utc_offset
+  def __day : Int = __shows.div(86400)
+
+  def year : Int = Time.__civil(__day)[0]
+  def month : Int = Time.__civil(__day)[1]
+  def day : Int = Time.__civil(__day)[2]
+  def mon : Int = month
+  def mday : Int = day
+  def hour : Int = __shows % 86400 / 3600
+  def min : Int = __shows % 3600 / 60
+  def sec : Int = __shows % 60
+  def usec : Int = @nsec / 1000
+  # 0 is Sunday
+  def wday : Int = Time.__weekday(__day)
+  def yday : Int = Time.__year_day(__day)
+
+  {% for name, i in %w[sunday monday tuesday wednesday thursday friday saturday] %}
+    def {{name.id}}? : Bool = wday == {{i}}
+  {% end %}
+
+  def to_f : Float = @to_i.to_f + @nsec.to_f / 1_000_000_000.0
+  def utc? : Bool = @kind == 1
+  def zone : String = utc? ? "UTC" : (@kind == 0 ? Time.__zone_at(@to_i) : "")
+
+  # The same moment on another clock
+  def utc : Time = Time.new({@to_i, @nsec}, 0, 1)
+  def getutc : Time = utc
+  def localtime : Time = Time.__local({@to_i, @nsec})
+  def getlocal : Time = localtime
+
+  def localtime(offset : String) : Time
+    Time.new({@to_i, @nsec}, Time.__offset(offset) || raise(ArgumentError.new("#{offset.inspect} is not an offset such as \"+02:00\"")), 2)
+  end
+
+  def __at(at : {Int, Int}) : Time = @kind == 0 ? Time.__local(at) : Time.new(at, @utc_offset, @kind)
+
+  # Seconds later or earlier
+  def +(seconds : Int) : Time = __at({@to_i + seconds, @nsec})
+  def -(seconds : Int) : Time = __at({@to_i - seconds, @nsec})
+  def +(seconds : Float) : Time = __plus(Time.__split(seconds))
+  def -(seconds : Float) : Time = __plus(Time.__split(-seconds))
+  def __plus(more : {Int, Int}) : Time = __at(Time.__carry(@to_i + more[0], @nsec + more[1]))
   # Seconds between two times
-  def -(other : Time) : Float = @to_f - other.to_f
-  def <=>(other : Time) : Int = @to_f <=> other.to_f
-  def to_i : Int = @to_f.to_i
+  def -(other : Time) : Float = (@to_i - other.to_i).to_f + (@nsec - other.nsec).to_f / 1_000_000_000.0
+
+  def <=>(other : Time) : Int
+    order = @to_i <=> other.to_i
+    order == 0 ? @nsec <=> other.nsec : order
+  end
+
+  def ==(other : Time) : Bool = @to_i == other.to_i && @nsec == other.nsec
+  def hash : Int = {@to_i, @nsec}.hash
+
+  # `time.strftime("%d %B %Y, %H:%M")`, with the letters that Ruby has
+  def strftime(format : String) : String
+    Time.__format(__shows, @nsec, @utc_offset, zone, format)
+  end
+
+  # 2026-12-31T10:15:30+01:00
+  def iso8601(digits : Int = 0) : String
+    strftime("%FT%T" + (digits > 0 ? ".%#{digits}N" : "") + (utc? ? "Z" : "%:z"))
+  end
+
+  def xmlschema(digits : Int = 0) : String = iso8601(digits)
+  def to_s : String = strftime(utc? ? "%F %T UTC" : "%F %T %z")
+
+  def inspect : String
+    fraction = @nsec == 0 ? "" : "." + strftime("%N").__trim_zeros
+    strftime("%F %T") + fraction + (utc? ? " UTC" : strftime(" %z"))
+  end
+end
+
+# Threads share all objects and take turns. One gives up its turn when it waits: for the
+# network, another program, a whole file, `sleep`, a `Queue`, a `Mutex` or another thread.
+# Nothing else interrupts it, so `count += 1` is safe.
+#
+#     pages = urls.map { |url| Thread.new { HTTP.get(url).body } }.map { |t| t.value }
+class Thread(T)
+  extern class Job__ = "rt::thread::Job"
+    extern def self.start(work : -> Nil) : Thread::Job__ = "rt::thread::Job::start({work})"
+    extern def done? : Bool = "{&self}.is_done()"
+    extern def failed? : Bool = "{&self}.has_failed()"
+    extern def report : Bool = "{&self}.report()"
+    extern def report=(on : Bool) : Nil = "{&self}.set_report({on})"
+    extern def join(seconds : Float?) : Bool = "{&self}.join({seconds})"
+  end
+
+  # Threads that wait for something that another thread does
+  extern class Waiters__ = "rt::thread::Waiters"
+    extern def self.new : Thread::Waiters__ = "rt::thread::Waiters::new()"
+    extern def wait(seconds : Float?) : Bool = "{&self}.wait({seconds})"
+    extern def wake : Nil = "{&self}.wake()"
+    extern def wake_all : Nil = "{&self}.wake_all()"
+    extern def size : Int = "{&self}.size()"
+  end
+
+  def initialize(&block : -> T)
+    @result = [] of T
+    result = @result
+    @job = Thread::Job__.start(-> { result << block.call; nil })
+  end
+
+  # Waits for the thread and gives the value of its block. If the block raised an exception,
+  # this raises it here.
+  def value : T
+    @job.join(nil)
+    @result[0]
+  end
+
+  def join : Thread(T)
+    @job.join(nil)
+    self
+  end
+
+  # Nil if the thread is not ready within this many seconds
+  def join(seconds : Float) : Thread(T)?
+    @job.join(seconds) ? self : nil
+  end
+
+  def alive? : Bool = !@job.done?
+
+  # "run", false when it has ended, or nil when it ended with an exception
+  def status
+    return "run" if alive?
+    @job.failed? ? nil : false
+  end
+
+  # Whether to print the exception that ends this thread, which is on unless a thread is
+  # already waiting for the value
+  def report_on_exception : Bool = @job.report
+  def report_on_exception=(on : Bool)
+    @job.report = on
+  end
+
+  def inspect : String = "#<Thread #{alive? ? "run" : "dead"}>"
+  def to_s : String = inspect
+
+  # Gives up the turn, so that a long computation does not keep the others waiting
+  extern def self.pass : Nil = "rt::thread::pass()"
+  # A number that no other thread has
+  extern def self.id : Int = "rt::thread::id()"
+end
+
+# Passes work from one thread to another:
+#
+#     jobs = Queue(String).new
+#     worker = Thread.new { jobs.each { |url| fetch(url) } }
+#     jobs << "http://example.org"
+#     jobs.close
+#     worker.join
+#
+# With `Queue(String).new(10)`, `push` waits while there are 10 items.
+class Queue(T)
+  def initialize(@max : Int? = nil)
+    raise ArgumentError.new("a queue needs room for at least one item") if max && max < 1
+    @new = [] of T
+    # In reverse, because the end of an array is the cheap side
+    @old = [] of T
+    @closed = false
+    @items = Thread::Waiters__.new
+    @room = Thread::Waiters__.new
+  end
+
+  def push(item : T) : Queue(T)
+    limit = @max
+    while limit && size >= limit && !@closed
+      @room.wait(nil)
+    end
+    raise ClosedQueueError.new("the queue is closed") if @closed
+    @new << item
+    @items.wake
+    self
+  end
+  def <<(item : T) : Queue(T) = push(item)
+  def enq(item : T) : Queue(T) = push(item)
+
+  # Waits for an item. Raises when the queue is closed and empty, and `pop?` gives nil then.
+  def pop : T
+    __wait(nil)
+    raise ClosedQueueError.new("the queue is closed") if empty?
+    __take
+  end
+  def shift : T = pop
+  def deq : T = pop
+
+  def pop? : T?
+    __wait(nil)
+    empty? ? nil : __take
+  end
+
+  # Nil if nothing comes within this many seconds
+  def pop?(timeout : Float) : T?
+    __wait(timeout)
+    empty? ? nil : __take
+  end
+
+  # Every item, until the queue is closed and empty
+  def each(&)
+    loop do
+      __wait(nil)
+      break if empty?
+      yield __take
+    end
+    self
+  end
+
+  # No more items can be added. The ones that are in it can still be taken.
+  def close : Queue(T)
+    @closed = true
+    @items.wake_all
+    @room.wake_all
+    self
+  end
+  def closed? : Bool = @closed
+
+  def size : Int = @new.size + @old.size
+  def length : Int = size
+  def empty? : Bool = size == 0
+  def num_waiting : Int = @items.size + @room.size
+  def clear : Queue(T)
+    @new = [] of T
+    @old = [] of T
+    @room.wake_all
+    self
+  end
+  def inspect : String = "#<Queue size=#{size}#{closed? ? " closed" : ""}>"
+  def to_s : String = inspect
+
+  private def __wait(seconds : Float?)
+    limit = seconds ? Process.__clock + seconds : nil
+    while empty? && !@closed
+      left = limit ? limit - Process.__clock : nil
+      break if left && left <= 0.0
+      @items.wait(left)
+    end
+  end
+
+  private def __take : T
+    if @old.empty?
+      @old = @new.reverse
+      @new = [] of T
+    end
+    item = @old.pop
+    @room.wake
+    item
+  end
+end
+
+# Lets one thread at a time through, also if that one waits for something in between
+class Mutex
+  def initialize
+    @owner = 0
+    @waiting = Thread::Waiters__.new
+  end
+
+  def synchronize(&)
+    lock
+    begin
+      yield
+    ensure
+      unlock
+    end
+  end
+
+  def lock : Mutex
+    raise ThreadError.new("this thread has locked the mutex already") if owned?
+    while @owner != 0
+      @waiting.wait(nil)
+    end
+    @owner = Thread.id
+    self
+  end
+
+  # False if another thread has it
+  def try_lock : Bool
+    return false if locked?
+    @owner = Thread.id
+    true
+  end
+
+  def unlock : Mutex
+    raise ThreadError.new("this thread has not locked the mutex") unless owned?
+    @owner = 0
+    @waiting.wake
+    self
+  end
+
+  def locked? : Bool = @owner != 0
+  def owned? : Bool = @owner == Thread.id
+  def inspect : String = "#<Mutex#{locked? ? " locked" : ""}>"
+  def to_s : String = inspect
+end
+
+# Runs a block for every item on all processor cores at once. The workers share nothing: each
+# item, each result and everything else the block uses is copied.
+#
+#     counts = Parallel.map(files) { |file| File.read(file).split.size }
+module Parallel
+  extern def self.cores : Int = "rt::parallel::cores()"
+  extern def self.__run(items : Array(T), workers : Int, work : T -> U) : Array(U) = "rt::parallel::map({&items}, {workers}, {work})"
+
+  # The results in the order of the items. If the block raises an exception, this raises the
+  # one of the first item that failed.
+  def self.map(items, workers : Int = cores, &block) = __run(items.to_a, workers, block)
+
+  # For what the block does, such as writing files
+  def self.each(items, workers : Int = cores, &block) : Nil
+    __run(items.to_a, workers, block)
+    nil
+  end
+end
+
+# Waits inside a mutex until another thread says that something changed:
+#
+#     lock.synchronize { ready.wait(lock) until done }
+class ConditionVariable
+  def initialize
+    @waiting = Thread::Waiters__.new
+  end
+
+  # Unlocks the mutex while it waits. Test the condition again afterwards.
+  def wait(mutex : Mutex, timeout : Float? = nil) : ConditionVariable
+    mutex.unlock
+    begin
+      @waiting.wait(timeout)
+    ensure
+      mutex.lock
+    end
+    self
+  end
+
+  def signal : ConditionVariable
+    @waiting.wake
+    self
+  end
+
+  def broadcast : ConditionVariable
+    @waiting.wake_all
+    self
+  end
 end

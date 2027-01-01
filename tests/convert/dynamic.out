@@ -1,0 +1,35 @@
+Wrote dynamic.hsn
+
+9 lines need your attention:
+
+dynamic.hsn:1  require "./lib/helper"
+  this file has to be converted too: `hsn convert lib/helper.rb`
+
+dynamic.hsn:2  require 'yaml'
+  `yaml` is not a library of Hesson; the libraries that come with Hesson are json, http, csv, date, fileutils, logger, open3, optparse
+
+dynamic.hsn:3  $debug = true
+  `$debug` is a global variable, which Hesson does not have; use a class variable such as `@@debug`, or pass the value along
+
+dynamic.hsn:5  eval(cmd)
+  `eval` runs code that is only known when the program runs; write out what it can be, for example with `case`
+
+dynamic.hsn:8  x = send("do_#{name}")
+  `send` calls a method by a name that is only known when the program runs; use `case` with the names it can be
+
+dynamic.hsn:11  list = []
+  cannot tell what this would hold, because nothing is ever put in it; write the type down, for example `[] of Int` or `{} of String => Int`
+
+dynamic.hsn:17  b << "x"
+  strings never change in Hesson; return the new text from this method, and assign it where it is called
+
+dynamic.hsn:20  v = YAML.load("a: 1")
+  `YAML` is not in Hesson yet; JSON is, or use a crate
+
+dynamic.hsn:22  puts [1, 2].cycle
+  undefined method `cycle` for Array(Int)
+
+After you changed these, `hsn check dynamic.hsn` tells if there is more.
+
+Where `list[9]`, `hash[:x]`, `first` or `shift` finds nothing, Ruby gives nil and Hesson raises an error.
+Write `list[9]?`, `hash[:x]?`, `first?` or `shift?` where the program counts on nil.

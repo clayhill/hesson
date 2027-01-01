@@ -1,0 +1,19 @@
+# Small things that Ruby programs count on
+def ignore(*) = "nothing"
+def options(a, **) = a
+puts ignore(1, "b"), options(1, b: 2)
+puts "ff".hex, "0x1F".hex
+list = [1, 2, 3, 4, 5]
+list.keep_if { |n| n > 1 }
+list.delete_if { |n| n == 3 }
+p list
+puts "a-b-c".sub("-") { "+" }, "a-b-c".gsub("-") { |s| s * 2 }
+puts "first" if
+  list.size == 3
+puts PROGRAM_NAME.empty?
+
+# A class as an argument
+def describe(kind : Class) = "#{kind.name} < #{kind.superclass&.name}"
+def pick(kind : Class) = kind.name
+def pick(text : String) = text.upcase
+puts describe(IndexError), pick(Int), pick("text")

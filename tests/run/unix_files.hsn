@@ -1,0 +1,73 @@
+require "csv"
+require "fileutils"
+require "logger"
+
+def try(&)
+  yield
+rescue e
+  puts "#{e.class}: #{e.message}"
+end
+
+# Still open at the end, and written all the same
+KEPT = Logger.new(File.open("/dev/null", "w"))
+
+Dir.mktmpdir("hesson") do |dir|
+  Dir.chdir(dir) do
+    puts File.basename(Dir.pwd).start_with?("hesson"), Dir.empty?(".")
+    File.open("a.txt", "w") do |f|
+      f.puts ["one", "two"]
+      f << 3 << "\n"
+      f.print "end"
+    end
+    File.open("a.txt", "a") { |f| f.write "ing" }
+    p File.read("a.txt"), File.readlines("a.txt"), File.size("a.txt")
+    File.foreach("a.txt") { |line| puts line.upcase }
+    f = File.open("a.txt")
+    p f.gets, f.gets, f.read, f.gets
+    f.close
+    p f.closed?, f
+
+    FileUtils.mkdir_p "src/deep/er"
+    FileUtils.touch ["src/x.rb", "src/deep/y.rb", "src/deep/er/z.hsn", "src/.hidden"]
+    p Dir["src/**/*.rb"], Dir.glob("**/*.{hsn,txt}"), Dir.glob("*", base: "src"), Dir["src/?.r[a-c]"], Dir["none*"], Dir["src/*/"]
+    p Dir.children("src"), Dir.exist?("src"), File.file?("src"), File.directory?("src"), File.exist?("nope")
+    FileUtils.cp_r "src", "copy"
+    FileUtils.mv "copy/x.rb", "moved.rb"
+    FileUtils.cp "moved.rb", "src/deep"
+    FileUtils.rm_rf "copy"
+    FileUtils.rm_rf "copy"
+    p Dir["**/*"].size, File.exist?("copy"), File.exist?("src/deep/moved.rb")
+    puts Time.now - File.mtime("a.txt") < 60
+
+    CSV.open("t.csv") { |csv| csv << ["n", "m"]; csv << [1, "x"] }
+    CSV.foreach("t.csv", headers: true) { |row| p row }
+    p CSV.read("t.csv")
+
+    log = Logger.new("app.log", level: :warn, progname: "demo")
+    log.info "quiet"
+    log.debug do
+      puts "never made"
+      "quiet"
+    end
+    log.warn "loud"
+    log.error ArgumentError.new("broken")
+    puts File.read("app.log").gsub(/\[.*?\]/, "[time]")
+    log.formatter = ->(severity : String, time : Time, name : String?, text : String) { "#{severity}: #{text}\n" }
+    log.fatal { [1, 2] }
+    puts File.lines("app.log").last, log.info?, log.error?
+
+    try { File.read("nope") }
+    try { File.open("src") }
+    try { File.open("a.txt", "x") }
+    try { File.open("a.txt") { |g| g.puts "x" } }
+    try { f.gets }
+    try { Dir.mkdir("src") }
+    try { FileUtils.rm_r("nope") }
+    try { FileUtils.cp("a.txt", "./a.txt") }
+    try { FileUtils.cp_r("src", "src/deep") }
+    try { FileUtils.cp(["a.txt"], "nope") }
+  end
+end
+p File.join("a", "/b/", "c"), File.dirname("/a/b"), File.basename("a/b.rb", ".rb"), File.basename("a/b.rb", ".*"), File.extname("a.tar.gz")
+p File.expand_path("../c/./d", "/a/b"), File.expand_path("~") == Dir.home, File.fnmatch?("*.{rb,hsn}", "x.hsn")
+KEPT.info "done"

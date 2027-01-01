@@ -1,0 +1,202 @@
+# `require "csv"`
+#
+# Fields are texts, and an empty field is "". With `headers: true` the first row has the names
+# of the columns:
+#
+#     CSV.foreach("people.csv", headers: true) { |row| puts row["name"] }
+
+class CSV
+  class MalformedCSVError < StandardError
+  end
+
+  extern class Reader = "rt::csv::Reader"
+    extern def self.text(text : String, sep : String) : CSV::Reader = "rt::csv::Reader::text({text}, {&sep})"
+    extern def self.file(file : File, sep : String) : CSV::Reader = "rt::csv::Reader::file({file}, {&sep})"
+    extern def __row : Array(String)? = "{&self}.row()"
+    extern def line : Int = "{&self}.line()"
+
+    def row : Array(String)?
+      __row
+    rescue e : RuntimeError
+      raise CSV::MalformedCSVError.new(e.message)
+    end
+
+    def each(&)
+      while fields = row
+        yield fields
+      end
+    end
+
+    def each_named(&)
+      if names = row
+        columns = {} of String => Int
+        names.each_with_index { |name, i| columns[name] = i unless columns.key?(name) }
+        each { |fields| yield CSV::Row.new(names, fields, columns) }
+      end
+    end
+  end
+
+  # A row with names
+  class Row
+    getter headers : Array(String)
+    getter fields : Array(String)
+
+    def initialize(@headers : Array(String), @fields : Array(String), @columns : Hash(String, Int))
+    end
+
+    # A row can be shorter than the first one. What is missing is "".
+    def [](name : String) : String
+      i = @columns[name]? || raise KeyError.new("there is no column #{name.inspect}, only #{@headers.join(", ")}")
+      @fields[i]? || ""
+    end
+
+    def []?(name : String) : String?
+      i = @columns[name]?
+      i.nil? ? nil : @fields[i]? || ""
+    end
+
+    def [](index : Int) : String = @fields[index]
+    def []?(index : Int) : String? = @fields[index]?
+
+    def to_h : Hash(String, String)
+      found = {} of String => String
+      @columns.each { |name, i| found[name] = @fields[i]? || "" }
+      found
+    end
+
+    def each(&)
+      to_h.each { |name, field| yield name, field }
+    end
+
+    def size : Int = @fields.size
+    def to_csv(col_sep : String = ",") : String = CSV.generate_line(@fields, col_sep: col_sep)
+    def to_s : String = to_csv
+    def ==(other : CSV::Row) : Bool = headers == other.headers && fields == other.fields
+    def inspect : String = "#<CSV::Row #{to_h.inspect}>"
+  end
+
+  # What `parse` and `read` return with `headers: true`
+  class Table
+    include Enumerable
+    getter headers : Array(String)
+    getter rows : Array(CSV::Row)
+
+    def initialize(@headers : Array(String), @rows : Array(CSV::Row))
+    end
+
+    def each(&)
+      @rows.each { |row| yield row }
+    end
+
+    def [](index : Int) : CSV::Row = @rows[index]
+    # A column
+    def [](name : String) : Array(String) = @rows.map { |row| row[name] }
+    def size : Int = @rows.size
+    def empty? : Bool = @rows.empty?
+    def to_csv(col_sep : String = ",") : String = CSV.generate_line(@headers, col_sep: col_sep) + @rows.map { |row| row.to_csv(col_sep) }.join
+    def to_s : String = to_csv
+    def inspect : String = "#<CSV::Table #{size} rows: #{@headers.join(", ")}>"
+  end
+
+  # ---- reading ----
+
+  def self.parse(text : String, col_sep : String = ",") : Array(Array(String))
+    __rows(CSV::Reader.text(text, col_sep))
+  end
+
+  def self.parse(text : String, headers : Bool, col_sep : String = ",") : CSV::Table
+    __table(CSV::Reader.text(text, col_sep), headers)
+  end
+
+  def self.read(path : String, col_sep : String = ",") : Array(Array(String))
+    File.open(path) { |f| __rows(CSV::Reader.file(f, col_sep)) }
+  end
+
+  def self.read(path : String, headers : Bool, col_sep : String = ",") : CSV::Table
+    File.open(path) { |f| __table(CSV::Reader.file(f, col_sep), headers) }
+  end
+
+  # Row by row, for files that are too large to read at once
+  def self.foreach(path : String, col_sep : String = ",", &)
+    File.open(path) { |f| CSV::Reader.file(f, col_sep).each { |row| yield row } }
+  end
+
+  def self.foreach(path : String, headers : Bool, col_sep : String = ",", &)
+    __check(headers)
+    File.open(path) { |f| CSV::Reader.file(f, col_sep).each_named { |row| yield row } }
+  end
+
+  def self.parse_line(line : String, col_sep : String = ",") : Array(String)
+    CSV::Reader.text(line, col_sep).row || [] of String
+  end
+
+  def self.__rows(reader : CSV::Reader) : Array(Array(String))
+    rows = [] of Array(String)
+    reader.each { |row| rows << row }
+    rows
+  end
+
+  def self.__table(reader : CSV::Reader, headers : Bool) : CSV::Table
+    __check(headers)
+    rows = [] of CSV::Row
+    names = reader.row || [] of String
+    columns = {} of String => Int
+    names.each_with_index { |name, i| columns[name] = i unless columns.key?(name) }
+    reader.each { |fields| rows << CSV::Row.new(names, fields, columns) }
+    CSV::Table.new(names, rows)
+  end
+
+  def self.__check(headers : Bool)
+    raise ArgumentError.new("leave `headers:` out to get plain rows") unless headers
+  end
+
+  # ---- writing ----
+
+  extern def self.__line(fields : Array(String), sep : String) : String = "rt::csv::line({&fields}, {&sep})"
+
+  # nil becomes an empty field
+  def self.generate_line(fields, col_sep : String = ",") : String
+    __line(fields.map { |field| field.to_s }, col_sep)
+  end
+
+  # `CSV.generate { |csv| csv << ["name", "age"] }`
+  def self.generate(col_sep : String = ",", &) : String
+    csv = CSV.new(nil, col_sep)
+    yield csv
+    csv.string
+  end
+
+  # Writes to a file. Use "a" to add to the end.
+  def self.open(path : String, mode : String = "w", col_sep : String = ",", &)
+    raise ArgumentError.new("use `CSV.foreach` or `CSV.read` to read") if mode == "r"
+    File.open(path, mode) { |f| yield CSV.new(f, col_sep) }
+  end
+
+  def initialize(@file : File?, @col_sep : String = ",")
+    @lines = [] of String
+  end
+
+  def <<(fields)
+    line = CSV.generate_line(fields, col_sep: @col_sep)
+    if file = @file
+      file.write(line)
+    else
+      @lines << line
+    end
+    self
+  end
+
+  def add_row(fields)
+    self << fields
+  end
+
+  def string : String = @lines.join
+end
+
+class Array(T)
+  def to_csv(col_sep : String = ",") : String = CSV.generate_line(self, col_sep: col_sep)
+end
+
+class String
+  def parse_csv(col_sep : String = ",") : Array(String) = CSV.parse_line(self, col_sep: col_sep)
+end

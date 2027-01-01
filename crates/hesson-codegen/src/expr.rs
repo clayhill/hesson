@@ -178,6 +178,15 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         out + &code
     }
 
+    /// One arm of a `match`. The arguments of a call are repeated in each of them, so what one
+    /// declares the next has to declare again.
+    fn arm(&mut self, body: &HExpr, how: fn(&mut Self, &HExpr) -> String) -> String {
+        let declared = self.declared.clone();
+        let code = how(self, body);
+        self.declared = declared;
+        code
+    }
+
     // ---- statements ----
 
     /// Code that runs `e` for its effects only.
@@ -210,7 +219,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 let mut out = format!("{}match {s} {{\n", mark(e.span));
                 for (c, l, body) in arms {
                     let pat = self.pattern(e, *c, *l);
-                    out.push_str(&format!("{pat} => {{\n{}\n}}\n", self.void(body)));
+                    out.push_str(&format!("{pat} => {{\n{}\n}}\n", self.arm(body, Self::void)));
                 }
                 out + "}"
             }
@@ -218,7 +227,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 let v = self.val(s);
                 let mut out = format!("{}match {v} {{\n", mark(e.span));
                 for (pat, body) in self.switch(&s.ty, arms) {
-                    out.push_str(&format!("{pat} => {{\n{}\n}}\n", self.void(body)));
+                    out.push_str(&format!("{pat} => {{\n{}\n}}\n", self.arm(body, Self::void)));
                 }
                 out + "}"
             }
@@ -329,11 +338,11 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             }
             HKind::Global(g) => {
                 let n = self.g.global(*g);
-                format!("{n}.with(|v| v.{}())", if self.g.p.globals[*g].mutable { "get" } else { "clone" })
+                format!("{n}.with(|v| v.get().{}())", if self.g.p.globals[*g].mutable { "get" } else { "clone" })
             }
             HKind::SetGlobal(g, v) => {
                 let v = self.typed(v);
-                format!("{}.with({{ let new = {v}; move |v| v.set(new) }})", self.g.global(*g))
+                format!("{}.with({{ let new = {v}; move |v| v.get().set(new) }})", self.g.global(*g))
             }
             HKind::Call(id, me, args, block) => {
                 let t = self.g.target(*id);
@@ -348,7 +357,14 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                     (None, Some(o)) => format!("{o}::{}", t.name),
                     (None, None) => t.name.clone(),
                 };
-                a.extend(args.iter().flatten().map(|x| self.typed(x)));
+                let parallel = self.g.p.is_parallel(*id);
+                a.extend(args.iter().flatten().map(|x| match &x.kind {
+                    HKind::Lambda { block, captures, uses_self } if parallel => {
+                        let me = self.me_ty.clone().or_else(|| self.body.self_ty(self.g.p)).unwrap_or(Ty::Nil);
+                        self.lambda(block, captures, *uses_self, Some(&me))
+                    }
+                    _ => self.typed(x),
+                }));
                 self.with_block(block, |_, b| {
                     a.extend(b.map(|b| format!("&mut {b}")));
                     format!("{head}({})", a.join(", "))
@@ -390,7 +406,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 let mut out = format!("match {s} {{\n");
                 for (c, l, body) in arms {
                     let pat = self.pattern(e, *c, *l);
-                    let b = self.inner(body);
+                    let b = self.arm(body, Self::inner);
                     out.push_str(&if b.contains('\n') { format!("{pat} => {{\n{b}\n}}\n") } else { format!("{pat} => {b},\n") });
                 }
                 out + "}"
@@ -399,7 +415,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 let v = self.val(s);
                 let mut out = format!("match {v} {{\n");
                 for (pat, body) in self.switch(&s.ty, arms) {
-                    let b = self.inner(body);
+                    let b = self.arm(body, Self::inner);
                     out.push_str(&if b.contains('\n') { format!("{pat} => {{\n{b}\n}}\n") } else { format!("{pat} => {b},\n") });
                 }
                 out + "}"
@@ -497,7 +513,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             }
             HKind::IntToFloat(a) => format!("({} as f64)", self.val(a)),
             HKind::Yield(v) => format!("blk({})", self.list(v)),
-            HKind::Lambda { block, captures, uses_self } => self.lambda(block, captures, *uses_self),
+            HKind::Lambda { block, captures, uses_self } => self.lambda(block, captures, *uses_self, None),
             HKind::CallProc(f, a) => {
                 let f = recv(self.rf(f));
                 format!("({f})({})", self.list(a))
@@ -870,11 +886,14 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         format!("{label}{head} {{\n{body}\n}}")
     }
 
-    fn lambda(&mut self, b: &HBlock, captures: &[LocalId], uses_self: bool) -> String {
+    /// `portable`: together with code that makes the same block again, from copies.
+    fn lambda(&mut self, b: &HBlock, captures: &[LocalId], uses_self: bool, portable: Option<&Ty>) -> String {
+        let mut copies = String::new();
         let mut pre = String::new();
         let old = (self.me.clone(), self.me_ty.clone());
         if let (true, Some((n, _))) = (uses_self, &old.0) {
             pre.push_str(&format!("let this = {n}.clone();\n"));
+            copies.push_str("let this = rt::parallel::Carry::carry(&this, m);\n");
             self.me = Some(("this".into(), false));
         }
         for l in captures {
@@ -882,6 +901,11 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             let n = self.name(*l);
             if v.boxed || (v.slot && v.hoisted && !v.init_nil) || !self.g.copy(&v.ty) {
                 pre.push_str(&format!("let {n} = {n}.clone();\n"));
+                copies.push_str(&format!("let {n} = rt::parallel::Carry::carry(&{n}, m);\n"));
+                if portable.is_some() {
+                    let t = self.local(*l).ty.clone();
+                    self.g.carry(&t);
+                }
             }
         }
         let ret = self.g.ty(&b.ret);
@@ -895,6 +919,11 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         (self.me, self.me_ty) = old;
         let arrow = if ret == "()" { String::new() } else { format!(" -> {ret}") };
         let f = format!("Rc::new(move |{}|{arrow} {}) as {ty}", ps.join(", "), braces(&body));
+        if let Some(of) = portable {
+            b.ptys.iter().chain([&b.ret, of]).for_each(|t| self.g.carry(t));
+            let gone: Vec<&str> = ps.iter().map(|_| "_").collect();
+            return format!("{{\n{pre}rt::parallel::portable(Rc::new(move |m: &mut rt::parallel::Memo| -> {ty} {{\n{copies}{f}\n}}), Rc::new(|{}| -> {ret} {{ unreachable!() }}) as {ty})\n}}", gone.join(", "));
+        }
         if pre.is_empty() { format!("({f})") } else { format!("{{\n{pre}{f}\n}}") }
     }
 

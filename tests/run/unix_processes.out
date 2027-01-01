@@ -1,0 +1,39 @@
+HELLO WOR LD
+true
+""
+true
+false
+nil
+red
+/
+true
+"input"
+"oops\n"
+#<Process::Status exit 4>
+false
+4
+"a  b $HOME it's\n"
+true
+"1\n2\n3\n"
+true
+#<Process::Status exit 137>
+cannot run no-such-program: there is no such program or directory
+on
+on
+true
+on
+"on"
+nil
+off
+there is no environment variable HESSON_TEST
+true
+true
+to standard output
+and 1
+2026-03-28 12:00:00 +0100
+2026-03-29 13:00:00 +0200
+CET
+CEST
+2026-03-28 11:00:00 UTC
+2026-03-29 03:30:00 +0200
+2026-10-25 02:30:00 +0200

@@ -1,0 +1,15 @@
+Wrote words.hsn
+It has no errors. `hsn run words.hsn` runs it.
+
+Where `list[9]`, `hash[:x]`, `first` or `shift` finds nothing, Ruby gives nil and Hesson raises an error.
+Write `list[9]?`, `hash[:x]?`, `first?` or `shift?` where the program counts on nil.
+
+What it prints:
+fox   ### 3
+dog   ## 2
+jumps ## 2
+again # 1
+brown # 1
+0:Fox,1:Dog,2:Jumps,3:Again,4:Brown
+14
+10 unique, 70.0% used once

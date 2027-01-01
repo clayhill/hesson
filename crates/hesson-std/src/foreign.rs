@@ -8,6 +8,7 @@
 //! - what it borrows from stays in place and is borrowed as long as the value exists;
 //! - what comes from an object that is only lent to a block is dropped when the block ends;
 //! - the generator leaves out functions that could store such a value somewhere else.
+use crate::thread::{id, retry, InUse};
 use crate::{error, Array, Hash, Str, Sym};
 use std::any::Any;
 use std::cell::{Ref, RefCell, RefMut};
@@ -20,6 +21,58 @@ struct Held<T> {
     owners: RefCell<Option<Owners>>,
     /// Blocks that this value may not outlive
     scopes: Vec<Rc<Scope>>,
+    /// The only thread that may use it, or 0 if it does not matter
+    home: i64,
+    in_use: InUse,
+}
+impl<T> Held<T> {
+    fn away(&self) -> bool {
+        self.home != 0 && self.home != id()
+    }
+}
+impl<T> Drop for Held<T> {
+    fn drop(&mut self) {
+        if self.away() {
+            // Its destructor must not run here either, so it is never freed
+            std::mem::forget(self.slot.replace(Slot::Gone("")));
+        }
+    }
+}
+
+/// Finds out whether a type may go to another thread: the method below needs `Send`, and
+/// without it the one of the trait is left.
+pub struct Probe<T>(std::marker::PhantomData<T>);
+impl<T> Probe<T> {
+    pub fn of(_: &T) -> Probe<T> {
+        Probe(std::marker::PhantomData)
+    }
+}
+impl<T: Send> Probe<T> {
+    pub fn travels(&self) -> bool {
+        true
+    }
+}
+pub trait StaysHere {
+    fn travels(&self) -> bool {
+        false
+    }
+}
+impl<T> StaysHere for Probe<T> {}
+
+/// `foreign!(own, value)` or `foreign!(held, value, &owners)`: a handle that other threads can
+/// use, if the type allows that.
+#[macro_export]
+macro_rules! foreign {
+    ($how:ident, $v:expr $(, $o:expr)?) => {{
+        #[allow(unused_imports)]
+        use $crate::StaysHere as _;
+        let v = $v;
+        let travels = $crate::foreign!(@probe $how, v).travels();
+        $crate::Foreign::$how(v $(, $o)?).travels(travels)
+    }};
+    (@probe held_ref, $v:ident) => { $crate::Probe::of(&*$v) };
+    (@probe held_mut, $v:ident) => { $crate::Probe::of(&*$v) };
+    (@probe $how:ident, $v:ident) => { $crate::Probe::of(&$v) };
 }
 
 enum Slot<T> {
@@ -44,11 +97,11 @@ trait Close {
 }
 impl<T> Close for Held<T> {
     fn close(&self) {
-        match self.slot.try_borrow_mut() {
-            Ok(mut s) => *s = Slot::Gone(""),
+        match retry(&self.in_use, || self.slot.try_borrow_mut().ok()) {
+            Some(mut s) => *s = Slot::Gone(""),
             // Newer values, which could borrow from this one, are closed already. So this is a
             // bug, and going on would not be safe
-            Err(_) => std::process::abort(),
+            None => std::process::abort(),
         }
         self.owners.take();
     }
@@ -89,12 +142,30 @@ impl<T> Foreign<T> {
     where
         T: 'static,
     {
-        let held = Rc::new(Held { slot: RefCell::new(slot), owners: RefCell::new(owners), scopes });
+        let held = Rc::new(Held { slot: RefCell::new(slot), owners: RefCell::new(owners), scopes, home: id(), in_use: InUse::default() });
         for s in &held.scopes {
             let weak: Weak<dyn Close> = Rc::<Held<T>>::downgrade(&held);
             s.0.borrow_mut().push(weak);
         }
         Foreign(held)
+    }
+    /// For `foreign!`, right after making one
+    pub fn travels(mut self, yes: bool) -> Self {
+        // A value in a scope is known there already, and stays
+        if let (true, Some(h)) = (yes, Rc::get_mut(&mut self.0)) {
+            h.home = 0;
+        }
+        self
+    }
+    /// For [`crate::waiting_with`]
+    pub fn in_use(&self) -> &InUse {
+        &self.0.in_use
+    }
+    #[track_caller]
+    fn check(&self) {
+        if self.0.away() {
+            error("ThreadError", format!("this {} can only be used by the thread that made it", kind::<T>()));
+        }
     }
     pub fn own(v: T) -> Self
     where
@@ -122,7 +193,8 @@ impl<T> Foreign<T> {
     }
     #[track_caller]
     pub fn get(&self) -> Ref<'_, T> {
-        let Ok(r) = self.0.slot.try_borrow() else { busy::<T>() };
+        self.check();
+        let Some(r) = retry(&self.0.in_use, || self.0.slot.try_borrow().ok()) else { busy::<T>() };
         Ref::map(r, |s| match s {
             Slot::Own(v) => v,
             // Safety: the owners keep it alive, or `lend` clears the slot in time
@@ -133,7 +205,8 @@ impl<T> Foreign<T> {
     }
     #[track_caller]
     pub fn get_mut(&self) -> RefMut<'_, T> {
-        let Ok(r) = self.0.slot.try_borrow_mut() else { busy::<T>() };
+        self.check();
+        let Some(r) = retry(&self.0.in_use, || self.0.slot.try_borrow_mut().ok()) else { busy::<T>() };
         RefMut::map(r, |s| match s {
             Slot::Own(v) => v,
             Slot::Ref(_) => error("RuntimeError", format!("this {} belongs to another object and cannot be changed", kind::<T>())),
@@ -144,7 +217,8 @@ impl<T> Foreign<T> {
     /// Move the value out, for a Rust method that uses it up.
     #[track_caller]
     pub fn take(&self, by: &'static str) -> T {
-        let Ok(mut r) = self.0.slot.try_borrow_mut() else { busy::<T>() };
+        self.check();
+        let Some(mut r) = retry(&self.0.in_use, || self.0.slot.try_borrow_mut().ok()) else { busy::<T>() };
         match std::mem::replace(&mut *r, Slot::Gone(by)) {
             Slot::Own(v) => v,
             Slot::Gone(by) => {

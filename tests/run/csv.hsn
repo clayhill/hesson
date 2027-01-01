@@ -1,0 +1,31 @@
+require "csv"
+
+text = <<~END
+  name,city,age
+  Ann,"New York, NY",31
+  "Bo ""the boss""",Gent,
+
+  Cy
+END
+people = CSV.parse(text, headers: true)
+puts people.size, people.headers.inspect, people["city"].inspect
+people.each { |row| puts "#{row["name"]}|#{row["city"]}|#{row["age"]}" }
+puts people.map { |row| row["age"].to_i? || 0 }.sum
+puts people[0]["nope"]?.inspect, people[1].to_h
+print people.to_csv
+begin
+  people[0]["nope"]
+rescue e : KeyError
+  puts e.message
+end
+
+p CSV.parse("a;b\r\n1;\"two\nlines\"\r\n", col_sep: ";"), CSV.parse(""), "x,y".parse_csv
+print ["a", 1, nil, "b,c", " d", 2.5].to_csv, [""].to_csv
+print CSV.generate { |csv| csv << ["id", "name"]; csv << [1, "Ann"] }
+["\"a", "a\"b", "x\n\"a\"b"].each do |bad|
+  begin
+    CSV.parse(bad)
+  rescue e : CSV::MalformedCSVError
+    puts e.message
+  end
+end

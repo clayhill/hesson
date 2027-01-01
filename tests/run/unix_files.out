@@ -1,0 +1,55 @@
+true
+true
+"one\ntwo\n3\nending"
+["one", "two", "3", "ending"]
+16
+ONE
+TWO
+3
+ENDING
+"one\n"
+"two\n"
+"3\nending"
+nil
+true
+#<File a.txt (closed)>
+["src/deep/y.rb", "src/x.rb"]
+["src/deep/er/z.hsn", "a.txt"]
+["deep", "x.rb"]
+["src/x.rb"]
+[]
+["src/deep/"]
+[".hidden", "deep", "x.rb"]
+true
+false
+true
+false
+9
+false
+true
+true
+#<CSV::Row {"n" => "1", "m" => "x"}>
+[["n", "m"], ["1", "x"]]
+W, [time]  WARN -- demo: loud
+E, [time] ERROR -- demo: broken (ArgumentError)
+FATAL: [1, 2]
+false
+true
+IOError: cannot read nope: there is no such file or directory
+IOError: cannot open src: it is a directory
+ArgumentError: a file opens with mode "r", "w" or "a", not "x"
+IOError: a.txt is not open for writing
+IOError: a.txt is closed
+IOError: cannot create src: it already exists
+IOError: cannot delete nope: there is no such file or directory
+ArgumentError: a.txt and ./a.txt are the same file
+ArgumentError: cannot copy src into itself
+ArgumentError: nope is not a directory
+"a/b/c"
+"/a"
+"b"
+"b"
+".gz"
+"/a/c/d"
+true
+true

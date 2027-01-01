@@ -1,0 +1,20 @@
+errors
+  [32m✓[0m a
+  [31m✗ b[0m
+  [31m✗ c[0m
+  [31m✗ d[0m
+  [31m✗ e[0m
+
+1) errors b
+    expected the block to raise IndexError, but it raised #<Small: x>
+
+2) errors c
+    expected the block to raise StandardError, but it raised nothing
+
+3) errors d
+    expected the block not to raise StandardError, but it raised #<RuntimeError: no>
+
+4) errors e
+    expected the block to raise StandardError with "yes", but it raised #<RuntimeError: no>
+
+5 examples, 4 failures

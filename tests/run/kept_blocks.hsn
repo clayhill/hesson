@@ -1,0 +1,15 @@
+def later(&block : Int -> Nil)
+  Thread.new { block.call(1) }.join
+end
+def twice(&block)
+  f = ->(x : Int) { block.call(x) + yield(x) }
+  f.call(2)
+end
+def maybe(n : Int, &block : Int -> Int)
+  return 0 unless block_given?
+  [n].map { |x| Thread.new { yield x } }.map(&:value).sum
+end
+later { |x| puts x }
+puts twice { |x| x * 10 }
+puts maybe(4) { |x| x + 1 }
+puts maybe(4)

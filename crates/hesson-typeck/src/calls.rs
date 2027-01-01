@@ -70,7 +70,7 @@ impl Checker {
         };
         // `block.call(x)` in a method that takes `&block`
         if let (K::Ident(n), "call") = (&r.kind, c.name.as_str()) {
-            let own = fx.def.as_ref().and_then(|d| d.block.as_ref()).is_some_and(|b| !b.captured && b.name == *n);
+            let own = fx.def.as_ref().is_some_and(|d| !self.keeps_block(d) && d.block.as_ref().is_some_and(|b| b.name == *n));
             if own && fx.find(n).is_none() {
                 let mut args = vec![];
                 for a in &c.args {
@@ -472,11 +472,22 @@ impl Checker {
                 _ => {}
             }
         }
+        // `[a, b].min` needs no list
+        if let (HKind::Array(items), "min" | "max") = (&recv.kind, name) {
+            let plain = |t: &Ty| t.is(INT) || t.is(FLOAT);
+            if items.len() > 1 && site.args.is_empty() && site.block.is_none() && items.iter().all(|i| plain(&self.shallow(&i.ty))) {
+                let pick = format!("__{name}_of");
+                let mut items = items.clone().into_iter();
+                let first = items.next().unwrap();
+                return items.try_fold(first, |a, b| self.call_name_done(fx, &pick, vec![a, b], sp));
+            }
+        }
         // The number of groups decides what `scan` returns
         if name == "scan" && ty.is(STR) && site.args.len() == 1 {
             if let AVal::Ast(e) = &site.args[0].val {
-                if self.pattern(fx, e).is_some_and(|p| hesson_syntax::lexer::groups(&p) > 0) {
-                    let site = CallSite { name: "__scan_groups".into(), ..site.clone() };
+                if let Some(p) = self.pattern(fx, e).filter(|p| hesson_syntax::lexer::groups(p) > 0) {
+                    let name = if hesson_syntax::lexer::groups_can_miss(&p) { "__scan_some" } else { "__scan_groups" };
+                    let site = CallSite { name: name.into(), ..site.clone() };
                     return self.send_exact(fx, recv, &site);
                 }
             }
@@ -817,11 +828,23 @@ impl Checker {
             AVal::Done(h) => Ok(h.clone()),
             AVal::Ast(e) => {
                 let h = self.ex(fx, e, want.map_or(Want::Any, Want::Ty))?;
+                let h = self.as_class(fx, h, want)?;
                 if let Ty::Meta(t) = &h.ty {
                     return err(e.span, format!("the class {} cannot be used as a value", self.show(t)));
                 }
                 Ok(h)
             }
+        }
+    }
+
+    /// The name of a class, for a parameter that is declared as `Class`.
+    pub fn as_class(&mut self, fx: &mut Fx, h: HExpr, want: Option<&Ty>) -> R<HExpr> {
+        match &h.ty {
+            Ty::Meta(t) if want.is_some_and(|w| matches!(self.shallow(w), Ty::Con(k, _) if k == self.by_name["Class"])) => {
+                let c = self.class_of(t);
+                self.class_value(fx, c, h.span)
+            }
+            _ => Ok(h),
         }
     }
 
@@ -1197,15 +1220,21 @@ impl Checker {
             }
             return err(sp, format!("no superclass defines `{}`", d.name));
         }
+        // `super(name, &block)`
+        let given = args.and_then(|a| a.iter().find(|a| a.name.as_deref() == Some("&"))).map(|a| a.value.clone());
         let args = match args {
-            Some(a) => a.iter().map(|a| CArg { name: a.name.clone(), splat: a.splat, val: AVal::Ast(a.value.clone()) }).collect(),
+            Some(a) => a.iter().filter(|a| a.name.as_deref() != Some("&")).map(|a| CArg { name: a.name.clone(), splat: a.splat, val: AVal::Ast(a.value.clone()) }).collect(),
             None => d.params.iter().map(|p| CArg { name: p.rest.then(|| "**".into()), splat: p.splat, val: AVal::Ast(Expr::new(K::Ident(p.name.clone()), sp)) }).collect(),
         };
+        let has = given.is_some() || match &d.block {
+            Some(b) if self.keeps_block(&d) => fx.find(&b.name).is_some_and(|l| self.shallow(&fx.locals[l].ty) != Ty::Nil),
+            _ => fx.inst.is_some_and(|i| self.insts[i].block.is_some()),
+        };
         let fwd = Block { params: vec![], body: vec![], span: sp, forward: Some(Box::new(match &d.block {
-            Some(b) if b.captured => Expr::new(K::Ident(b.name.clone()), sp),
+            _ if given.is_some() => given.unwrap(),
+            Some(b) if self.keeps_block(&d) => Expr::new(K::Ident(b.name.clone()), sp),
             _ => Expr::new(K::Yield(vec![]), sp),
         })) };
-        let has = fx.inst.is_some_and(|i| self.insts[i].block.is_some());
         let recv = if fx.on_self { None } else {
             fx.use_self();
             Some(hx(HKind::SelfRef, t.clone(), sp))
@@ -1396,8 +1425,11 @@ impl Checker {
             }
         }
         if fit.len() > 1 {
+            let class = Ty::Con(self.by_name["Class"], vec![]);
+            let takes_class = fit.iter().flat_map(|(c, _)| &c.0.params).any(|p| matches!(&p.ty, Some(t) if matches!(&t.kind, TypeExprKind::Named(n, _) if n == "Class")));
             for (i, a) in site.args.iter().enumerate() {
-                done[i] = Some(self.arg(fx, &a.val, None)?);
+                let want = takes_class && matches!(&a.val, AVal::Ast(Expr { kind: K::Const(_), .. }));
+                done[i] = Some(self.arg(fx, &a.val, want.then_some(&class))?);
             }
             let mut hits = self.matching(&fit, &site.args, &done, self_ty.as_ref())?;
             if hits.is_empty() {
@@ -1572,11 +1604,55 @@ impl Checker {
                     hits.push(i);
                 }
             }
-            if !hits.is_empty() {
+            if hits.is_empty() {
+                continue;
+            }
+            // `show(x : Animal)` is closer to a Dog than `show(x)`, and `show(x : Pet)` may be
+            // closer still
+            let mut near = vec![];
+            for (i, (c, m)) in fit.iter().enumerate() {
+                if let Some(n) = self.distance(c, m, done, self_ty)? {
+                    near.push((n, i));
+                }
+            }
+            near.sort();
+            let all_plain = |i: usize| fit[i].0 .0.params.iter().all(|p| p.ty.is_none());
+            if strict && !all_plain(hits[0]) {
                 return Ok(hits);
             }
+            let near: Vec<usize> = near.into_iter().map(|n| n.1).collect();
+            hits.retain(|h| !near.contains(h));
+            return Ok(near.into_iter().chain(hits).collect());
         }
         Ok(vec![])
+    }
+
+    /// How far the classes of the arguments are from the parameter types of a version that takes
+    /// them for being a subclass. None if that is not how it takes them.
+    fn distance(&mut self, c: &Cand, m: &[Slot1], done: &[Option<HExpr>], self_ty: Option<&Ty>) -> R<Option<usize>> {
+        let mut tenv = c.1.map_or(HashMap::new(), |k| self.class_tenv(k, &c.2));
+        if let Some(t) = self_ty {
+            tenv.insert("self".into(), t.clone());
+        }
+        let scope = c.1.map_or(String::new(), |k| self.classes[k].name.clone());
+        let mut far = 0;
+        for (p, s) in c.0.params.iter().zip(m) {
+            let (Slot1::One(i), Some(t)) = (s, &p.ty) else { continue };
+            let Some(h) = &done[*i] else { continue };
+            let t = self.resolve_type(t, &scope, &mut tenv, true)?;
+            let (a, t) = (self.shallow(&h.ty), self.shallow(&t));
+            if let (Ty::Con(a, _) | Ty::Exact(a, _), Ty::Con(b, _)) = (&a, &t) {
+                if a != b && *b != OBJECT {
+                    let Some(n) = self.ancestors(*a).iter().position(|x| x == b) else { return Ok(None) };
+                    far += n + 1;
+                    continue;
+                }
+            }
+            if !self.fits(&a, &t, true, false) {
+                return Ok(None);
+            }
+        }
+        Ok((far > 0).then_some(far))
     }
 
     /// Do the argument types match the written parameter types?
@@ -1779,7 +1855,17 @@ impl Checker {
             None => self.fresh(),
         };
         let mut atys: Vec<Option<Ty>> = args.iter().map(|a| a.as_ref().map(|h| h.ty.clone())).collect();
-        let captured = d.block.as_ref().is_some_and(|b| b.captured);
+        let captured = self.keeps_block(&d);
+        if let (true, Some(f), Some(from)) = (captured, site.block.and_then(|b| b.forward.as_ref()), fx.def.clone()) {
+            let own = match &f.kind {
+                K::Yield(v) => v.is_empty(),
+                K::Ident(n) => fx.find(n).is_none() && from.block.as_ref().is_some_and(|b| b.name == *n),
+                _ => false,
+            };
+            if own && from.block.as_ref().is_some_and(|b| !b.name.is_empty()) && self.keep_blocks.insert(Rc::as_ptr(&from)) {
+                return Err(Stop::Restart);
+            }
+        }
         let mut proc_ty = None;
         if captured {
             let t = match (site.block, &sig) {
@@ -1796,6 +1882,8 @@ impl Checker {
                             return Err(Stop::Restart);
                         }
                         n = *most;
+                    } else if let Some(Some(Ty::Proc(p, _))) = b.forward.as_ref().map(|f| self.forwarded(fx, f)).transpose()? {
+                        n = p.len() - self.own_self(&p).is_some() as usize;
                     }
                     let mut ps: Vec<Ty> = (0..n).map(|_| self.fresh()).collect();
                     // The block may be run by `instance_eval` later, which decides its `self`
@@ -2072,6 +2160,11 @@ impl Checker {
     }
 
     /// The type of the proc in `&handler`, unless it is the block of this method.
+    /// Does this method use its block as a value, and not only to run it?
+    pub fn keeps_block(&self, d: &Rc<Def>) -> bool {
+        d.block.as_ref().is_some_and(|b| b.captured) || self.keep_blocks.contains(&Rc::as_ptr(d))
+    }
+
     fn forwarded(&mut self, fx: &mut Fx, f: &Expr) -> R<Option<Ty>> {
         if matches!(&f.kind, K::Yield(_)) || matches!(&f.kind, K::Call(c) if c.name == "method") {
             return Ok(None);

@@ -6,7 +6,30 @@ use std::rc::Rc;
 /// A shared hash that remembers insertion order.
 pub struct Hash<K, V>(Rc<Inner<K, V>>);
 
-type Default<K, V> = Rc<dyn Fn(Hash<K, V>, K) -> V>;
+type Block<K, V> = Rc<dyn Fn(Hash<K, V>, K) -> V>;
+
+/// What a missing key gives
+enum Default<K, V> {
+    Value(V),
+    Block(Block<K, V>),
+}
+impl<K, V: Clone> Clone for Default<K, V> {
+    fn clone(&self) -> Self {
+        match self {
+            Default::Value(v) => Default::Value(v.clone()),
+            Default::Block(b) => Default::Block(b.clone()),
+        }
+    }
+}
+impl<K, V: Clone> Default<K, V> {
+    #[inline(never)]
+    fn give(&self, h: &Hash<K, V>, k: K) -> V {
+        match self {
+            Default::Value(v) => v.clone(),
+            Default::Block(b) => b(h.clone(), k),
+        }
+    }
+}
 
 struct Inner<K, V> {
     data: RefCell<Data<K, V>>,
@@ -33,15 +56,17 @@ impl<K: Clone + Eq + std::hash::Hash, V: Clone> Hash<K, V> {
     pub fn new() -> Self {
         Self::make(None)
     }
-    pub fn with_default(v: V) -> Self
-    where
-        K: 'static,
-        V: 'static,
-    {
-        Self::make(Some(Rc::new(move |_, _| v.clone())))
+    pub fn with_default(v: V) -> Self {
+        Self::make(Some(Default::Value(v)))
     }
-    pub fn with_proc(f: Default<K, V>) -> Self {
-        Self::make(Some(f))
+    pub fn with_proc(f: Block<K, V>) -> Self {
+        Self::make(Some(Default::Block(f)))
+    }
+    pub(crate) fn default_value(&self) -> Option<&V> {
+        match &self.0.default {
+            Some(Default::Value(v)) => Some(v),
+            _ => None,
+        }
     }
     pub fn of<const N: usize>(items: [(K, V); N]) -> Self {
         let h = Self::new();
@@ -66,7 +91,7 @@ impl<K: Clone + Eq + std::hash::Hash, V: Clone> Hash<K, V> {
             return v;
         }
         match &self.0.default {
-            Some(f) => f(self.clone(), k),
+            Some(d) => d.give(self, k),
             None => {
                 // Only simple keys can be shown from here
                 let any: &dyn std::any::Any = &k;
@@ -85,7 +110,7 @@ impl<K: Clone + Eq + std::hash::Hash, V: Clone> Hash<K, V> {
     }
     /// The value or the default; None if there is neither.
     pub fn get(&self, k: K) -> Option<V> {
-        self.at(&k).or_else(|| self.0.default.as_ref().map(|f| f(self.clone(), k)))
+        self.at(&k).or_else(|| self.0.default.as_ref().map(|d| d.give(self, k)))
     }
     pub fn set(&self, k: K, v: V) {
         let mut d = self.0.data.borrow_mut();

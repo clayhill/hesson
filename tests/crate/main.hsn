@@ -77,3 +77,15 @@ puts problem.to_s, problem.empty?, problem.too_long?, problem.as_too_long, probl
 puts TinyBox.total([1, 2, 3])
 p copy.into_words
 puts TinyBox::Shelf.default.label.empty?
+
+# A call that waits lets the other threads go on
+start = Process.clock_gettime
+p 8.times.map { |i| Thread.new { TinyBox.wait(100 + i) } }.map { |t| t.value }.sum
+puts Process.clock_gettime - start < 0.5
+# An object that another thread is using is waited for
+p 3.times.map { |i| Thread.new { shelf.wait_for("w#{i}", 5) } }.map { |t| t.value }.sort, shelf.size
+local = TinyBox::Local.new
+local.add
+other = Thread.new { local.add }
+other.report_on_exception = false
+puts message { other.value }, local.add

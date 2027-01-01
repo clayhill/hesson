@@ -7,4 +7,4 @@ pub mod parser;
 pub mod source;
 
 pub use diag::Diag;
-pub use source::{SourceFile, SourceMap, Span};
+pub use source::{canonical, SourceFile, SourceMap, Span};

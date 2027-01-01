@@ -1,0 +1,27 @@
+# The value of a block next to nil
+def try(&)
+  yield
+rescue e
+  puts "caught #{e.message}"
+end
+p try { 1 }, try { "a" }, try { [1.5].first? }
+try { raise "one" }
+try { puts "fine" }
+
+def maybe(yes, &)
+  yes ? yield : nil
+end
+p maybe(true) { 3 }, maybe(false) { 3 }
+
+# A version for the parent class goes before one that takes anything
+class Animal
+end
+class Dog < Animal
+end
+class Puppy < Dog
+end
+def show(x : Animal) = "animal"
+def show(x) = "anything"
+def close(x : Animal) = "animal"
+def close(x : Dog) = "dog"
+puts show(Puppy.new), show(Animal.new), show(1), close(Puppy.new), close(Animal.new)

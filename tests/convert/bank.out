@@ -1,0 +1,19 @@
+Wrote bank.hsn
+The code that runs has no errors.
+
+Nothing in this file calls Transaction#amount=, Transaction#kind=, Transaction#note=, Transaction#to_a, Transaction#members, Transaction#inspect.
+Hesson checks a method when something calls it, or when you give its parameters types.
+
+Where `list[9]`, `hash[:x]`, `first` or `shift` finds nothing, Ruby gives nil and Hesson raises an error.
+Write `list[9]?`, `hash[:x]?`, `first?` or `shift?` where the program counts on nil.
+
+What it prints:
+Bob: need 80.00 more (80.0)
+ArgumentError: amount must be positive
+1. +   50.00  deposit
+2. -   30.00  rent
+Ann
+2
+true
+80.0
+deposit=1, withdraw=1

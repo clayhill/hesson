@@ -23,8 +23,21 @@ pub fn parse_with_locals(sm: &SourceMap, file: u32, locals: &[String]) -> R<Vec<
     parse_range(&text, file, 0, text.len(), locals)
 }
 
+/// Parse the next line of a console. Its variables are added to those of the lines before.
+pub fn parse_next(sm: &SourceMap, file: u32, locals: &mut Vec<String>) -> R<Vec<Expr>> {
+    let text = sm.file(file).text.clone();
+    let (body, mut names) = parse_all(&text, file, 0, text.len(), locals)?;
+    names.sort();
+    *locals = names;
+    Ok(body)
+}
+
 /// Parse a slice of a file, keeping spans relative to the whole file.
 pub fn parse_range(text: &str, file: u32, lo: usize, hi: usize, locals: &[String]) -> R<Vec<Expr>> {
+    parse_all(text, file, lo, hi, locals).map(|r| r.0)
+}
+
+fn parse_all(text: &str, file: u32, lo: usize, hi: usize, locals: &[String]) -> R<(Vec<Expr>, Vec<String>)> {
     let mut p = Parser {
         toks: lex(text, file, lo, hi)?,
         pos: 0,
@@ -36,7 +49,7 @@ pub fn parse_range(text: &str, file: u32, lo: usize, hi: usize, locals: &[String
     };
     let body = p.stmts(&[])?;
     match p.tok() {
-        Tok::Eof => Ok(body),
+        Tok::Eof => Ok((body, p.locals.swap_remove(0).into_iter().collect())),
         _ => p.unexpected("a statement"),
     }
 }
@@ -179,9 +192,11 @@ impl<'a> Parser<'a> {
         let mut e = self.stmt_base()?;
         loop {
             if self.kw("if") {
+                self.skip_nl();
                 let c = self.expr_stmt()?;
                 e = self.mk(lo, K::If(Box::new(c), vec![e], vec![]));
             } else if self.kw("unless") {
+                self.skip_nl();
                 let c = self.expr_stmt()?;
                 e = self.mk(lo, K::If(Box::new(c), vec![], vec![e]));
             } else if self.is_kw("while") || self.is_kw("until") {
@@ -1395,12 +1410,12 @@ impl<'a> Parser<'a> {
                     return self.unexpected("`self`");
                 }
                 self.locals.push(HashSet::new());
-                let body = self.fresh(false, |p| p.stmts(&["end"]));
+                let body = self.fresh(false, |p| p.stmts(&["end"]))?;
                 self.locals.pop();
                 self.expect_end(lo, "class")?;
                 let mut private = false;
                 let mut out = vec![];
-                for e in body? {
+                for e in body {
                     let (d, hide) = match e.kind {
                         K::Private(None) => {
                             private = true;
@@ -1410,7 +1425,7 @@ impl<'a> Parser<'a> {
                         kind => (Expr { kind, span: e.span }, private),
                     };
                     let K::Def(d) = d.kind else {
-                        return Err(Diag::new(e.span, "only methods can be defined in `class << self`"));
+                        return Err(Diag::new(e.span, "only methods can be defined in `class << self`").help("for a value of the class itself, use a class variable: `def self.limit = @@limit`"));
                     };
                     out.push(Expr::new(K::Def(Rc::new(Def { on_self: true, vis: if hide { Vis::Private } else { Vis::Public }, ..(*d).clone() })), e.span));
                 }
@@ -1536,10 +1551,10 @@ impl<'a> Parser<'a> {
             extern_ = Some(self.template()?);
         }
         self.locals.push(HashSet::new());
-        let body = self.fresh(false, |p| p.stmts(&["end"]));
+        let body = self.fresh(false, |p| p.stmts(&["end"]))?;
         self.locals.pop();
         self.expect_end(lo, if module { "module" } else { "class" })?;
-        let class = self.mk(lo, K::Class(Rc::new(ClassDecl { name, span: sp, params, superclass, body: body?, module, abstract_, extern_ })));
+        let class = self.mk(lo, K::Class(Rc::new(ClassDecl { name, span: sp, params, superclass, body, module, abstract_, extern_ })));
         Ok(match base {
             Some(b) => self.mk(lo, K::Block(vec![b, class])),
             None => class,
@@ -1617,7 +1632,9 @@ impl<'a> Parser<'a> {
             } else {
                 let rest = self.op("**");
                 let splat = self.op("*");
-                let (n, ivar, colon) = match self.next() {
+                // `def start(*)` takes anything and ignores it
+                let unnamed = (rest || splat) && (self.is_op(",") || self.is_op(")"));
+                let (n, ivar, colon) = match if unnamed { Tok::Ident(if rest { "__options" } else { "__others" }.into()) } else { self.next() } {
                     Tok::Ident(n) => (n, false, false),
                     Tok::Label(n) => (n, false, true),
                     Tok::IVar(n) => (n, true, false),

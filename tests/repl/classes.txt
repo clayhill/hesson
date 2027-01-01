@@ -1,0 +1,16 @@
+class Dog
+  attr_reader :name
+  def initialize(@name); end
+  def speak = "#{name} says woof"
+end
+d = Dog.new("Rex")
+d.speak
+class Dog
+  def speak = "#{name} says nothing"
+end
+d.speak
+d.bark
+require "json"
+JSON.generate({"a" => [1, 2]})
+"2026-12-30" =~ /\d+/
+Integer("x")

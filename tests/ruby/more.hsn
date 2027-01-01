@@ -1,0 +1,64 @@
+# A second extension in the same Ruby program, with classes outside a module
+require "json"
+puts "loading"
+LOG = [] of String
+
+class Animal
+  attr_reader :name
+  def initialize(@name : String)
+  end
+end
+class Dog < Animal
+  def initialize
+    super("dog")
+  end
+end
+class Counter
+  include Enumerable
+  def initialize(@n : Int, *@extra : Int)
+  end
+  def each(&block : Int -> Nil)
+    @n.times { |i| yield i }
+  end
+  def size = @n
+end
+def animals : Array(Animal) = [Dog.new, Animal.new("cat")]
+def names(xs : Array(Animal)) = xs.map(&:name)
+def squares(n : Int) : Array(Int)
+  ts = (1..n).map { |i| Thread.new { sleep 0.01; i * i } }
+  ts.map(&:value)
+end
+def split(n : Int) = Parallel.map((1..n).to_a) { |i| i * 2 }
+def queue(n : Int) : Int
+  q = Queue(Int).new
+  t = Thread.new { n.times { |i| q << i } }
+  s = 0
+  n.times { s += q.pop }
+  t.join
+  s
+end
+def later(&block : Int -> Nil)
+  Thread.new { block.call(1) }.join
+  nil
+end
+def log(x : String) : Int
+  LOG << x
+  LOG.size
+end
+def cleanup(&block : -> Nil)
+  yield
+ensure
+  puts "cleaned"
+end
+def json(s : String) : Hash(String, Int) = JSON.parse(s).as_h.transform_values(&:as_i)
+def quit = exit(3)
+def boom : Nil
+  raise "boom"
+end
+def deep(n : Int) : Int = n == 0 ? 0 : 1 + deep(n - 1)
+def nested(h : Hash(Symbol, Array({String, Float?}))) = h
+def either(x : Dog | Int) = x
+def opts(a : Int, b : Int = a * 2, *rest : Int) = [a, b, rest.sum]
+def big = 2 ** 62
+def made : Thread = Thread.new { }
+private def hidden(x : Int) = x

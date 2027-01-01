@@ -1,0 +1,2377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="hsn doc">
+<title>The Hesson library</title>
+<style>
+:root {
+  --page: #fff; --text: #2a242b; --soft: #665c68; --line: #e0d8e0; --code: #f6f3f6;
+  --link: #2f6577; --mark: #f4e4d1;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #1e1a20; --text: #e8e2e8; --soft: #afa4b1; --line: #443b46; --code: #28232b;
+    --link: #92c1cd; --mark: #4a3c36;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0 auto; max-width: 66rem; padding: 0 1.25rem 4rem; background: var(--page); color: var(--text); font: 1rem/1.6 system-ui, sans-serif; display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0 3rem; }
+a { color: var(--link); text-underline-offset: .15em; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+nav { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding: 1.5rem .25rem; font-size: .9375rem; }
+nav ul { list-style: none; margin: 1rem 0 0; padding: 0; }
+nav li { margin-bottom: .25rem; overflow-wrap: anywhere; }
+nav a { color: var(--soft); text-decoration: none; }
+nav a:hover { color: var(--link); text-decoration: underline; }
+label { display: block; color: var(--soft); }
+input { width: 100%; margin-top: .25rem; padding: .35rem .5rem; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 4px; }
+h1 { font-size: 1.75rem; line-height: 1.25; margin: 1.5rem 0 1rem; }
+h2 { font-size: 1.3rem; line-height: 1.3; margin: 3rem 0 .5rem; padding-top: 1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+h3 { font-size: 1rem; margin: 1.75rem 0 .5rem; color: var(--soft); font-weight: 600; }
+h4, h5, h6 { font-size: 1rem; margin: 1rem 0 .25rem; }
+p { margin: .5rem 0; max-width: 44rem; }
+code, pre { font-family: var(--mono); font-size: .875rem; }
+p code, li code, dd code { background: var(--code); padding: .1em .3em; border-radius: 3px; }
+pre { background: var(--code); padding: .75rem 1rem; overflow-x: auto; line-height: 1.5; border-radius: 4px; }
+pre code { background: none; padding: 0; }
+dl { margin: 0; }
+dt { padding: .15rem 0 .15rem 1.5rem; text-indent: -1.5rem; overflow-wrap: anywhere; scroll-margin-top: 1rem; }
+dt:target, h2:target { background: var(--mark); }
+dt code a { color: inherit; text-decoration-color: var(--line); }
+dt code a:hover { color: var(--link); text-decoration-color: currentColor; }
+dd { margin: 0 0 .75rem 1.5rem; }
+dd p:first-child { margin-top: 0; }
+.found, .above, .needs { color: var(--soft); }
+.nothing { color: var(--soft); }
+[hidden] { display: none !important; }
+@media (max-width: 46rem) {
+  body { display: block; }
+  nav { position: static; max-height: none; padding-bottom: 0; }
+  nav ul { columns: 2; max-height: 12rem; overflow-y: auto; }
+}
+</style>
+</head>
+<body>
+<nav aria-label="Classes">
+<label>Find a method<input id="find" type="search" autocomplete="off" spellcheck="false"></label>
+<ul>
+<li><a href="#everywhere">Everywhere</a></li>
+<li><a href="#ArgumentError">ArgumentError</a></li>
+<li><a href="#Array">Array</a></li>
+<li><a href="#AssertionError">AssertionError</a></li>
+<li><a href="#Bool">Bool</a></li>
+<li><a href="#CSV">CSV</a></li>
+<li><a href="#CSV::MalformedCSVError">CSV::MalformedCSVError</a></li>
+<li><a href="#CSV::Reader">CSV::Reader</a></li>
+<li><a href="#CSV::Row">CSV::Row</a></li>
+<li><a href="#CSV::Table">CSV::Table</a></li>
+<li><a href="#Class">Class</a></li>
+<li><a href="#ClosedQueueError">ClosedQueueError</a></li>
+<li><a href="#Comparable">Comparable</a></li>
+<li><a href="#ConditionVariable">ConditionVariable</a></li>
+<li><a href="#Date">Date</a></li>
+<li><a href="#Date::Error">Date::Error</a></li>
+<li><a href="#Dir">Dir</a></li>
+<li><a href="#ENV">ENV</a></li>
+<li><a href="#EmptyError">EmptyError</a></li>
+<li><a href="#Enumerable">Enumerable</a></li>
+<li><a href="#Exception">Exception</a></li>
+<li><a href="#File">File</a></li>
+<li><a href="#FileUtils">FileUtils</a></li>
+<li><a href="#Float">Float</a></li>
+<li><a href="#FloatRange">FloatRange</a></li>
+<li><a href="#HTTP">HTTP</a></li>
+<li><a href="#HTTP::Agent">HTTP::Agent</a></li>
+<li><a href="#HTTP::Client">HTTP::Client</a></li>
+<li><a href="#HTTP::Error">HTTP::Error</a></li>
+<li><a href="#HTTP::Response">HTTP::Response</a></li>
+<li><a href="#HTTP::TimeoutError">HTTP::TimeoutError</a></li>
+<li><a href="#Hash">Hash</a></li>
+<li><a href="#IOError">IOError</a></li>
+<li><a href="#IndexError">IndexError</a></li>
+<li><a href="#Int">Int</a></li>
+<li><a href="#JSON">JSON</a></li>
+<li><a href="#JSON::ParserError">JSON::ParserError</a></li>
+<li><a href="#JSON::Serializable">JSON::Serializable</a></li>
+<li><a href="#JSON::Value">JSON::Value</a></li>
+<li><a href="#KeyError">KeyError</a></li>
+<li><a href="#Logger">Logger</a></li>
+<li><a href="#MatchData">MatchData</a></li>
+<li><a href="#Math">Math</a></li>
+<li><a href="#MixedRange">MixedRange</a></li>
+<li><a href="#Mutex">Mutex</a></li>
+<li><a href="#NameError">NameError</a></li>
+<li><a href="#NilError">NilError</a></li>
+<li><a href="#NotImplementedError">NotImplementedError</a></li>
+<li><a href="#Object">Object</a></li>
+<li><a href="#Open3">Open3</a></li>
+<li><a href="#OptionParser">OptionParser</a></li>
+<li><a href="#OptionParser::InvalidArgument">OptionParser::InvalidArgument</a></li>
+<li><a href="#OptionParser::InvalidOption">OptionParser::InvalidOption</a></li>
+<li><a href="#OptionParser::MissingArgument">OptionParser::MissingArgument</a></li>
+<li><a href="#OptionParser::NeedlessArgument">OptionParser::NeedlessArgument</a></li>
+<li><a href="#OptionParser::Option">OptionParser::Option</a></li>
+<li><a href="#OptionParser::ParseError">OptionParser::ParseError</a></li>
+<li><a href="#OverflowError">OverflowError</a></li>
+<li><a href="#Parallel">Parallel</a></li>
+<li><a href="#Process">Process</a></li>
+<li><a href="#Process::Status">Process::Status</a></li>
+<li><a href="#Queue">Queue</a></li>
+<li><a href="#Range">Range</a></li>
+<li><a href="#RangeError">RangeError</a></li>
+<li><a href="#Regexp">Regexp</a></li>
+<li><a href="#RegexpError">RegexpError</a></li>
+<li><a href="#RuntimeError">RuntimeError</a></li>
+<li><a href="#Set">Set</a></li>
+<li><a href="#StandardError">StandardError</a></li>
+<li><a href="#StopIteration">StopIteration</a></li>
+<li><a href="#String">String</a></li>
+<li><a href="#StringBuilder">StringBuilder</a></li>
+<li><a href="#StringRange">StringRange</a></li>
+<li><a href="#Symbol">Symbol</a></li>
+<li><a href="#Thread">Thread</a></li>
+<li><a href="#ThreadError">ThreadError</a></li>
+<li><a href="#Time">Time</a></li>
+<li><a href="#TypeError">TypeError</a></li>
+<li><a href="#ZeroDivisionError">ZeroDivisionError</a></li>
+</ul>
+</nav>
+<main>
+<h1>The Hesson library</h1>
+<section>
+<h2 id="everywhere">Methods and macros for everywhere</h2>
+<dl>
+<dt id="::ARGV" data-name="::argv"><code>ARGV</code></dt>
+<dd>
+<p>What was written after the name of the program</p>
+</dd>
+<dt id="::PROGRAM_NAME" data-name="::program_name"><code>PROGRAM_NAME</code></dt>
+<dd>
+<p>How the program was started, as <code>$0</code> in Ruby</p>
+</dd>
+<dt id="::STDIN" data-name="::stdin"><code>STDIN</code></dt>
+<dd>
+<p>What the program reads</p>
+</dd>
+<dt id="::STDOUT" data-name="::stdout"><code>STDOUT</code></dt>
+<dd>
+<p>Where <code>puts</code> writes</p>
+</dd>
+<dt id="::STDERR" data-name="::stderr"><code>STDERR</code></dt>
+<dd>
+<p>Where <code>warn</code> writes</p>
+</dd>
+</dl>
+<dl>
+<dt id=".attr_reader" data-name=".attr_reader"><code>attr_reader(*names)</code></dt>
+<dd>
+<p><code>attr_reader :name</code> makes a method <code>name</code> that gives <code>@name</code></p>
+</dd>
+<dt id=".attr_writer" data-name=".attr_writer"><code>attr_writer(*names)</code></dt>
+<dd>
+<p><code>attr_writer :name</code> makes <code>object.name = value</code> set <code>@name</code></p>
+</dd>
+<dt id=".attr_accessor" data-name=".attr_accessor"><code>attr_accessor(*names)</code></dt>
+<dd>
+<p>Both <code>attr_reader</code> and <code>attr_writer</code></p>
+</dd>
+<dt id=".getter" data-name=".getter"><code>getter(*decls)</code></dt>
+<dd>
+<p><code>getter name : String = &quot;x&quot;</code> declares the variable and its reader; the type and the value are optional</p>
+</dd>
+<dt id=".property" data-name=".property"><code>property(*decls)</code></dt>
+<dd>
+<p><code>getter</code> with an <code>attr_writer</code></p>
+</dd>
+<dt id=".record" data-name=".record"><code>record(name, *fields)</code></dt>
+<dd>
+<p><code>record Point, x : Int, y : Int = 0</code> is a small class with value equality</p>
+</dd>
+<dt id=".assert" data-name=".assert"><code>assert(cond)</code></dt>
+<dd>
+<p>Raises an <code>AssertionError</code> with the source of the condition if it is not true</p>
+</dd>
+</dl>
+<dl>
+<dt id="#Integer" data-name="#integer"><code>Integer(text : <a href="#String">String</a>) : <a href="#Int">Int</a></code></dt>
+<dt data-name="#integer"><code>Integer(x) : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>Strict conversions: they raise where <code>to_i</code> and <code>to_f</code> give 0</p>
+</dd>
+<dt id="#Float" data-name="#float"><code><a href="#Float">Float</a>(text : <a href="#String">String</a>) : <a href="#Float">Float</a></code></dt>
+<dt data-name="#float"><code><a href="#Float">Float</a>(x) : <a href="#Float">Float</a></code></dt>
+<dt id="#String" data-name="#string"><code><a href="#String">String</a>(x) : <a href="#String">String</a></code></dt>
+<dt id="#puts" data-name="#puts"><code>puts</code></dt>
+<dt data-name="#puts"><code>puts(items : <a href="#Array">Array</a>(T))</code></dt>
+<dt data-name="#puts"><code>puts(value)</code></dt>
+<dt id="#print" data-name="#print"><code>print(value)</code></dt>
+<dt id="#p" data-name="#p"><code>p(value)</code></dt>
+<dt id="#warn" data-name="#warn"><code>warn(value)</code></dt>
+<dt id="#gets" data-name="#gets"><code>gets : <a href="#String">String</a>?</code></dt>
+<dt id="#exit" data-name="#exit"><code>exit(code : <a href="#Int">Int</a> = 0) : Never</code></dt>
+<dt id="#abort" data-name="#abort"><code>abort(message : <a href="#String">String</a>) : Never</code></dt>
+<dd>
+<p>Prints the message to standard error and ends the program with status 1</p>
+</dd>
+<dt id="#rand" data-name="#rand"><code>rand : <a href="#Float">Float</a></code></dt>
+<dt data-name="#rand"><code>rand(limit : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt data-name="#rand"><code>rand(range : <a href="#Range">Range</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="#srand" data-name="#srand"><code>srand(seed : <a href="#Int">Int</a>) : Nil</code></dt>
+<dt id="#sleep" data-name="#sleep"><code>sleep(seconds : <a href="#Float">Float</a>) : Nil</code></dt>
+<dt id="#system" data-name="#system"><code>system(command : <a href="#String">String</a>, *args : <a href="#String">String</a>, chdir : <a href="#String">String</a>? = nil, env = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>) : <a href="#Bool">Bool</a>?</code></dt>
+<dd>
+<p>Runs a program and shows what it writes. The result is true if it succeeded, false if not, and nil if it could not start. With one text the shell runs it.</p>
+</dd>
+<dt id="#raise" data-name="#raise"><code>raise(message : <a href="#String">String</a>)</code></dt>
+<dt data-name="#raise"><code>raise(error : <a href="#Exception">Exception</a>)</code></dt>
+<dt data-name="#raise"><code>raise(kind, message : <a href="#String">String</a>)</code></dt>
+<dd>
+<p>Raises a <code>RuntimeError</code>.</p>
+<p><code>raise ArgumentError, &quot;too small&quot;</code> is the same as <code>raise ArgumentError.new(&quot;too small&quot;)</code>.</p>
+</dd>
+<dt id="#loop" data-name="#loop"><code>loop(&amp;)</code></dt>
+<dd>
+<p>Runs the block until <code>break</code>. The value after <code>break</code> is the result.</p>
+</dd>
+<dt id="#block_given?" data-name="#block_given?"><code>block_given?</code></dt>
+<dd>
+<p>Did the caller of this method give a block? The compiler knows the answer for each call.</p>
+</dd>
+<dt id="#proc" data-name="#proc"><code>proc(&amp;block)</code></dt>
+<dd>
+<p>A block as a value: <code>double = proc { |x : Int| x * 2 }</code>, and then <code>double.call(4)</code>. It is the same as <code>-&gt;(x : Int) { x * 2 }</code>.</p>
+</dd>
+<dt id="#lambda" data-name="#lambda"><code>lambda(&amp;block)</code></dt>
+<dd>
+<p>The same as <code>proc</code>.</p>
+</dd>
+<dt id="#format" data-name="#format"><code>format(pattern : <a href="#String">String</a>, *values) : <a href="#String">String</a></code></dt>
+<dd>
+<p>Fills in values: <code>format(&quot;%05.1f&quot;, 3.14159)</code> is <code>&quot;003.1&quot;</code>. <code>&quot;%05.1f&quot; % 3.14159</code> does the same. The compiler checks the values against the pattern.</p>
+</dd>
+<dt id="#require" data-name="#require"><code>require(name : <a href="#String">String</a>)</code></dt>
+<dd>
+<p>Loads a file (<code>require &quot;./tools&quot;</code>), a library of Hesson (<code>require &quot;json&quot;</code>) or a crate from <code>Hesson.toml</code> (<code>require &quot;regex&quot;</code>).</p>
+</dd>
+</dl>
+</section>
+<section>
+<h2 id="ArgumentError">class ArgumentError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="Array">class Array(T)</h2>
+<h3>Class methods</h3>
+<dl>
+<dt id="Array.new" data-name="array.new"><code><a href="#Array">Array</a>.new : <a href="#Array">Array</a>(T)</code></dt>
+<dt data-name="array.new"><code><a href="#Array">Array</a>.new(size : <a href="#Int">Int</a>, value : T) : <a href="#Array">Array</a>(T)</code></dt>
+<dt data-name="array.new"><code><a href="#Array">Array</a>.new(size : <a href="#Int">Int</a>, &amp; : <a href="#Int">Int</a> -&gt; T) : <a href="#Array">Array</a>(T)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Array#[]" data-name="array#[]"><code>[](index : <a href="#Int">Int</a>) : T</code></dt>
+<dt data-name="array#[]"><code>[](range : <a href="#Range">Range</a>) : <a href="#Array">Array</a>(T)</code></dt>
+<dt data-name="array#[]"><code>[](start : <a href="#Int">Int</a>, size : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#[]?" data-name="array#[]?"><code>[]?(index : <a href="#Int">Int</a>) : T?</code></dt>
+<dt id="Array#[]=" data-name="array#[]="><code>[]=(index : <a href="#Int">Int</a>, value : T) : Nil</code></dt>
+<dt id="Array#&lt;&lt;" data-name="array#&lt;&lt;"><code>&lt;&lt;(value : T) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#size" data-name="array#size"><code>size : <a href="#Int">Int</a></code></dt>
+<dt id="Array#length" data-name="array#length"><code>length : <a href="#Int">Int</a></code></dt>
+<dt id="Array#pop?" data-name="array#pop?"><code>pop? : T?</code></dt>
+<dt id="Array#shift?" data-name="array#shift?"><code>shift? : T?</code></dt>
+<dt id="Array#insert" data-name="array#insert"><code>insert(index : <a href="#Int">Int</a>, value : T) : Nil</code></dt>
+<dt id="Array#delete_at" data-name="array#delete_at"><code>delete_at(index : <a href="#Int">Int</a>) : T?</code></dt>
+<dt id="Array#clear" data-name="array#clear"><code>clear : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#replace" data-name="array#replace"><code>replace(other : <a href="#Array">Array</a>(T)) : Nil</code></dt>
+<dt id="Array#+" data-name="array#+"><code>+(other : <a href="#Array">Array</a>(T)) : <a href="#Array">Array</a>(T)</code></dt>
+<dt data-name="array#+"><code>+(other)</code></dt>
+<dd>
+<p>Lists with other items</p>
+</dd>
+<dt id="Array#reverse" data-name="array#reverse"><code>reverse : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#shuffle" data-name="array#shuffle"><code>shuffle : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#dup" data-name="array#dup"><code>dup : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#object_id" data-name="array#object_id"><code>object_id : <a href="#Int">Int</a></code></dt>
+<dt id="Array#each" data-name="array#each"><code>each(&amp;)</code></dt>
+<dt data-name="array#each"><code>each : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#reverse_each" data-name="array#reverse_each"><code>reverse_each(&amp;)</code></dt>
+<dt id="Array#each_index" data-name="array#each_index"><code>each_index : <a href="#Array">Array</a>(<a href="#Int">Int</a>)</code></dt>
+<dt data-name="array#each_index"><code>each_index(&amp;)</code></dt>
+<dt id="Array#to_a" data-name="array#to_a"><code>to_a : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#slice" data-name="array#slice"><code>slice(start : <a href="#Int">Int</a>, size : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#map" data-name="array#map"><code>map : <a href="#Array">Array</a>(T)</code></dt>
+<dd>
+<p><code>map.with_index { |x, i| ... }</code></p>
+</dd>
+<dt id="Array#with_index" data-name="array#with_index"><code>with_index(offset : <a href="#Int">Int</a> = 0, &amp;)</code></dt>
+<dt id="Array#push" data-name="array#push"><code>push(*values : T) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#append" data-name="array#append"><code>append(*values : T) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#unshift" data-name="array#unshift"><code>unshift(value : T) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#prepend" data-name="array#prepend"><code>prepend(value : T) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#concat" data-name="array#concat"><code>concat(other : <a href="#Array">Array</a>(T)) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#pop" data-name="array#pop"><code>pop : T</code></dt>
+<dt id="Array#shift" data-name="array#shift"><code>shift : T</code></dt>
+<dt id="Array#first?" data-name="array#first?"><code>first? : T?</code></dt>
+<dt id="Array#last?" data-name="array#last?"><code>last? : T?</code></dt>
+<dt id="Array#first" data-name="array#first"><code>first : T</code></dt>
+<dt data-name="array#first"><code>first(n : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#last" data-name="array#last"><code>last : T</code></dt>
+<dt data-name="array#last"><code>last(n : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#take" data-name="array#take"><code>take(n : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#values_at" data-name="array#values_at"><code>values_at(*at : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(T)</code></dt>
+<dd>
+<p>Items at these positions; raises if one does not exist</p>
+</dd>
+<dt id="Array#product" data-name="array#product"><code>product(other)</code></dt>
+<dd>
+<p>Every pair of an item from here and one from <code>other</code></p>
+</dd>
+<dt id="Array#fill" data-name="array#fill"><code>fill(value : T) : <a href="#Array">Array</a>(T)</code></dt>
+<dt data-name="array#fill"><code>fill(value : T, start : <a href="#Int">Int</a>, count : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#slice!" data-name="array#slice!"><code>slice!(start : <a href="#Int">Int</a>, count : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(T)</code></dt>
+<dd>
+<p>Remove and return <code>count</code> items from <code>start</code></p>
+</dd>
+<dt id="Array#dig" data-name="array#dig"><code>dig(i : <a href="#Int">Int</a>)</code></dt>
+<dt data-name="array#dig"><code>dig(i : <a href="#Int">Int</a>, a)</code></dt>
+<dt data-name="array#dig"><code>dig(i : <a href="#Int">Int</a>, a, b)</code></dt>
+<dt id="Array#sample" data-name="array#sample"><code>sample : T</code></dt>
+<dt id="Array#empty?" data-name="array#empty?"><code>empty? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Array#any?" data-name="array#any?"><code>any? : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>Without a block these look for items other than nil and false</p>
+</dd>
+<dt id="Array#all?" data-name="array#all?"><code>all? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Array#none?" data-name="array#none?"><code>none? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Array#count" data-name="array#count"><code>count : <a href="#Int">Int</a></code></dt>
+<dt id="Array#fetch" data-name="array#fetch"><code>fetch(index : <a href="#Int">Int</a>) : T</code></dt>
+<dt data-name="array#fetch"><code>fetch(index : <a href="#Int">Int</a>, &amp;)</code></dt>
+<dt data-name="array#fetch"><code>fetch(index : <a href="#Int">Int</a>, default : T) : T</code></dt>
+<dt data-name="array#fetch"><code>fetch(index : <a href="#Int">Int</a>, default)</code></dt>
+<dd>
+<p>A default of another type, such as nil</p>
+</dd>
+<dt id="Array#index" data-name="array#index"><code>index(item) : <a href="#Int">Int</a>?</code></dt>
+<dt data-name="array#index"><code>index(&amp;) : <a href="#Int">Int</a>?</code></dt>
+<dt id="Array#delete" data-name="array#delete"><code>delete(item)</code></dt>
+<dt id="Array#map!" data-name="array#map!"><code>map!(&amp;)</code></dt>
+<dt id="Array#select!" data-name="array#select!"><code>select!(&amp;)</code></dt>
+<dt id="Array#reject!" data-name="array#reject!"><code>reject!(&amp;)</code></dt>
+<dt id="Array#keep_if" data-name="array#keep_if"><code>keep_if(&amp;)</code></dt>
+<dt id="Array#delete_if" data-name="array#delete_if"><code>delete_if(&amp;)</code></dt>
+<dt id="Array#sort!" data-name="array#sort!"><code>sort!</code></dt>
+<dt data-name="array#sort!"><code>sort!(&amp;)</code></dt>
+<dt id="Array#sort_by!" data-name="array#sort_by!"><code>sort_by!(&amp;)</code></dt>
+<dt id="Array#reverse!" data-name="array#reverse!"><code>reverse!</code></dt>
+<dt id="Array#-" data-name="array#-"><code>-(other : <a href="#Array">Array</a>(T)) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#&amp;" data-name="array#&amp;"><code>&amp;(other : <a href="#Array">Array</a>(T)) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#|" data-name="array#|"><code>|(other : <a href="#Array">Array</a>(T)) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#*" data-name="array#*"><code>*(times : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#compact" data-name="array#compact"><code>compact</code></dt>
+<dt id="Array#flatten" data-name="array#flatten"><code>flatten</code></dt>
+<dd>
+<p>Flattens every level of nesting</p>
+</dd>
+<dt id="Array#transpose" data-name="array#transpose"><code>transpose</code></dt>
+<dt id="Array#rotate" data-name="array#rotate"><code>rotate(n : <a href="#Int">Int</a> = 1) : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Array#each_pair_combination" data-name="array#each_pair_combination"><code>each_pair_combination(&amp;)</code></dt>
+<dt id="Array#combination" data-name="array#combination"><code>combination(n : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(<a href="#Array">Array</a>(T))</code></dt>
+<dt id="Array#permutation" data-name="array#permutation"><code>permutation : <a href="#Array">Array</a>(<a href="#Array">Array</a>(T))</code></dt>
+<dt id="Array#join" data-name="array#join"><code>join(sep : <a href="#String">String</a> = &quot;&quot;) : <a href="#String">String</a></code></dt>
+<dt id="Array#==" data-name="array#=="><code>==(other : <a href="#Array">Array</a>(T)) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Array#&lt;=&gt;" data-name="array#&lt;=&gt;"><code>&lt;=&gt;(other : <a href="#Array">Array</a>(T)) : <a href="#Int">Int</a></code></dt>
+<dt id="Array#inspect" data-name="array#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Array#to_s" data-name="array#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Array#to_json" data-name="array#to_json"><code>to_json : <a href="#String">String</a></code></dt>
+<dt id="Array#to_csv" data-name="array#to_csv"><code>to_csv(col_sep : <a href="#String">String</a> = &quot;,&quot;) : <a href="#String">String</a></code></dt>
+<dt id="Array#grep" data-name="array#grep"><code>grep(pattern : <a href="#Regexp">Regexp</a>) : <a href="#Array">Array</a>(T)</code></dt>
+<dd>
+<p>The items that match a pattern</p>
+</dd>
+</dl>
+<p class="above">More methods in <a href="#Enumerable">Enumerable</a></p>
+</section>
+<section>
+<h2 id="AssertionError">class AssertionError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="Bool">class Bool</h2>
+<h3>Methods</h3>
+<dl>
+<dt id="Bool#==" data-name="bool#=="><code>==(other : <a href="#Bool">Bool</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Bool#&amp;" data-name="bool#&amp;"><code>&amp;(other : <a href="#Bool">Bool</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Bool#|" data-name="bool#|"><code>|(other : <a href="#Bool">Bool</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Bool#^" data-name="bool#^"><code>^(other : <a href="#Bool">Bool</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Bool#to_s" data-name="bool#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Bool#inspect" data-name="bool#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Bool#to_json" data-name="bool#to_json"><code>to_json : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="CSV">class CSV</h2>
+<p class="needs"><code>require "csv"</code></p>
+<p>Fields are texts, and an empty field is &quot;&quot;. With <code>headers: true</code> the first row has the names of the columns:</p>
+<pre class="code"><code>CSV.foreach(&quot;people.csv&quot;, headers: true) { |row| puts row[&quot;name&quot;] }</code></pre>
+<h3>Class methods</h3>
+<dl>
+<dt id="CSV.new" data-name="csv.new"><code><a href="#CSV">CSV</a>.new(file : <a href="#File">File</a>?, col_sep : <a href="#String">String</a> = &quot;,&quot;)</code></dt>
+<dt id="CSV.parse" data-name="csv.parse"><code><a href="#CSV">CSV</a>.parse(text : <a href="#String">String</a>, col_sep : <a href="#String">String</a> = &quot;,&quot;) : <a href="#Array">Array</a>(<a href="#Array">Array</a>(<a href="#String">String</a>))</code></dt>
+<dt data-name="csv.parse"><code><a href="#CSV">CSV</a>.parse(text : <a href="#String">String</a>, headers : <a href="#Bool">Bool</a>, col_sep : <a href="#String">String</a> = &quot;,&quot;) : <a href="#CSV::Table">CSV::Table</a></code></dt>
+<dt id="CSV.read" data-name="csv.read"><code><a href="#CSV">CSV</a>.read(path : <a href="#String">String</a>, col_sep : <a href="#String">String</a> = &quot;,&quot;) : <a href="#Array">Array</a>(<a href="#Array">Array</a>(<a href="#String">String</a>))</code></dt>
+<dt data-name="csv.read"><code><a href="#CSV">CSV</a>.read(path : <a href="#String">String</a>, headers : <a href="#Bool">Bool</a>, col_sep : <a href="#String">String</a> = &quot;,&quot;) : <a href="#CSV::Table">CSV::Table</a></code></dt>
+<dt id="CSV.foreach" data-name="csv.foreach"><code><a href="#CSV">CSV</a>.foreach(path : <a href="#String">String</a>, col_sep : <a href="#String">String</a> = &quot;,&quot;, &amp;)</code></dt>
+<dt data-name="csv.foreach"><code><a href="#CSV">CSV</a>.foreach(path : <a href="#String">String</a>, headers : <a href="#Bool">Bool</a>, col_sep : <a href="#String">String</a> = &quot;,&quot;, &amp;)</code></dt>
+<dd>
+<p>Row by row, for files that are too large to read at once</p>
+</dd>
+<dt id="CSV.parse_line" data-name="csv.parse_line"><code><a href="#CSV">CSV</a>.parse_line(line : <a href="#String">String</a>, col_sep : <a href="#String">String</a> = &quot;,&quot;) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="CSV.generate_line" data-name="csv.generate_line"><code><a href="#CSV">CSV</a>.generate_line(fields, col_sep : <a href="#String">String</a> = &quot;,&quot;) : <a href="#String">String</a></code></dt>
+<dd>
+<p>nil becomes an empty field</p>
+</dd>
+<dt id="CSV.generate" data-name="csv.generate"><code><a href="#CSV">CSV</a>.generate(col_sep : <a href="#String">String</a> = &quot;,&quot;, &amp;) : <a href="#String">String</a></code></dt>
+<dd>
+<p><code>CSV.generate { |csv| csv &lt;&lt; [&quot;name&quot;, &quot;age&quot;] }</code></p>
+</dd>
+<dt id="CSV.open" data-name="csv.open"><code><a href="#CSV">CSV</a>.open(path : <a href="#String">String</a>, mode : <a href="#String">String</a> = &quot;w&quot;, col_sep : <a href="#String">String</a> = &quot;,&quot;, &amp;)</code></dt>
+<dd>
+<p>Writes to a file. Use &quot;a&quot; to add to the end.</p>
+</dd>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="CSV#&lt;&lt;" data-name="csv#&lt;&lt;"><code>&lt;&lt;(fields)</code></dt>
+<dt id="CSV#add_row" data-name="csv#add_row"><code>add_row(fields)</code></dt>
+<dt id="CSV#string" data-name="csv#string"><code>string : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="CSV::MalformedCSVError">class CSV::MalformedCSVError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="needs"><code>require "csv"</code></p>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="CSV::Reader">class CSV::Reader</h2>
+<p class="needs"><code>require "csv"</code></p>
+<h3>Class methods</h3>
+<dl>
+<dt id="CSV::Reader.text" data-name="csv::reader.text"><code><a href="#CSV::Reader">CSV::Reader</a>.text(text : <a href="#String">String</a>, sep : <a href="#String">String</a>) : <a href="#CSV::Reader">CSV::Reader</a></code></dt>
+<dt id="CSV::Reader.file" data-name="csv::reader.file"><code><a href="#CSV::Reader">CSV::Reader</a>.file(file : <a href="#File">File</a>, sep : <a href="#String">String</a>) : <a href="#CSV::Reader">CSV::Reader</a></code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="CSV::Reader#line" data-name="csv::reader#line"><code>line : <a href="#Int">Int</a></code></dt>
+<dt id="CSV::Reader#row" data-name="csv::reader#row"><code>row : <a href="#Array">Array</a>(<a href="#String">String</a>)?</code></dt>
+<dt id="CSV::Reader#each" data-name="csv::reader#each"><code>each(&amp;)</code></dt>
+<dt id="CSV::Reader#each_named" data-name="csv::reader#each_named"><code>each_named(&amp;)</code></dt>
+</dl>
+</section>
+<section>
+<h2 id="CSV::Row">class CSV::Row</h2>
+<p class="needs"><code>require "csv"</code></p>
+<p>A row with names</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="CSV::Row.new" data-name="csv::row.new"><code><a href="#CSV::Row">CSV::Row</a>.new(headers : <a href="#Array">Array</a>(<a href="#String">String</a>), fields : <a href="#Array">Array</a>(<a href="#String">String</a>), columns : <a href="#Hash">Hash</a>(<a href="#String">String</a>, <a href="#Int">Int</a>))</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="CSV::Row#headers" data-name="csv::row#headers"><code>headers</code></dt>
+<dt id="CSV::Row#fields" data-name="csv::row#fields"><code>fields</code></dt>
+<dt id="CSV::Row#[]" data-name="csv::row#[]"><code>[](name : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="csv::row#[]"><code>[](index : <a href="#Int">Int</a>) : <a href="#String">String</a></code></dt>
+<dd>
+<p>A row can be shorter than the first one. What is missing is &quot;&quot;.</p>
+</dd>
+<dt id="CSV::Row#[]?" data-name="csv::row#[]?"><code>[]?(name : <a href="#String">String</a>) : <a href="#String">String</a>?</code></dt>
+<dt data-name="csv::row#[]?"><code>[]?(index : <a href="#Int">Int</a>) : <a href="#String">String</a>?</code></dt>
+<dt id="CSV::Row#to_h" data-name="csv::row#to_h"><code>to_h : <a href="#Hash">Hash</a>(<a href="#String">String</a>, <a href="#String">String</a>)</code></dt>
+<dt id="CSV::Row#each" data-name="csv::row#each"><code>each(&amp;)</code></dt>
+<dt id="CSV::Row#size" data-name="csv::row#size"><code>size : <a href="#Int">Int</a></code></dt>
+<dt id="CSV::Row#to_csv" data-name="csv::row#to_csv"><code>to_csv(col_sep : <a href="#String">String</a> = &quot;,&quot;) : <a href="#String">String</a></code></dt>
+<dt id="CSV::Row#to_s" data-name="csv::row#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="CSV::Row#==" data-name="csv::row#=="><code>==(other : <a href="#CSV::Row">CSV::Row</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="CSV::Row#inspect" data-name="csv::row#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="CSV::Table">class CSV::Table</h2>
+<p class="needs"><code>require "csv"</code></p>
+<p>What <code>parse</code> and <code>read</code> return with <code>headers: true</code></p>
+<h3>Class methods</h3>
+<dl>
+<dt id="CSV::Table.new" data-name="csv::table.new"><code><a href="#CSV::Table">CSV::Table</a>.new(headers : <a href="#Array">Array</a>(<a href="#String">String</a>), rows : <a href="#Array">Array</a>(<a href="#CSV::Row">CSV::Row</a>))</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="CSV::Table#headers" data-name="csv::table#headers"><code>headers</code></dt>
+<dt id="CSV::Table#rows" data-name="csv::table#rows"><code>rows</code></dt>
+<dt id="CSV::Table#each" data-name="csv::table#each"><code>each(&amp;)</code></dt>
+<dt id="CSV::Table#[]" data-name="csv::table#[]"><code>[](index : <a href="#Int">Int</a>) : <a href="#CSV::Row">CSV::Row</a></code></dt>
+<dt data-name="csv::table#[]"><code>[](name : <a href="#String">String</a>) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dd>
+<p>A column</p>
+</dd>
+<dt id="CSV::Table#size" data-name="csv::table#size"><code>size : <a href="#Int">Int</a></code></dt>
+<dt id="CSV::Table#empty?" data-name="csv::table#empty?"><code>empty? : <a href="#Bool">Bool</a></code></dt>
+<dt id="CSV::Table#to_csv" data-name="csv::table#to_csv"><code>to_csv(col_sep : <a href="#String">String</a> = &quot;,&quot;) : <a href="#String">String</a></code></dt>
+<dt id="CSV::Table#to_s" data-name="csv::table#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="CSV::Table#inspect" data-name="csv::table#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+<p class="above">More methods in <a href="#Enumerable">Enumerable</a></p>
+</section>
+<section>
+<h2 id="Class">class Class</h2>
+<p>What <code>value.class</code> returns. <code>path</code> lists the class and the ones above it: &quot;Circle&lt;Shape&lt;Object&quot;</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="Class.new" data-name="class.new"><code><a href="#Class">Class</a>.new(path : <a href="#String">String</a>)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Class#name" data-name="class#name"><code>name : <a href="#String">String</a></code></dt>
+<dt id="Class#to_s" data-name="class#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Class#inspect" data-name="class#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Class#==" data-name="class#=="><code>==(other : <a href="#Class">Class</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Class#hash" data-name="class#hash"><code>hash : <a href="#Int">Int</a></code></dt>
+<dt id="Class#&lt;=&gt;" data-name="class#&lt;=&gt;"><code>&lt;=&gt;(other : <a href="#Class">Class</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Class#superclass" data-name="class#superclass"><code>superclass : <a href="#Class">Class</a>?</code></dt>
+</dl>
+</section>
+<section>
+<h2 id="ClosedQueueError">class ClosedQueueError &lt; <a href="#StopIteration">StopIteration</a></h2>
+<p class="above">More methods in <a href="#StopIteration">StopIteration</a></p>
+</section>
+<section>
+<h2 id="Comparable">module Comparable</h2>
+<p>Needs <code>&lt;=&gt;</code></p>
+<h3>Methods</h3>
+<dl>
+<dt id="Comparable#&lt;" data-name="comparable#&lt;"><code>&lt;(other) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Comparable#&gt;" data-name="comparable#&gt;"><code>&gt;(other) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Comparable#&lt;=" data-name="comparable#&lt;="><code>&lt;=(other) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Comparable#&gt;=" data-name="comparable#&gt;="><code>&gt;=(other) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Comparable#between?" data-name="comparable#between?"><code>between?(low, high) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Comparable#clamp" data-name="comparable#clamp"><code>clamp(low, high)</code></dt>
+</dl>
+</section>
+<section>
+<h2 id="ConditionVariable">class ConditionVariable</h2>
+<p>Waits inside a mutex until another thread says that something changed:</p>
+<pre class="code"><code>lock.synchronize { ready.wait(lock) until done }</code></pre>
+<h3>Class methods</h3>
+<dl>
+<dt id="ConditionVariable.new" data-name="conditionvariable.new"><code><a href="#ConditionVariable">ConditionVariable</a>.new</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="ConditionVariable#wait" data-name="conditionvariable#wait"><code>wait(mutex : <a href="#Mutex">Mutex</a>, timeout : <a href="#Float">Float</a>? = nil) : <a href="#ConditionVariable">ConditionVariable</a></code></dt>
+<dd>
+<p>Unlocks the mutex while it waits. Test the condition again afterwards.</p>
+</dd>
+<dt id="ConditionVariable#signal" data-name="conditionvariable#signal"><code>signal : <a href="#ConditionVariable">ConditionVariable</a></code></dt>
+<dt id="ConditionVariable#broadcast" data-name="conditionvariable#broadcast"><code>broadcast : <a href="#ConditionVariable">ConditionVariable</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="Date">class Date</h2>
+<p class="needs"><code>require "date"</code></p>
+<p>Days without a time.</p>
+<h3>Constants</h3>
+<dl>
+<dt id="Date::MONTHNAMES" data-name="date::monthnames"><code>MONTHNAMES = %w[January February March April May June July August September October ...</code></dt>
+<dt id="Date::DAYNAMES" data-name="date::daynames"><code>DAYNAMES = %w[Sunday Monday Tuesday Wednesday Thursday Friday Saturday]</code></dt>
+</dl>
+<h3>Class methods</h3>
+<dl>
+<dt id="Date.new" data-name="date.new"><code><a href="#Date">Date</a>.new(year : <a href="#Int">Int</a>, month : <a href="#Int">Int</a> = 1, day : <a href="#Int">Int</a> = 1)</code></dt>
+<dt data-name="date.new"><code><a href="#Date">Date</a>.new(at : {<a href="#Int">Int</a>})</code></dt>
+<dd>
+<p>-1 is the last month or day: <code>Date.new(2026, 2, -1)</code></p>
+<p>Days since 1970</p>
+</dd>
+<dt id="Date.leap?" data-name="date.leap?"><code><a href="#Date">Date</a>.leap?(year : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Date.today" data-name="date.today"><code><a href="#Date">Date</a>.today : <a href="#Date">Date</a></code></dt>
+<dt id="Date.valid_date?" data-name="date.valid_date?"><code><a href="#Date">Date</a>.valid_date?(year : <a href="#Int">Int</a>, month : <a href="#Int">Int</a>, day : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Date.commercial" data-name="date.commercial"><code><a href="#Date">Date</a>.commercial(year : <a href="#Int">Int</a>, week : <a href="#Int">Int</a> = 1, day : <a href="#Int">Int</a> = 1) : <a href="#Date">Date</a></code></dt>
+<dd>
+<p>A day of an ISO week, where Monday is 1</p>
+</dd>
+<dt id="Date.parse" data-name="date.parse"><code><a href="#Date">Date</a>.parse(text : <a href="#String">String</a>) : <a href="#Date">Date</a></code></dt>
+<dd>
+<p>Reads the usual ways to write a date, but not 03/04/2026, which means different days in different countries. <code>strptime</code> takes that.</p>
+</dd>
+<dt id="Date.strptime" data-name="date.strptime"><code><a href="#Date">Date</a>.strptime(text : <a href="#String">String</a>, format : <a href="#String">String</a> = &quot;%F&quot;) : <a href="#Date">Date</a></code></dt>
+<dt id="Date.iso8601" data-name="date.iso8601"><code><a href="#Date">Date</a>.iso8601(text : <a href="#String">String</a>) : <a href="#Date">Date</a></code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Date#year" data-name="date#year"><code>year : <a href="#Int">Int</a></code></dt>
+<dt id="Date#month" data-name="date#month"><code>month : <a href="#Int">Int</a></code></dt>
+<dt id="Date#day" data-name="date#day"><code>day : <a href="#Int">Int</a></code></dt>
+<dt id="Date#mon" data-name="date#mon"><code>mon : <a href="#Int">Int</a></code></dt>
+<dt id="Date#mday" data-name="date#mday"><code>mday : <a href="#Int">Int</a></code></dt>
+<dt id="Date#wday" data-name="date#wday"><code>wday : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>0 is Sunday</p>
+</dd>
+<dt id="Date#yday" data-name="date#yday"><code>yday : <a href="#Int">Int</a></code></dt>
+<dt id="Date#cweek" data-name="date#cweek"><code>cweek : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>The ISO week, and the year it belongs to</p>
+</dd>
+<dt id="Date#cwyear" data-name="date#cwyear"><code>cwyear : <a href="#Int">Int</a></code></dt>
+<dt id="Date#cwday" data-name="date#cwday"><code>cwday : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>1 is Monday and 7 is Sunday</p>
+</dd>
+<dt id="Date#leap?" data-name="date#leap?"><code>leap? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Date#sunday?" data-name="date#sunday?"><code>sunday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Date#monday?" data-name="date#monday?"><code>monday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Date#tuesday?" data-name="date#tuesday?"><code>tuesday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Date#wednesday?" data-name="date#wednesday?"><code>wednesday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Date#thursday?" data-name="date#thursday?"><code>thursday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Date#friday?" data-name="date#friday?"><code>friday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Date#saturday?" data-name="date#saturday?"><code>saturday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Date#+" data-name="date#+"><code>+(days : <a href="#Int">Int</a>) : <a href="#Date">Date</a></code></dt>
+<dt id="Date#-" data-name="date#-"><code>-(days : <a href="#Int">Int</a>) : <a href="#Date">Date</a></code></dt>
+<dt data-name="date#-"><code>-(other : <a href="#Date">Date</a>) : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>The days between two dates</p>
+</dd>
+<dt id="Date#&gt;&gt;" data-name="date#&gt;&gt;"><code>&gt;&gt;(months : <a href="#Int">Int</a>) : <a href="#Date">Date</a></code></dt>
+<dd>
+<p>Months later or earlier. 31 January and one month is the last day of February.</p>
+</dd>
+<dt id="Date#&lt;&lt;" data-name="date#&lt;&lt;"><code>&lt;&lt;(months : <a href="#Int">Int</a>) : <a href="#Date">Date</a></code></dt>
+<dt id="Date#next_day" data-name="date#next_day"><code>next_day(n : <a href="#Int">Int</a> = 1) : <a href="#Date">Date</a></code></dt>
+<dt id="Date#prev_day" data-name="date#prev_day"><code>prev_day(n : <a href="#Int">Int</a> = 1) : <a href="#Date">Date</a></code></dt>
+<dt id="Date#next_month" data-name="date#next_month"><code>next_month(n : <a href="#Int">Int</a> = 1) : <a href="#Date">Date</a></code></dt>
+<dt id="Date#prev_month" data-name="date#prev_month"><code>prev_month(n : <a href="#Int">Int</a> = 1) : <a href="#Date">Date</a></code></dt>
+<dt id="Date#next_year" data-name="date#next_year"><code>next_year(n : <a href="#Int">Int</a> = 1) : <a href="#Date">Date</a></code></dt>
+<dt id="Date#prev_year" data-name="date#prev_year"><code>prev_year(n : <a href="#Int">Int</a> = 1) : <a href="#Date">Date</a></code></dt>
+<dt id="Date#succ" data-name="date#succ"><code>succ : <a href="#Date">Date</a></code></dt>
+<dt id="Date#next" data-name="date#next"><code>next : <a href="#Date">Date</a></code></dt>
+<dt id="Date#upto" data-name="date#upto"><code>upto(last : <a href="#Date">Date</a>, &amp;)</code></dt>
+<dt data-name="date#upto"><code>upto(last : <a href="#Date">Date</a>) : <a href="#Array">Array</a>(<a href="#Date">Date</a>)</code></dt>
+<dd>
+<p>Every day up to and including another one</p>
+</dd>
+<dt id="Date#downto" data-name="date#downto"><code>downto(last : <a href="#Date">Date</a>, &amp;)</code></dt>
+<dt id="Date#step" data-name="date#step"><code>step(last : <a href="#Date">Date</a>, days : <a href="#Int">Int</a> = 0, months : <a href="#Int">Int</a> = 0, &amp;)</code></dt>
+<dd>
+<p>The first of every month, for example: <code>date.step(last, months: 1) { |d| ... }</code></p>
+</dd>
+<dt id="Date#&lt;=&gt;" data-name="date#&lt;=&gt;"><code>&lt;=&gt;(other : <a href="#Date">Date</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Date#==" data-name="date#=="><code>==(other : <a href="#Date">Date</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Date#hash" data-name="date#hash"><code>hash : <a href="#Int">Int</a></code></dt>
+<dt id="Date#strftime" data-name="date#strftime"><code>strftime(format : <a href="#String">String</a> = &quot;%F&quot;) : <a href="#String">String</a></code></dt>
+<dt id="Date#iso8601" data-name="date#iso8601"><code>iso8601 : <a href="#String">String</a></code></dt>
+<dt id="Date#to_s" data-name="date#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Date#inspect" data-name="date#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Date#to_date" data-name="date#to_date"><code>to_date : <a href="#Date">Date</a></code></dt>
+<dt id="Date#to_time" data-name="date#to_time"><code>to_time : <a href="#Time">Time</a></code></dt>
+<dd>
+<p>When the day starts on the clock of this computer</p>
+</dd>
+</dl>
+<p class="above">More methods in <a href="#Comparable">Comparable</a></p>
+</section>
+<section>
+<h2 id="Date::Error">class Date::Error &lt; <a href="#ArgumentError">ArgumentError</a></h2>
+<p class="needs"><code>require "date"</code></p>
+<p class="above">More methods in <a href="#ArgumentError">ArgumentError</a></p>
+</section>
+<section>
+<h2 id="Dir">module Dir</h2>
+<h3>Class methods</h3>
+<dl>
+<dt id="Dir.pwd" data-name="dir.pwd"><code><a href="#Dir">Dir</a>.pwd : <a href="#String">String</a></code></dt>
+<dt id="Dir.home" data-name="dir.home"><code><a href="#Dir">Dir</a>.home : <a href="#String">String</a></code></dt>
+<dt id="Dir.tmpdir" data-name="dir.tmpdir"><code><a href="#Dir">Dir</a>.tmpdir : <a href="#String">String</a></code></dt>
+<dt id="Dir.exist?" data-name="dir.exist?"><code><a href="#Dir">Dir</a>.exist?(path : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Dir.empty?" data-name="dir.empty?"><code><a href="#Dir">Dir</a>.empty?(path : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Dir.mkdir" data-name="dir.mkdir"><code><a href="#Dir">Dir</a>.mkdir(path : <a href="#String">String</a>) : Nil</code></dt>
+<dd>
+<p>The directory above it has to exist. <code>FileUtils.mkdir_p</code> makes that one too.</p>
+</dd>
+<dt id="Dir.delete" data-name="dir.delete"><code><a href="#Dir">Dir</a>.delete(path : <a href="#String">String</a>) : Nil</code></dt>
+<dd>
+<p>Only an empty one</p>
+</dd>
+<dt id="Dir.rmdir" data-name="dir.rmdir"><code><a href="#Dir">Dir</a>.rmdir(path : <a href="#String">String</a>) : Nil</code></dt>
+<dt id="Dir.children" data-name="dir.children"><code><a href="#Dir">Dir</a>.children(path : <a href="#String">String</a> = &quot;.&quot;) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dd>
+<p>The names in it, sorted, without <code>.</code> and <code>..</code></p>
+</dd>
+<dt id="Dir.each_child" data-name="dir.each_child"><code><a href="#Dir">Dir</a>.each_child(path : <a href="#String">String</a>, &amp;)</code></dt>
+<dt id="Dir.glob" data-name="dir.glob"><code><a href="#Dir">Dir</a>.glob(pattern : <a href="#String">String</a>, base : <a href="#String">String</a> = &quot;&quot;) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt data-name="dir.glob"><code><a href="#Dir">Dir</a>.glob(pattern : <a href="#String">String</a>, base : <a href="#String">String</a> = &quot;&quot;, &amp;)</code></dt>
+<dd>
+<p>Paths that match, sorted: <code>Dir.glob(&quot;src/**/*.{hsn,rs}&quot;)</code></p>
+</dd>
+<dt id="Dir.[]" data-name="dir.[]"><code><a href="#Dir">Dir</a>.[](pattern : <a href="#String">String</a>) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="Dir.chdir" data-name="dir.chdir"><code><a href="#Dir">Dir</a>.chdir(path : <a href="#String">String</a>) : Nil</code></dt>
+<dt data-name="dir.chdir"><code><a href="#Dir">Dir</a>.chdir(path : <a href="#String">String</a>, &amp;)</code></dt>
+<dd>
+<p>Goes back at the end of the block</p>
+</dd>
+<dt id="Dir.mktmpdir" data-name="dir.mktmpdir"><code><a href="#Dir">Dir</a>.mktmpdir(prefix : <a href="#String">String</a> = &quot;d&quot;) : <a href="#String">String</a></code></dt>
+<dt data-name="dir.mktmpdir"><code><a href="#Dir">Dir</a>.mktmpdir(prefix : <a href="#String">String</a> = &quot;d&quot;, &amp;)</code></dt>
+<dd>
+<p>A new directory in <code>tmpdir</code>. With a block, it is deleted at the end of the block.</p>
+</dd>
+</dl>
+</section>
+<section>
+<h2 id="ENV">module ENV</h2>
+<p>The environment variables. Like a hash, <code>ENV[&quot;X&quot;]</code> raises if there is none and <code>ENV[&quot;X&quot;]?</code> gives nil.</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="ENV.[]?" data-name="env.[]?"><code><a href="#ENV">ENV</a>.[]?(name : <a href="#String">String</a>) : <a href="#String">String</a>?</code></dt>
+<dt id="ENV.[]" data-name="env.[]"><code><a href="#ENV">ENV</a>.[](name : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt id="ENV.[]=" data-name="env.[]="><code><a href="#ENV">ENV</a>.[]=(name : <a href="#String">String</a>, value : <a href="#String">String</a>?) : Nil</code></dt>
+<dt id="ENV.fetch" data-name="env.fetch"><code><a href="#ENV">ENV</a>.fetch(name : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="env.fetch"><code><a href="#ENV">ENV</a>.fetch(name : <a href="#String">String</a>, default : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt id="ENV.key?" data-name="env.key?"><code><a href="#ENV">ENV</a>.key?(name : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="ENV.has_key?" data-name="env.has_key?"><code><a href="#ENV">ENV</a>.has_key?(name : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="ENV.delete" data-name="env.delete"><code><a href="#ENV">ENV</a>.delete(name : <a href="#String">String</a>) : <a href="#String">String</a>?</code></dt>
+<dt id="ENV.to_h" data-name="env.to_h"><code><a href="#ENV">ENV</a>.to_h : <a href="#Hash">Hash</a>(<a href="#String">String</a>, <a href="#String">String</a>)</code></dt>
+<dt id="ENV.each" data-name="env.each"><code><a href="#ENV">ENV</a>.each(&amp;)</code></dt>
+</dl>
+</section>
+<section>
+<h2 id="EmptyError">class EmptyError &lt; <a href="#IndexError">IndexError</a></h2>
+<p class="above">More methods in <a href="#IndexError">IndexError</a></p>
+</section>
+<section>
+<h2 id="Enumerable">module Enumerable</h2>
+<p>Needs <code>each</code></p>
+<h3>Methods</h3>
+<dl>
+<dt id="Enumerable#to_a" data-name="enumerable#to_a"><code>to_a</code></dt>
+<dt id="Enumerable#each_with_index" data-name="enumerable#each_with_index"><code>each_with_index(&amp;)</code></dt>
+<dt data-name="enumerable#each_with_index"><code>each_with_index</code></dt>
+<dd>
+<p>Without a block: pairs, for <code>each_with_index.map { |x, i| ... }</code></p>
+</dd>
+<dt id="Enumerable#each_with_object" data-name="enumerable#each_with_object"><code>each_with_object(memo, &amp;)</code></dt>
+<dt id="Enumerable#each_slice" data-name="enumerable#each_slice"><code>each_slice(size : <a href="#Int">Int</a>, &amp;)</code></dt>
+<dt data-name="enumerable#each_slice"><code>each_slice(size : <a href="#Int">Int</a>)</code></dt>
+<dt id="Enumerable#each_cons" data-name="enumerable#each_cons"><code>each_cons(size : <a href="#Int">Int</a>, &amp;)</code></dt>
+<dt data-name="enumerable#each_cons"><code>each_cons(size : <a href="#Int">Int</a>)</code></dt>
+<dt id="Enumerable#map" data-name="enumerable#map"><code>map(&amp;)</code></dt>
+<dt id="Enumerable#map_with_index" data-name="enumerable#map_with_index"><code>map_with_index(&amp;)</code></dt>
+<dt id="Enumerable#flat_map" data-name="enumerable#flat_map"><code>flat_map(&amp;)</code></dt>
+<dt id="Enumerable#filter_map" data-name="enumerable#filter_map"><code>filter_map(&amp;)</code></dt>
+<dt id="Enumerable#select" data-name="enumerable#select"><code>select(&amp;)</code></dt>
+<dt id="Enumerable#filter" data-name="enumerable#filter"><code>filter(&amp;)</code></dt>
+<dt id="Enumerable#reject" data-name="enumerable#reject"><code>reject(&amp;)</code></dt>
+<dt id="Enumerable#partition" data-name="enumerable#partition"><code>partition(&amp;)</code></dt>
+<dt id="Enumerable#group_by" data-name="enumerable#group_by"><code>group_by(&amp;)</code></dt>
+<dt id="Enumerable#tally" data-name="enumerable#tally"><code>tally</code></dt>
+<dt id="Enumerable#find" data-name="enumerable#find"><code>find(&amp;)</code></dt>
+<dt id="Enumerable#detect" data-name="enumerable#detect"><code>detect(&amp;)</code></dt>
+<dt id="Enumerable#find_index" data-name="enumerable#find_index"><code>find_index(&amp;) : <a href="#Int">Int</a>?</code></dt>
+<dt id="Enumerable#any?" data-name="enumerable#any?"><code>any?(&amp;) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Enumerable#all?" data-name="enumerable#all?"><code>all?(&amp;) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Enumerable#entries" data-name="enumerable#entries"><code>entries</code></dt>
+<dt id="Enumerable#reverse_each" data-name="enumerable#reverse_each"><code>reverse_each(&amp;)</code></dt>
+<dt data-name="enumerable#reverse_each"><code>reverse_each</code></dt>
+<dt id="Enumerable#none?" data-name="enumerable#none?"><code>none?(&amp;) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Enumerable#count" data-name="enumerable#count"><code>count(&amp;) : <a href="#Int">Int</a></code></dt>
+<dt data-name="enumerable#count"><code>count : <a href="#Int">Int</a></code></dt>
+<dt data-name="enumerable#count"><code>count(item) : <a href="#Int">Int</a></code></dt>
+<dt id="Enumerable#include?" data-name="enumerable#include?"><code>include?(item) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Enumerable#includes?" data-name="enumerable#includes?"><code>includes?(item) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Enumerable#reduce" data-name="enumerable#reduce"><code>reduce(memo, &amp;)</code></dt>
+<dt data-name="enumerable#reduce"><code>reduce(&amp;)</code></dt>
+<dt id="Enumerable#inject" data-name="enumerable#inject"><code>inject(memo, &amp;)</code></dt>
+<dt data-name="enumerable#inject"><code>inject(&amp;)</code></dt>
+<dt id="Enumerable#sum" data-name="enumerable#sum"><code>sum</code></dt>
+<dt data-name="enumerable#sum"><code>sum(&amp;)</code></dt>
+<dt id="Enumerable#first?" data-name="enumerable#first?"><code>first?</code></dt>
+<dt id="Enumerable#first" data-name="enumerable#first"><code>first(n : <a href="#Int">Int</a>)</code></dt>
+<dt data-name="enumerable#first"><code>first</code></dt>
+<dt id="Enumerable#min" data-name="enumerable#min"><code>min</code></dt>
+<dt data-name="enumerable#min"><code>min(n : <a href="#Int">Int</a>)</code></dt>
+<dd>
+<p>Like <code>first</code> and <code>[]</code>, these raise when there is nothing to return. The versions with <code>?</code> return nil.</p>
+<p>The <code>n</code> smallest, smallest first</p>
+</dd>
+<dt id="Enumerable#max" data-name="enumerable#max"><code>max</code></dt>
+<dt data-name="enumerable#max"><code>max(n : <a href="#Int">Int</a>)</code></dt>
+<dt id="Enumerable#min?" data-name="enumerable#min?"><code>min?</code></dt>
+<dt id="Enumerable#max?" data-name="enumerable#max?"><code>max?</code></dt>
+<dt id="Enumerable#min_by" data-name="enumerable#min_by"><code>min_by(&amp;)</code></dt>
+<dt data-name="enumerable#min_by"><code>min_by(n : <a href="#Int">Int</a>, &amp;)</code></dt>
+<dt id="Enumerable#max_by" data-name="enumerable#max_by"><code>max_by(&amp;)</code></dt>
+<dt data-name="enumerable#max_by"><code>max_by(n : <a href="#Int">Int</a>, &amp;)</code></dt>
+<dt id="Enumerable#min_by?" data-name="enumerable#min_by?"><code>min_by?(&amp;)</code></dt>
+<dt id="Enumerable#max_by?" data-name="enumerable#max_by?"><code>max_by?(&amp;)</code></dt>
+<dt id="Enumerable#minmax" data-name="enumerable#minmax"><code>minmax</code></dt>
+<dt id="Enumerable#sort" data-name="enumerable#sort"><code>sort</code></dt>
+<dt data-name="enumerable#sort"><code>sort(&amp;)</code></dt>
+<dt id="Enumerable#sort_by" data-name="enumerable#sort_by"><code>sort_by(&amp;)</code></dt>
+<dt id="Enumerable#take" data-name="enumerable#take"><code>take(n : <a href="#Int">Int</a>)</code></dt>
+<dt id="Enumerable#drop" data-name="enumerable#drop"><code>drop(n : <a href="#Int">Int</a>)</code></dt>
+<dt id="Enumerable#take_while" data-name="enumerable#take_while"><code>take_while(&amp;)</code></dt>
+<dt id="Enumerable#drop_while" data-name="enumerable#drop_while"><code>drop_while(&amp;)</code></dt>
+<dt id="Enumerable#zip" data-name="enumerable#zip"><code>zip(other)</code></dt>
+<dt data-name="enumerable#zip"><code>zip(other, &amp;)</code></dt>
+<dd>
+<p>Raises if <code>other</code> is shorter, where Ruby would fill in nil</p>
+</dd>
+<dt id="Enumerable#uniq" data-name="enumerable#uniq"><code>uniq</code></dt>
+<dt data-name="enumerable#uniq"><code>uniq(&amp;)</code></dt>
+<dt id="Enumerable#to_set" data-name="enumerable#to_set"><code>to_set</code></dt>
+<dt id="Enumerable#to_h" data-name="enumerable#to_h"><code>to_h</code></dt>
+<dt data-name="enumerable#to_h"><code>to_h(&amp;)</code></dt>
+<dd>
+<p>From pairs</p>
+</dd>
+</dl>
+</section>
+<section>
+<h2 id="Exception">class Exception</h2>
+<h3>Class methods</h3>
+<dl>
+<dt id="Exception.new" data-name="exception.new"><code><a href="#Exception">Exception</a>.new(message : <a href="#String">String</a> = &quot;&quot;)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Exception#message" data-name="exception#message"><code>message : <a href="#String">String</a></code></dt>
+<dt id="Exception#to_s" data-name="exception#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Exception#inspect" data-name="exception#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="File">class File</h2>
+<p>An open file. The methods on <code>File</code> itself work with paths:</p>
+<pre class="code"><code>File.open(&quot;notes.txt&quot;, &quot;a&quot;) { |f| f.puts &quot;one more line&quot; }</code></pre>
+<h3>Class methods</h3>
+<dl>
+<dt id="File.read" data-name="file.read"><code><a href="#File">File</a>.read(path : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt id="File.write" data-name="file.write"><code><a href="#File">File</a>.write(path : <a href="#String">String</a>, text : <a href="#String">String</a>) : Nil</code></dt>
+<dt id="File.delete" data-name="file.delete"><code><a href="#File">File</a>.delete(path : <a href="#String">String</a>) : Nil</code></dt>
+<dt id="File.exist?" data-name="file.exist?"><code><a href="#File">File</a>.exist?(path : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="File.file?" data-name="file.file?"><code><a href="#File">File</a>.file?(path : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="File.directory?" data-name="file.directory?"><code><a href="#File">File</a>.directory?(path : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="File.symlink?" data-name="file.symlink?"><code><a href="#File">File</a>.symlink?(path : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="File.executable?" data-name="file.executable?"><code><a href="#File">File</a>.executable?(path : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="File.size" data-name="file.size"><code><a href="#File">File</a>.size(path : <a href="#String">String</a>) : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>In bytes</p>
+</dd>
+<dt id="File.empty?" data-name="file.empty?"><code><a href="#File">File</a>.empty?(path : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="File.mtime" data-name="file.mtime"><code><a href="#File">File</a>.mtime(path : <a href="#String">String</a>) : <a href="#Time">Time</a></code></dt>
+<dd>
+<p>When the file was last changed</p>
+</dd>
+<dt id="File.rename" data-name="file.rename"><code><a href="#File">File</a>.rename(from : <a href="#String">String</a>, to : <a href="#String">String</a>) : Nil</code></dt>
+<dt id="File.lines" data-name="file.lines"><code><a href="#File">File</a>.lines(path : <a href="#String">String</a>) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dd>
+<p>Without line breaks</p>
+</dd>
+<dt id="File.readlines" data-name="file.readlines"><code><a href="#File">File</a>.readlines(path : <a href="#String">String</a>) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="File.foreach" data-name="file.foreach"><code><a href="#File">File</a>.foreach(path : <a href="#String">String</a>, &amp;)</code></dt>
+<dd>
+<p>Reads line by line, for files that are too large to read at once</p>
+</dd>
+<dt id="File.join" data-name="file.join"><code><a href="#File">File</a>.join(*parts : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt id="File.dirname" data-name="file.dirname"><code><a href="#File">File</a>.dirname(path : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt id="File.basename" data-name="file.basename"><code><a href="#File">File</a>.basename(path : <a href="#String">String</a>, suffix : <a href="#String">String</a> = &quot;&quot;) : <a href="#String">String</a></code></dt>
+<dd>
+<p><code>File.basename(&quot;a/b.txt&quot;, &quot;.txt&quot;)</code> is &quot;b&quot;, and &quot;.*&quot; removes any extension</p>
+</dd>
+<dt id="File.extname" data-name="file.extname"><code><a href="#File">File</a>.extname(path : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt id="File.expand_path" data-name="file.expand_path"><code><a href="#File">File</a>.expand_path(path : <a href="#String">String</a>, dir : <a href="#String">String</a> = &quot;&quot;) : <a href="#String">String</a></code></dt>
+<dd>
+<p>The whole path, without <code>.</code>, <code>..</code> and <code>~</code></p>
+</dd>
+<dt id="File.realpath" data-name="file.realpath"><code><a href="#File">File</a>.realpath(path : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dd>
+<p>The same, with links followed. The file has to exist.</p>
+</dd>
+<dt id="File.fnmatch?" data-name="file.fnmatch?"><code><a href="#File">File</a>.fnmatch?(pattern : <a href="#String">String</a>, name : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="File.open" data-name="file.open"><code><a href="#File">File</a>.open(path : <a href="#String">String</a>, mode : <a href="#String">String</a> = &quot;r&quot;) : <a href="#File">File</a></code></dt>
+<dt data-name="file.open"><code><a href="#File">File</a>.open(path : <a href="#String">String</a>, mode : <a href="#String">String</a> = &quot;r&quot;, &amp;)</code></dt>
+<dd>
+<p>&quot;r&quot; reads, &quot;w&quot; starts an empty file and &quot;a&quot; adds to the end</p>
+<p>Closes the file at the end of the block</p>
+</dd>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="File#path" data-name="file#path"><code>path : <a href="#String">String</a></code></dt>
+<dt id="File#close" data-name="file#close"><code>close : Nil</code></dt>
+<dt id="File#closed?" data-name="file#closed?"><code>closed? : <a href="#Bool">Bool</a></code></dt>
+<dt id="File#flush" data-name="file#flush"><code>flush : Nil</code></dt>
+<dt id="File#read" data-name="file#read"><code>read : <a href="#String">String</a></code></dt>
+<dd>
+<p>The rest of the file</p>
+</dd>
+<dt id="File#gets" data-name="file#gets"><code>gets : <a href="#String">String</a>?</code></dt>
+<dd>
+<p>The next line with its line break, or nil at the end</p>
+</dd>
+<dt id="File#write" data-name="file#write"><code>write(value) : Nil</code></dt>
+<dt id="File#print" data-name="file#print"><code>print(value) : Nil</code></dt>
+<dt id="File#puts" data-name="file#puts"><code>puts</code></dt>
+<dt data-name="file#puts"><code>puts(items : <a href="#Array">Array</a>(T))</code></dt>
+<dt data-name="file#puts"><code>puts(value)</code></dt>
+<dt id="File#&lt;&lt;" data-name="file#&lt;&lt;"><code>&lt;&lt;(value) : <a href="#File">File</a></code></dt>
+<dt id="File#each_line" data-name="file#each_line"><code>each_line(&amp;)</code></dt>
+<dd>
+<p>Without line breaks</p>
+</dd>
+<dt id="File#readlines" data-name="file#readlines"><code>readlines : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="File#to_s" data-name="file#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="File#inspect" data-name="file#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="FileUtils">module FileUtils</h2>
+<p class="needs"><code>require "fileutils"</code></p>
+<p>Whole trees of files.</p>
+<p>Where a path is expected, a list of paths works too.</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="FileUtils.mkdir_p" data-name="fileutils.mkdir_p"><code><a href="#FileUtils">FileUtils</a>.mkdir_p(path : <a href="#String">String</a>) : Nil</code></dt>
+<dt data-name="fileutils.mkdir_p"><code><a href="#FileUtils">FileUtils</a>.mkdir_p(paths : <a href="#Array">Array</a>(<a href="#String">String</a>)) : Nil</code></dt>
+<dd>
+<p>Makes a directory and all directories above it that do not exist yet</p>
+</dd>
+<dt id="FileUtils.rm" data-name="fileutils.rm"><code><a href="#FileUtils">FileUtils</a>.rm(path : <a href="#String">String</a>) : Nil</code></dt>
+<dt data-name="fileutils.rm"><code><a href="#FileUtils">FileUtils</a>.rm(paths : <a href="#Array">Array</a>(<a href="#String">String</a>)) : Nil</code></dt>
+<dt id="FileUtils.rm_f" data-name="fileutils.rm_f"><code><a href="#FileUtils">FileUtils</a>.rm_f(path : <a href="#String">String</a>) : Nil</code></dt>
+<dt data-name="fileutils.rm_f"><code><a href="#FileUtils">FileUtils</a>.rm_f(paths : <a href="#Array">Array</a>(<a href="#String">String</a>)) : Nil</code></dt>
+<dd>
+<p>The <code>f</code> stands for force: it is no error if there is nothing to delete</p>
+</dd>
+<dt id="FileUtils.rm_r" data-name="fileutils.rm_r"><code><a href="#FileUtils">FileUtils</a>.rm_r(path : <a href="#String">String</a>) : Nil</code></dt>
+<dt data-name="fileutils.rm_r"><code><a href="#FileUtils">FileUtils</a>.rm_r(paths : <a href="#Array">Array</a>(<a href="#String">String</a>)) : Nil</code></dt>
+<dd>
+<p>Deletes a directory with everything in it</p>
+</dd>
+<dt id="FileUtils.rm_rf" data-name="fileutils.rm_rf"><code><a href="#FileUtils">FileUtils</a>.rm_rf(path : <a href="#String">String</a>) : Nil</code></dt>
+<dt data-name="fileutils.rm_rf"><code><a href="#FileUtils">FileUtils</a>.rm_rf(paths : <a href="#Array">Array</a>(<a href="#String">String</a>)) : Nil</code></dt>
+<dt id="FileUtils.cp" data-name="fileutils.cp"><code><a href="#FileUtils">FileUtils</a>.cp(from : <a href="#String">String</a>, to : <a href="#String">String</a>) : Nil</code></dt>
+<dt data-name="fileutils.cp"><code><a href="#FileUtils">FileUtils</a>.cp(paths : <a href="#Array">Array</a>(<a href="#String">String</a>), to : <a href="#String">String</a>) : Nil</code></dt>
+<dd>
+<p>To a file, or into a directory that exists</p>
+</dd>
+<dt id="FileUtils.cp_r" data-name="fileutils.cp_r"><code><a href="#FileUtils">FileUtils</a>.cp_r(from : <a href="#String">String</a>, to : <a href="#String">String</a>) : Nil</code></dt>
+<dt data-name="fileutils.cp_r"><code><a href="#FileUtils">FileUtils</a>.cp_r(paths : <a href="#Array">Array</a>(<a href="#String">String</a>), to : <a href="#String">String</a>) : Nil</code></dt>
+<dt id="FileUtils.mv" data-name="fileutils.mv"><code><a href="#FileUtils">FileUtils</a>.mv(from : <a href="#String">String</a>, to : <a href="#String">String</a>) : Nil</code></dt>
+<dt data-name="fileutils.mv"><code><a href="#FileUtils">FileUtils</a>.mv(paths : <a href="#Array">Array</a>(<a href="#String">String</a>), to : <a href="#String">String</a>) : Nil</code></dt>
+<dt id="FileUtils.touch" data-name="fileutils.touch"><code><a href="#FileUtils">FileUtils</a>.touch(path : <a href="#String">String</a>) : Nil</code></dt>
+<dt data-name="fileutils.touch"><code><a href="#FileUtils">FileUtils</a>.touch(paths : <a href="#Array">Array</a>(<a href="#String">String</a>)) : Nil</code></dt>
+<dt id="FileUtils.pwd" data-name="fileutils.pwd"><code><a href="#FileUtils">FileUtils</a>.pwd : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="Float">class Float</h2>
+<h3>Constants</h3>
+<dl>
+<dt id="Float::INFINITY" data-name="float::infinity"><code>INFINITY = 1.0 / 0.0</code></dt>
+<dt id="Float::NAN" data-name="float::nan"><code>NAN = 0.0 / 0.0</code></dt>
+<dt id="Float::EPSILON" data-name="float::epsilon"><code>EPSILON = 2.220446049250313e-16</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Float#+" data-name="float#+"><code>+(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt data-name="float#+"><code>+(other : <a href="#Int">Int</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Float#-" data-name="float#-"><code>-(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt data-name="float#-"><code>-(other : <a href="#Int">Int</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Float#*" data-name="float#*"><code>*(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt data-name="float#*"><code>*(other : <a href="#Int">Int</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Float#/" data-name="float#/"><code>/(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt data-name="float#/"><code>/(other : <a href="#Int">Int</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Float#%" data-name="float#%"><code>%(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt data-name="float#%"><code>%(other : <a href="#Int">Int</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Float#**" data-name="float#**"><code>**(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt data-name="float#**"><code>**(other : <a href="#Int">Int</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Float#-@" data-name="float#-@"><code>-@ : <a href="#Float">Float</a></code></dt>
+<dt id="Float#==" data-name="float#=="><code>==(other : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="float#=="><code>==(other : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Float#&lt;" data-name="float#&lt;"><code>&lt;(other : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="float#&lt;"><code>&lt;(other : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Float#&gt;" data-name="float#&gt;"><code>&gt;(other : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="float#&gt;"><code>&gt;(other : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Float#&lt;=" data-name="float#&lt;="><code>&lt;=(other : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="float#&lt;="><code>&lt;=(other : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Float#&gt;=" data-name="float#&gt;="><code>&gt;=(other : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="float#&gt;="><code>&gt;=(other : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Float#&lt;=&gt;" data-name="float#&lt;=&gt;"><code>&lt;=&gt;(other : <a href="#Float">Float</a>) : <a href="#Int">Int</a></code></dt>
+<dt data-name="float#&lt;=&gt;"><code>&lt;=&gt;(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Float#to_s" data-name="float#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Float#to_i" data-name="float#to_i"><code>to_i : <a href="#Int">Int</a></code></dt>
+<dt id="Float#round" data-name="float#round"><code>round : <a href="#Int">Int</a></code></dt>
+<dt data-name="float#round"><code>round(digits : <a href="#Int">Int</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Float#floor" data-name="float#floor"><code>floor : <a href="#Int">Int</a></code></dt>
+<dt id="Float#ceil" data-name="float#ceil"><code>ceil : <a href="#Int">Int</a></code></dt>
+<dt id="Float#abs" data-name="float#abs"><code>abs : <a href="#Float">Float</a></code></dt>
+<dt id="Float#nan?" data-name="float#nan?"><code>nan? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Float#infinite?" data-name="float#infinite?"><code>infinite? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Float#fixed" data-name="float#fixed"><code>fixed(digits : <a href="#Int">Int</a>) : <a href="#String">String</a></code></dt>
+<dd>
+<p>Always this many decimals: <code>3.0.fixed(2)</code> is &quot;3.00&quot;</p>
+</dd>
+<dt id="Float#to_f" data-name="float#to_f"><code>to_f : <a href="#Float">Float</a></code></dt>
+<dt id="Float#truncate" data-name="float#truncate"><code>truncate : <a href="#Int">Int</a></code></dt>
+<dt id="Float#inspect" data-name="float#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Float#zero?" data-name="float#zero?"><code>zero? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Float#positive?" data-name="float#positive?"><code>positive? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Float#negative?" data-name="float#negative?"><code>negative? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Float#to_json" data-name="float#to_json"><code>to_json : <a href="#String">String</a></code></dt>
+<dd>
+<p>JSON has no way to write infinity</p>
+</dd>
+</dl>
+<p class="above">More methods in <a href="#Comparable">Comparable</a></p>
+</section>
+<section>
+<h2 id="FloatRange">class FloatRange</h2>
+<p><code>0.0..1.0</code></p>
+<h3>Class methods</h3>
+<dl>
+<dt id="FloatRange.new" data-name="floatrange.new"><code><a href="#FloatRange">FloatRange</a>.new(first, last, exclusive : <a href="#Bool">Bool</a>)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="FloatRange#first" data-name="floatrange#first"><code>first</code></dt>
+<dt id="FloatRange#last" data-name="floatrange#last"><code>last</code></dt>
+<dt id="FloatRange#include?" data-name="floatrange#include?"><code>include?(x) : <a href="#Bool">Bool</a></code></dt>
+<dt id="FloatRange#includes?" data-name="floatrange#includes?"><code>includes?(x) : <a href="#Bool">Bool</a></code></dt>
+<dt id="FloatRange#cover?" data-name="floatrange#cover?"><code>cover?(x) : <a href="#Bool">Bool</a></code></dt>
+<dt id="FloatRange#===" data-name="floatrange#==="><code>===(x) : <a href="#Bool">Bool</a></code></dt>
+<dt id="FloatRange#to_s" data-name="floatrange#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="FloatRange#inspect" data-name="floatrange#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="HTTP">module HTTP</h2>
+<p class="needs"><code>require "http"</code></p>
+<h3>Constants</h3>
+<dl>
+<dt id="HTTP::SHARED" data-name="http::shared"><code>SHARED = <a href="#HTTP::Client">HTTP::Client</a>.new</code></dt>
+</dl>
+<h3>Class methods</h3>
+<dl>
+<dt id="HTTP.get" data-name="http.get"><code><a href="#HTTP">HTTP</a>.get(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP.head" data-name="http.head"><code><a href="#HTTP">HTTP</a>.head(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP.delete" data-name="http.delete"><code><a href="#HTTP">HTTP</a>.delete(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP.post" data-name="http.post"><code><a href="#HTTP">HTTP</a>.post(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP.put" data-name="http.put"><code><a href="#HTTP">HTTP</a>.put(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP.patch" data-name="http.patch"><code><a href="#HTTP">HTTP</a>.patch(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP.encode" data-name="http.encode"><code><a href="#HTTP">HTTP</a>.encode(values) : <a href="#String">String</a></code></dt>
+<dd>
+<p><code>{q: &quot;a b&quot;, page: 2}</code> as <code>q=a+b&amp;page=2</code></p>
+</dd>
+</dl>
+</section>
+<section>
+<h2 id="HTTP::Agent">class HTTP::Agent</h2>
+<p class="needs"><code>require "http"</code></p>
+<h3>Class methods</h3>
+<dl>
+<dt id="HTTP::Agent.new" data-name="http::agent.new"><code><a href="#HTTP::Agent">HTTP::Agent</a>.new : <a href="#HTTP::Agent">HTTP::Agent</a></code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="HTTP::Agent#send" data-name="http::agent#send"><code>send(method : <a href="#String">String</a>, url : <a href="#String">String</a>, params : <a href="#Array">Array</a>({<a href="#String">String</a>, <a href="#String">String</a>}), headers : <a href="#Array">Array</a>({<a href="#String">String</a>, <a href="#String">String</a>}), body : <a href="#String">String</a>?, timeout : <a href="#Float">Float</a>, redirects : <a href="#Int">Int</a>, limit : <a href="#Int">Int</a>) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="HTTP::Client">class HTTP::Client</h2>
+<p class="needs"><code>require "http"</code></p>
+<p>Keeps settings and connections for several requests to one server:</p>
+<pre class="code"><code>github = HTTP::Client.new(&quot;https://api.github.com&quot;, headers: {&quot;Accept&quot; =&gt; &quot;application/json&quot;})
+github.get(&quot;/zen&quot;).body</code></pre>
+<h3>Class methods</h3>
+<dl>
+<dt id="HTTP::Client.new" data-name="http::client.new"><code><a href="#HTTP::Client">HTTP::Client</a>.new(base : <a href="#String">String</a> = &quot;&quot;, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, timeout : <a href="#Float">Float</a> = 30.0, redirects : <a href="#Int">Int</a> = 10, max_body : <a href="#Int">Int</a> = 100_000_000)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="HTTP::Client#timeout" data-name="http::client#timeout"><code>timeout</code></dt>
+<dt id="HTTP::Client#get" data-name="http::client#get"><code>get(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP::Client#head" data-name="http::client#head"><code>head(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP::Client#delete" data-name="http::client#delete"><code>delete(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP::Client#post" data-name="http::client#post"><code>post(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP::Client#put" data-name="http::client#put"><code>put(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP::Client#patch" data-name="http::client#patch"><code>patch(url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+<dt id="HTTP::Client#request" data-name="http::client#request"><code>request(method : <a href="#String">String</a>, url : <a href="#String">String</a>, params = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, headers = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>, json = nil, form = nil, body : <a href="#String">String</a>? = nil, timeout : <a href="#Float">Float</a>? = nil) : <a href="#HTTP::Response">HTTP::Response</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="HTTP::Error">class HTTP::Error &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="needs"><code>require "http"</code></p>
+<p>No answer: an unknown server, a refused connection, a bad certificate. A status such as 404 is an answer and raises nothing.</p>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="HTTP::Response">class HTTP::Response</h2>
+<p class="needs"><code>require "http"</code></p>
+<h3>Methods</h3>
+<dl>
+<dt id="HTTP::Response#status" data-name="http::response#status"><code>status : <a href="#Int">Int</a></code></dt>
+<dt id="HTTP::Response#url" data-name="http::response#url"><code>url : <a href="#String">String</a></code></dt>
+<dd>
+<p>Where the answer came from, after any redirects</p>
+</dd>
+<dt id="HTTP::Response#headers" data-name="http::response#headers"><code>headers : <a href="#Hash">Hash</a>(<a href="#String">String</a>, <a href="#String">String</a>)</code></dt>
+<dd>
+<p>The names are in lower case</p>
+</dd>
+<dt id="HTTP::Response#body" data-name="http::response#body"><code>body : <a href="#String">String</a></code></dt>
+<dd>
+<p>The text of the answer. It is only read from the server when you ask for it.</p>
+</dd>
+<dt id="HTTP::Response#save" data-name="http::response#save"><code>save(path : <a href="#String">String</a>) : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>Writes the answer to a file and returns its size in bytes</p>
+</dd>
+<dt id="HTTP::Response#ok?" data-name="http::response#ok?"><code>ok? : <a href="#Bool">Bool</a></code></dt>
+<dt id="HTTP::Response#json" data-name="http::response#json"><code>json : <a href="#JSON::Value">JSON::Value</a></code></dt>
+<dt id="HTTP::Response#[]" data-name="http::response#[]"><code>[](name : <a href="#String">String</a>) : <a href="#String">String</a>?</code></dt>
+<dt id="HTTP::Response#inspect" data-name="http::response#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="HTTP::Response#to_s" data-name="http::response#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="HTTP::TimeoutError">class HTTP::TimeoutError &lt; <a href="#HTTP::Error">HTTP::Error</a></h2>
+<p class="needs"><code>require "http"</code></p>
+<p class="above">More methods in <a href="#HTTP::Error">HTTP::Error</a></p>
+</section>
+<section>
+<h2 id="Hash">class Hash(K, V)</h2>
+<h3>Class methods</h3>
+<dl>
+<dt id="Hash.new" data-name="hash.new"><code><a href="#Hash">Hash</a>.new : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt data-name="hash.new"><code><a href="#Hash">Hash</a>.new(default : V) : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt data-name="hash.new"><code><a href="#Hash">Hash</a>.new(&amp;make : (<a href="#Hash">Hash</a>(K, V), K) -&gt; V) : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dd>
+<p>A default for missing keys; it is not stored</p>
+<p><code>Hash.new { |hash, key| hash[key] = [] }</code></p>
+</dd>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Hash#[]" data-name="hash#[]"><code>[](key : K) : V</code></dt>
+<dt id="Hash#[]?" data-name="hash#[]?"><code>[]?(key : K) : V?</code></dt>
+<dt id="Hash#[]=" data-name="hash#[]="><code>[]=(key : K, value : V) : Nil</code></dt>
+<dt id="Hash#size" data-name="hash#size"><code>size : <a href="#Int">Int</a></code></dt>
+<dt id="Hash#key?" data-name="hash#key?"><code>key?(key : K) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Hash#delete" data-name="hash#delete"><code>delete(key : K) : V?</code></dt>
+<dt id="Hash#clear" data-name="hash#clear"><code>clear : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt id="Hash#dup" data-name="hash#dup"><code>dup : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt id="Hash#object_id" data-name="hash#object_id"><code>object_id : <a href="#Int">Int</a></code></dt>
+<dt id="Hash#to_a" data-name="hash#to_a"><code>to_a : <a href="#Array">Array</a>({K, V})</code></dt>
+<dt id="Hash#keys" data-name="hash#keys"><code>keys : <a href="#Array">Array</a>(K)</code></dt>
+<dt id="Hash#values" data-name="hash#values"><code>values : <a href="#Array">Array</a>(V)</code></dt>
+<dt id="Hash#each" data-name="hash#each"><code>each(&amp;)</code></dt>
+<dt id="Hash#each_pair" data-name="hash#each_pair"><code>each_pair(&amp;)</code></dt>
+<dt id="Hash#each_key" data-name="hash#each_key"><code>each_key(&amp;)</code></dt>
+<dt id="Hash#each_value" data-name="hash#each_value"><code>each_value(&amp;)</code></dt>
+<dt id="Hash#length" data-name="hash#length"><code>length : <a href="#Int">Int</a></code></dt>
+<dt id="Hash#count" data-name="hash#count"><code>count : <a href="#Int">Int</a></code></dt>
+<dt id="Hash#empty?" data-name="hash#empty?"><code>empty? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Hash#any?" data-name="hash#any?"><code>any? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Hash#has_key?" data-name="hash#has_key?"><code>has_key?(key : K) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Hash#include?" data-name="hash#include?"><code>include?(key : K) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Hash#dig" data-name="hash#dig"><code>dig(key : K)</code></dt>
+<dt data-name="hash#dig"><code>dig(key : K, a)</code></dt>
+<dt data-name="hash#dig"><code>dig(key : K, a, b)</code></dt>
+<dt data-name="hash#dig"><code>dig(key : K, a, b, c)</code></dt>
+<dt id="Hash#value?" data-name="hash#value?"><code>value?(value : V) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Hash#fetch" data-name="hash#fetch"><code>fetch(key : K) : V</code></dt>
+<dt data-name="hash#fetch"><code>fetch(key : K, default : V) : V</code></dt>
+<dt data-name="hash#fetch"><code>fetch(key : K, default)</code></dt>
+<dt data-name="hash#fetch"><code>fetch(key : K, &amp;)</code></dt>
+<dt id="Hash#sort" data-name="hash#sort"><code>sort</code></dt>
+<dt data-name="hash#sort"><code>sort(&amp;)</code></dt>
+<dd>
+<p>Pairs in the order of their keys. No two keys are equal, so the values do not matter.</p>
+</dd>
+<dt id="Hash#key" data-name="hash#key"><code>key(value : V) : K?</code></dt>
+<dt id="Hash#select" data-name="hash#select"><code>select(&amp;) : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt id="Hash#filter" data-name="hash#filter"><code>filter(&amp;) : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt id="Hash#reject" data-name="hash#reject"><code>reject(&amp;) : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt id="Hash#delete_if" data-name="hash#delete_if"><code>delete_if(&amp;) : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt id="Hash#transform_values" data-name="hash#transform_values"><code>transform_values(&amp;)</code></dt>
+<dt id="Hash#transform_keys" data-name="hash#transform_keys"><code>transform_keys(&amp;)</code></dt>
+<dt id="Hash#merge" data-name="hash#merge"><code>merge(other : <a href="#Hash">Hash</a>(K, V)) : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt data-name="hash#merge"><code>merge(other)</code></dt>
+<dt data-name="hash#merge"><code>merge(other : <a href="#Hash">Hash</a>(K, V), &amp;) : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dd>
+<p>Other types of keys or values</p>
+<p>The block settles keys present in both</p>
+</dd>
+<dt id="Hash#merge!" data-name="hash#merge!"><code>merge!(other : <a href="#Hash">Hash</a>(K, V)) : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt id="Hash#update" data-name="hash#update"><code>update(other : <a href="#Hash">Hash</a>(K, V)) : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt id="Hash#invert" data-name="hash#invert"><code>invert : <a href="#Hash">Hash</a>(V, K)</code></dt>
+<dt id="Hash#to_h" data-name="hash#to_h"><code>to_h : <a href="#Hash">Hash</a>(K, V)</code></dt>
+<dt id="Hash#==" data-name="hash#=="><code>==(other : <a href="#Hash">Hash</a>(K, V)) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Hash#inspect" data-name="hash#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Hash#to_s" data-name="hash#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Hash#to_json" data-name="hash#to_json"><code>to_json : <a href="#String">String</a></code></dt>
+</dl>
+<p class="above">More methods in <a href="#Enumerable">Enumerable</a></p>
+</section>
+<section>
+<h2 id="IOError">class IOError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="IndexError">class IndexError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="Int">class Int</h2>
+<h3>Methods</h3>
+<dl>
+<dt id="Int#+" data-name="int#+"><code>+(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt data-name="int#+"><code>+(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Int#-" data-name="int#-"><code>-(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt data-name="int#-"><code>-(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Int#*" data-name="int#*"><code>*(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt data-name="int#*"><code>*(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Int#/" data-name="int#/"><code>/(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt data-name="int#/"><code>/(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Int#%" data-name="int#%"><code>%(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt data-name="int#%"><code>%(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Int#**" data-name="int#**"><code>**(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt data-name="int#**"><code>**(other : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Int#-@" data-name="int#-@"><code>-@ : <a href="#Int">Int</a></code></dt>
+<dt id="Int#~" data-name="int#~"><code>~ : <a href="#Int">Int</a></code></dt>
+<dt id="Int#&amp;" data-name="int#&amp;"><code>&amp;(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Int#|" data-name="int#|"><code>|(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Int#^" data-name="int#^"><code>^(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Int#&lt;&lt;" data-name="int#&lt;&lt;"><code>&lt;&lt;(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Int#&gt;&gt;" data-name="int#&gt;&gt;"><code>&gt;&gt;(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Int#==" data-name="int#=="><code>==(other : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="int#=="><code>==(other : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Int#&lt;" data-name="int#&lt;"><code>&lt;(other : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="int#&lt;"><code>&lt;(other : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Int#&gt;" data-name="int#&gt;"><code>&gt;(other : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="int#&gt;"><code>&gt;(other : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Int#&lt;=" data-name="int#&lt;="><code>&lt;=(other : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="int#&lt;="><code>&lt;=(other : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Int#&gt;=" data-name="int#&gt;="><code>&gt;=(other : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="int#&gt;="><code>&gt;=(other : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Int#&lt;=&gt;" data-name="int#&lt;=&gt;"><code>&lt;=&gt;(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt data-name="int#&lt;=&gt;"><code>&lt;=&gt;(other : <a href="#Float">Float</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Int#to_s" data-name="int#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt data-name="int#to_s"><code>to_s(base : <a href="#Int">Int</a>) : <a href="#String">String</a></code></dt>
+<dt id="Int#to_f" data-name="int#to_f"><code>to_f : <a href="#Float">Float</a></code></dt>
+<dt id="Int#chr" data-name="int#chr"><code>chr : <a href="#String">String</a></code></dt>
+<dt id="Int#bit_length" data-name="int#bit_length"><code>bit_length : <a href="#Int">Int</a></code></dt>
+<dt id="Int#to_i" data-name="int#to_i"><code>to_i : <a href="#Int">Int</a></code></dt>
+<dt id="Int#inspect" data-name="int#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Int#abs" data-name="int#abs"><code>abs : <a href="#Int">Int</a></code></dt>
+<dt id="Int#round" data-name="int#round"><code>round : <a href="#Int">Int</a></code></dt>
+<dt data-name="int#round"><code>round(digits : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dd>
+<p><code>15.round(-1)</code> is 20</p>
+</dd>
+<dt id="Int#succ" data-name="int#succ"><code>succ : <a href="#Int">Int</a></code></dt>
+<dt id="Int#pred" data-name="int#pred"><code>pred : <a href="#Int">Int</a></code></dt>
+<dt id="Int#even?" data-name="int#even?"><code>even? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Int#odd?" data-name="int#odd?"><code>odd? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Int#zero?" data-name="int#zero?"><code>zero? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Int#positive?" data-name="int#positive?"><code>positive? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Int#negative?" data-name="int#negative?"><code>negative? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Int#divmod" data-name="int#divmod"><code>divmod(other : <a href="#Int">Int</a>)</code></dt>
+<dt id="Int#div" data-name="int#div"><code>div(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Int#fdiv" data-name="int#fdiv"><code>fdiv(other : <a href="#Int">Int</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Int#gcd" data-name="int#gcd"><code>gcd(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Int#lcm" data-name="int#lcm"><code>lcm(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Int#digits" data-name="int#digits"><code>digits : <a href="#Array">Array</a>(<a href="#Int">Int</a>)</code></dt>
+<dt id="Int#pow" data-name="int#pow"><code>pow(other : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Int#step" data-name="int#step"><code>step(limit : <a href="#Int">Int</a>, by : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(<a href="#Int">Int</a>)</code></dt>
+<dt data-name="int#step"><code>step(limit : <a href="#Int">Int</a>, by : <a href="#Int">Int</a>, &amp;)</code></dt>
+<dt id="Int#times" data-name="int#times"><code>times : <a href="#Array">Array</a>(<a href="#Int">Int</a>)</code></dt>
+<dt data-name="int#times"><code>times(&amp;)</code></dt>
+<dd>
+<p>With a literal block these are compiled to plain loops</p>
+</dd>
+<dt id="Int#upto" data-name="int#upto"><code>upto(limit : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(<a href="#Int">Int</a>)</code></dt>
+<dt data-name="int#upto"><code>upto(limit : <a href="#Int">Int</a>, &amp;)</code></dt>
+<dt id="Int#downto" data-name="int#downto"><code>downto(limit : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(<a href="#Int">Int</a>)</code></dt>
+<dt data-name="int#downto"><code>downto(limit : <a href="#Int">Int</a>, &amp;)</code></dt>
+<dt id="Int#to_json" data-name="int#to_json"><code>to_json : <a href="#String">String</a></code></dt>
+</dl>
+<p class="above">More methods in <a href="#Comparable">Comparable</a></p>
+</section>
+<section>
+<h2 id="JSON">module JSON</h2>
+<p class="needs"><code>require "json"</code></p>
+<h3>Class methods</h3>
+<dl>
+<dt id="JSON.parse" data-name="json.parse"><code><a href="#JSON">JSON</a>.parse(text : <a href="#String">String</a>) : <a href="#JSON::Value">JSON::Value</a></code></dt>
+<dd>
+<p>Raises JSON::ParserError if the text is not valid JSON</p>
+</dd>
+<dt id="JSON.generate" data-name="json.generate"><code><a href="#JSON">JSON</a>.generate(value) : <a href="#String">String</a></code></dt>
+<dt id="JSON.pretty_generate" data-name="json.pretty_generate"><code><a href="#JSON">JSON</a>.pretty_generate(value) : <a href="#String">String</a></code></dt>
+<dd>
+<p>With every item on a line of its own</p>
+</dd>
+</dl>
+</section>
+<section>
+<h2 id="JSON::ParserError">class JSON::ParserError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="needs"><code>require "json"</code></p>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="JSON::Serializable">module JSON::Serializable</h2>
+<p class="needs"><code>require "json"</code></p>
+<p>Reads and writes the instance variables of a class:</p>
+<pre class="code"><code>class Book
+  include JSON::Serializable
+  getter title : String
+  getter pages : Int?
+end
+
+book = Book.from_json(text)
+book.to_json</code></pre>
+<h3>Methods</h3>
+<dl>
+<dt id="JSON::Serializable#to_json" data-name="json::serializable#to_json"><code>to_json : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="JSON::Value">class JSON::Value</h2>
+<p class="needs"><code>require "json"</code></p>
+<p>Any JSON value. <code>as_s</code> and the like raise an error for another kind, and <code>as_s?</code> gives nil.</p>
+<h3>Methods</h3>
+<dl>
+<dt id="JSON::Value#null?" data-name="json::value#null?"><code>null? : <a href="#Bool">Bool</a></code></dt>
+<dt id="JSON::Value#kind" data-name="json::value#kind"><code>kind : <a href="#String">String</a></code></dt>
+<dt id="JSON::Value#as_s?" data-name="json::value#as_s?"><code>as_s? : <a href="#String">String</a>?</code></dt>
+<dt id="JSON::Value#as_i?" data-name="json::value#as_i?"><code>as_i? : <a href="#Int">Int</a>?</code></dt>
+<dt id="JSON::Value#as_f?" data-name="json::value#as_f?"><code>as_f? : <a href="#Float">Float</a>?</code></dt>
+<dt id="JSON::Value#as_bool?" data-name="json::value#as_bool?"><code>as_bool? : <a href="#Bool">Bool</a>?</code></dt>
+<dt id="JSON::Value#as_a?" data-name="json::value#as_a?"><code>as_a? : <a href="#Array">Array</a>(<a href="#JSON::Value">JSON::Value</a>)?</code></dt>
+<dt id="JSON::Value#as_h?" data-name="json::value#as_h?"><code>as_h? : <a href="#Hash">Hash</a>(<a href="#String">String</a>, <a href="#JSON::Value">JSON::Value</a>)?</code></dt>
+<dt id="JSON::Value#as_s" data-name="json::value#as_s"><code>as_s : <a href="#String">String</a></code></dt>
+<dt id="JSON::Value#as_i" data-name="json::value#as_i"><code>as_i : <a href="#Int">Int</a></code></dt>
+<dt id="JSON::Value#as_f" data-name="json::value#as_f"><code>as_f : <a href="#Float">Float</a></code></dt>
+<dt id="JSON::Value#as_a" data-name="json::value#as_a"><code>as_a : <a href="#Array">Array</a>(<a href="#JSON::Value">JSON::Value</a>)</code></dt>
+<dt id="JSON::Value#as_h" data-name="json::value#as_h"><code>as_h : <a href="#Hash">Hash</a>(<a href="#String">String</a>, <a href="#JSON::Value">JSON::Value</a>)</code></dt>
+<dt id="JSON::Value#as_bool" data-name="json::value#as_bool"><code>as_bool : <a href="#Bool">Bool</a></code></dt>
+<dt id="JSON::Value#[]" data-name="json::value#[]"><code>[](key : <a href="#String">String</a>) : <a href="#JSON::Value">JSON::Value</a></code></dt>
+<dt data-name="json::value#[]"><code>[](key : <a href="#Symbol">Symbol</a>) : <a href="#JSON::Value">JSON::Value</a></code></dt>
+<dt data-name="json::value#[]"><code>[](index : <a href="#Int">Int</a>) : <a href="#JSON::Value">JSON::Value</a></code></dt>
+<dt id="JSON::Value#[]?" data-name="json::value#[]?"><code>[]?(key : <a href="#String">String</a>) : <a href="#JSON::Value">JSON::Value</a>?</code></dt>
+<dt data-name="json::value#[]?"><code>[]?(key : <a href="#Symbol">Symbol</a>) : <a href="#JSON::Value">JSON::Value</a>?</code></dt>
+<dt data-name="json::value#[]?"><code>[]?(index : <a href="#Int">Int</a>) : <a href="#JSON::Value">JSON::Value</a>?</code></dt>
+<dt id="JSON::Value#dig" data-name="json::value#dig"><code>dig(*path) : <a href="#JSON::Value">JSON::Value</a>?</code></dt>
+<dd>
+<p><code>json.dig(&quot;user&quot;, &quot;tags&quot;, 0)</code> is nil if any step is missing</p>
+</dd>
+<dt id="JSON::Value#key?" data-name="json::value#key?"><code>key?(key : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="JSON::Value#keys" data-name="json::value#keys"><code>keys : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="JSON::Value#values" data-name="json::value#values"><code>values : <a href="#Array">Array</a>(<a href="#JSON::Value">JSON::Value</a>)</code></dt>
+<dt id="JSON::Value#each" data-name="json::value#each"><code>each(&amp;)</code></dt>
+<dd>
+<p>The items of a list</p>
+</dd>
+<dt id="JSON::Value#size" data-name="json::value#size"><code>size : <a href="#Int">Int</a></code></dt>
+<dt id="JSON::Value#empty?" data-name="json::value#empty?"><code>empty? : <a href="#Bool">Bool</a></code></dt>
+<dt id="JSON::Value#==" data-name="json::value#=="><code>==(other : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="json::value#=="><code>==(other : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="json::value#=="><code>==(other : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="json::value#=="><code>==(other : <a href="#Bool">Bool</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="json::value#=="><code>==(other : <a href="#JSON::Value">JSON::Value</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="JSON::Value#hash" data-name="json::value#hash"><code>hash : <a href="#Int">Int</a></code></dt>
+<dt id="JSON::Value#to_s" data-name="json::value#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dd>
+<p>A string as it is, and anything else as JSON</p>
+</dd>
+<dt id="JSON::Value#inspect" data-name="json::value#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="JSON::Value#to_json" data-name="json::value#to_json"><code>to_json : <a href="#String">String</a></code></dt>
+</dl>
+<p class="above">More methods in <a href="#Enumerable">Enumerable</a></p>
+</section>
+<section>
+<h2 id="KeyError">class KeyError &lt; <a href="#IndexError">IndexError</a></h2>
+<p class="above">More methods in <a href="#IndexError">IndexError</a></p>
+</section>
+<section>
+<h2 id="Logger">class Logger</h2>
+<p class="needs"><code>require "logger"</code></p>
+<p>Log = Logger.new(STDERR) log.level = :info log.info &quot;ready&quot; log.debug { &quot;only made when it is shown: #{details}&quot; }</p>
+<h3>Constants</h3>
+<dl>
+<dt id="Logger::DEBUG" data-name="logger::debug"><code>DEBUG = 0</code></dt>
+<dt id="Logger::INFO" data-name="logger::info"><code>INFO = 1</code></dt>
+<dt id="Logger::WARN" data-name="logger::warn"><code>WARN = 2</code></dt>
+<dt id="Logger::ERROR" data-name="logger::error"><code>ERROR = 3</code></dt>
+<dt id="Logger::FATAL" data-name="logger::fatal"><code>FATAL = 4</code></dt>
+<dt id="Logger::UNKNOWN" data-name="logger::unknown"><code>UNKNOWN = 5</code></dt>
+<dt id="Logger::NAMES" data-name="logger::names"><code>NAMES = %w[DEBUG INFO WARN ERROR FATAL ANY]</code></dt>
+</dl>
+<h3>Class methods</h3>
+<dl>
+<dt id="Logger.new" data-name="logger.new"><code><a href="#Logger">Logger</a>.new(file : <a href="#File">File</a>, level = 0, progname : <a href="#String">String</a>? = nil, datetime_format : <a href="#String">String</a>? = nil)</code></dt>
+<dt data-name="logger.new"><code><a href="#Logger">Logger</a>.new(path : <a href="#String">String</a>, level = 0, progname : <a href="#String">String</a>? = nil, datetime_format : <a href="#String">String</a>? = nil)</code></dt>
+<dd>
+<p>Adds to the end of a file</p>
+</dd>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Logger#level" data-name="logger#level"><code>level</code></dt>
+<dt id="Logger#progname" data-name="logger#progname"><code>progname</code></dt>
+<dt id="Logger#progname=" data-name="logger#progname="><code>progname=(value)</code></dt>
+<dt id="Logger#datetime_format" data-name="logger#datetime_format"><code>datetime_format</code></dt>
+<dd>
+<p>For <code>strftime</code>; nil is the usual one</p>
+</dd>
+<dt id="Logger#datetime_format=" data-name="logger#datetime_format="><code>datetime_format=(value)</code></dt>
+<dd>
+<p>For <code>strftime</code>; nil is the usual one</p>
+</dd>
+<dt id="Logger#level=" data-name="logger#level="><code>level=(level)</code></dt>
+<dd>
+<p>A number such as <code>Logger::WARN</code>, or a name: <code>:warn</code> or &quot;warn&quot;</p>
+</dd>
+<dt id="Logger#formatter=" data-name="logger#formatter="><code>formatter=(formatter : (<a href="#String">String</a>, <a href="#Time">Time</a>, <a href="#String">String</a>?, <a href="#String">String</a> -&gt; <a href="#String">String</a>)?)</code></dt>
+<dd>
+<p>Your own lines: <code>log.formatter = -&gt;(severity : String, time : Time, progname : String?, message : String) { &quot;#{message}\n&quot; }</code></p>
+</dd>
+<dt id="Logger#debug" data-name="logger#debug"><code>debug(message)</code></dt>
+<dt data-name="logger#debug"><code>debug(&amp;)</code></dt>
+<dt id="Logger#debug?" data-name="logger#debug?"><code>debug? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Logger#info" data-name="logger#info"><code>info(message)</code></dt>
+<dt data-name="logger#info"><code>info(&amp;)</code></dt>
+<dt id="Logger#info?" data-name="logger#info?"><code>info? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Logger#warn" data-name="logger#warn"><code>warn(message)</code></dt>
+<dt data-name="logger#warn"><code>warn(&amp;)</code></dt>
+<dt id="Logger#warn?" data-name="logger#warn?"><code>warn? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Logger#error" data-name="logger#error"><code>error(message)</code></dt>
+<dt data-name="logger#error"><code>error(&amp;)</code></dt>
+<dt id="Logger#error?" data-name="logger#error?"><code>error? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Logger#fatal" data-name="logger#fatal"><code>fatal(message)</code></dt>
+<dt data-name="logger#fatal"><code>fatal(&amp;)</code></dt>
+<dt id="Logger#fatal?" data-name="logger#fatal?"><code>fatal? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Logger#unknown" data-name="logger#unknown"><code>unknown(message)</code></dt>
+<dt data-name="logger#unknown"><code>unknown(&amp;)</code></dt>
+<dt id="Logger#unknown?" data-name="logger#unknown?"><code>unknown? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Logger#add" data-name="logger#add"><code>add(severity : <a href="#Int">Int</a>, message) : Nil</code></dt>
+<dt id="Logger#&lt;&lt;" data-name="logger#&lt;&lt;"><code>&lt;&lt;(text : <a href="#String">String</a>)</code></dt>
+<dt id="Logger#close" data-name="logger#close"><code>close : Nil</code></dt>
+</dl>
+</section>
+<section>
+<h2 id="MatchData">class MatchData</h2>
+<p>The result of a match. Group 0 is the whole match.</p>
+<h3>Methods</h3>
+<dl>
+<dt id="MatchData#[]" data-name="matchdata#[]"><code>[](group : <a href="#Int">Int</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="matchdata#[]"><code>[](name : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="matchdata#[]"><code>[](name : <a href="#Symbol">Symbol</a>) : <a href="#String">String</a></code></dt>
+<dt id="MatchData#[]?" data-name="matchdata#[]?"><code>[]?(group : <a href="#Int">Int</a>) : <a href="#String">String</a>?</code></dt>
+<dt data-name="matchdata#[]?"><code>[]?(name : <a href="#String">String</a>) : <a href="#String">String</a>?</code></dt>
+<dt data-name="matchdata#[]?"><code>[]?(name : <a href="#Symbol">Symbol</a>) : <a href="#String">String</a>?</code></dt>
+<dd>
+<p>nil if the group took no part in the match</p>
+</dd>
+<dt id="MatchData#size" data-name="matchdata#size"><code>size : <a href="#Int">Int</a></code></dt>
+<dt id="MatchData#pre_match" data-name="matchdata#pre_match"><code>pre_match : <a href="#String">String</a></code></dt>
+<dt id="MatchData#post_match" data-name="matchdata#post_match"><code>post_match : <a href="#String">String</a></code></dt>
+<dt id="MatchData#regexp" data-name="matchdata#regexp"><code>regexp : <a href="#Regexp">Regexp</a></code></dt>
+<dt id="MatchData#begin" data-name="matchdata#begin"><code>begin(group : <a href="#Int">Int</a> = 0) : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>Where a group starts and ends in the text</p>
+</dd>
+<dt id="MatchData#end" data-name="matchdata#end"><code>end(group : <a href="#Int">Int</a> = 0) : <a href="#Int">Int</a></code></dt>
+<dt id="MatchData#to_a" data-name="matchdata#to_a"><code>to_a : <a href="#Array">Array</a>(<a href="#String">String</a>?)</code></dt>
+<dt id="MatchData#captures" data-name="matchdata#captures"><code>captures : <a href="#Array">Array</a>(<a href="#String">String</a>?)</code></dt>
+<dd>
+<p>The groups without the whole match</p>
+</dd>
+<dt id="MatchData#names" data-name="matchdata#names"><code>names : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="MatchData#named_captures" data-name="matchdata#named_captures"><code>named_captures : <a href="#Hash">Hash</a>(<a href="#String">String</a>, <a href="#String">String</a>?)</code></dt>
+<dt id="MatchData#to_s" data-name="matchdata#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="MatchData#==" data-name="matchdata#=="><code>==(other : <a href="#MatchData">MatchData</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="MatchData#inspect" data-name="matchdata#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="Math">module Math</h2>
+<h3>Constants</h3>
+<dl>
+<dt id="Math::PI" data-name="math::pi"><code>PI = 3.141592653589793</code></dt>
+<dt id="Math::E" data-name="math::e"><code>E = 2.718281828459045</code></dt>
+</dl>
+<h3>Class methods</h3>
+<dl>
+<dt id="Math.sqrt" data-name="math.sqrt"><code><a href="#Math">Math</a>.sqrt(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt data-name="math.sqrt"><code><a href="#Math">Math</a>.sqrt(x : <a href="#Int">Int</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.cbrt" data-name="math.cbrt"><code><a href="#Math">Math</a>.cbrt(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.sin" data-name="math.sin"><code><a href="#Math">Math</a>.sin(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.cos" data-name="math.cos"><code><a href="#Math">Math</a>.cos(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.tan" data-name="math.tan"><code><a href="#Math">Math</a>.tan(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.asin" data-name="math.asin"><code><a href="#Math">Math</a>.asin(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.acos" data-name="math.acos"><code><a href="#Math">Math</a>.acos(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.atan" data-name="math.atan"><code><a href="#Math">Math</a>.atan(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.atan2" data-name="math.atan2"><code><a href="#Math">Math</a>.atan2(y : <a href="#Float">Float</a>, x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.exp" data-name="math.exp"><code><a href="#Math">Math</a>.exp(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.log" data-name="math.log"><code><a href="#Math">Math</a>.log(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.log2" data-name="math.log2"><code><a href="#Math">Math</a>.log2(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.log10" data-name="math.log10"><code><a href="#Math">Math</a>.log10(x : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.hypot" data-name="math.hypot"><code><a href="#Math">Math</a>.hypot(x : <a href="#Float">Float</a>, y : <a href="#Float">Float</a>) : <a href="#Float">Float</a></code></dt>
+<dt id="Math.max" data-name="math.max"><code><a href="#Math">Math</a>.max(a, b)</code></dt>
+<dt id="Math.min" data-name="math.min"><code><a href="#Math">Math</a>.min(a, b)</code></dt>
+</dl>
+</section>
+<section>
+<h2 id="MixedRange">class MixedRange</h2>
+<p><code>2..Math.sqrt(n)</code>: goes through the whole numbers</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="MixedRange.new" data-name="mixedrange.new"><code><a href="#MixedRange">MixedRange</a>.new(first : <a href="#Int">Int</a>, last : <a href="#Float">Float</a>, exclusive : <a href="#Bool">Bool</a>)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="MixedRange#first" data-name="mixedrange#first"><code>first</code></dt>
+<dt id="MixedRange#last" data-name="mixedrange#last"><code>last</code></dt>
+<dt id="MixedRange#include?" data-name="mixedrange#include?"><code>include?(x) : <a href="#Bool">Bool</a></code></dt>
+<dt id="MixedRange#includes?" data-name="mixedrange#includes?"><code>includes?(x) : <a href="#Bool">Bool</a></code></dt>
+<dt id="MixedRange#cover?" data-name="mixedrange#cover?"><code>cover?(x) : <a href="#Bool">Bool</a></code></dt>
+<dt id="MixedRange#===" data-name="mixedrange#==="><code>===(x) : <a href="#Bool">Bool</a></code></dt>
+<dt id="MixedRange#each" data-name="mixedrange#each"><code>each(&amp;)</code></dt>
+<dt id="MixedRange#to_s" data-name="mixedrange#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="MixedRange#inspect" data-name="mixedrange#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+<p class="above">More methods in <a href="#Enumerable">Enumerable</a></p>
+</section>
+<section>
+<h2 id="Mutex">class Mutex</h2>
+<p>Lets one thread at a time through, also if that one waits for something in between</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="Mutex.new" data-name="mutex.new"><code><a href="#Mutex">Mutex</a>.new</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Mutex#synchronize" data-name="mutex#synchronize"><code>synchronize(&amp;)</code></dt>
+<dt id="Mutex#lock" data-name="mutex#lock"><code>lock : <a href="#Mutex">Mutex</a></code></dt>
+<dt id="Mutex#try_lock" data-name="mutex#try_lock"><code>try_lock : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>False if another thread has it</p>
+</dd>
+<dt id="Mutex#unlock" data-name="mutex#unlock"><code>unlock : <a href="#Mutex">Mutex</a></code></dt>
+<dt id="Mutex#locked?" data-name="mutex#locked?"><code>locked? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Mutex#owned?" data-name="mutex#owned?"><code>owned? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Mutex#inspect" data-name="mutex#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Mutex#to_s" data-name="mutex#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="NameError">class NameError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="NilError">class NilError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="NotImplementedError">class NotImplementedError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="Object">class Object</h2>
+<h3>Methods</h3>
+<dl>
+<dt id="Object#tap" data-name="object#tap"><code>tap(&amp;)</code></dt>
+<dt id="Object#then" data-name="object#then"><code>then(&amp;)</code></dt>
+<dt id="Object#instance_eval" data-name="object#instance_eval"><code>instance_eval(&amp;)</code></dt>
+<dd>
+<p>Runs the block with this object as <code>self</code>, so that calls without a receiver go to it: <code>def configure(&amp;block) = instance_eval(&amp;block)</code></p>
+</dd>
+<dt id="Object#instance_exec" data-name="object#instance_exec"><code>instance_exec(&amp;)</code></dt>
+<dt data-name="object#instance_exec"><code>instance_exec(a, &amp;)</code></dt>
+<dt data-name="object#instance_exec"><code>instance_exec(a, b, &amp;)</code></dt>
+<dt data-name="object#instance_exec"><code>instance_exec(a, b, c, &amp;)</code></dt>
+<dd>
+<p>The same, with values for the parameters of the block</p>
+</dd>
+<dt id="Object#freeze" data-name="object#freeze"><code>freeze</code></dt>
+<dd>
+<p>Hesson does not track freezing; this only keeps Ruby code working</p>
+</dd>
+<dt id="Object#itself" data-name="object#itself"><code>itself</code></dt>
+<dt id="Object#to_s" data-name="object#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Object#eql?" data-name="object#eql?"><code>eql?(other) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Object#equal?" data-name="object#equal?"><code>equal?(other) : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>The same object, not just an equal one</p>
+</dd>
+<dt id="Object#object_id" data-name="object#object_id"><code>object_id : <a href="#Int">Int</a></code></dt>
+<dt id="Object#inspect" data-name="object#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Object#is_a?" data-name="object#is_a?"><code>is_a?(type) : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>Is this an object of the class, or of one below it? After <code>if x.is_a?(Int)</code> the compiler knows that <code>x</code> is an <code>Int</code>.</p>
+</dd>
+<dt id="Object#nil?" data-name="object#nil?"><code>nil? : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>After <code>unless x.nil?</code> the compiler knows that <code>x</code> is there.</p>
+</dd>
+<dt id="Object#not_nil!" data-name="object#not_nil!"><code>not_nil!</code></dt>
+<dd>
+<p>The value without the <code>?</code> in its type. Raises a <code>NilError</code> if it is nil.</p>
+</dd>
+<dt id="Object#class" data-name="object#class"><code>class : <a href="#Class">Class</a></code></dt>
+<dt id="Object#respond_to?" data-name="object#respond_to?"><code>respond_to?(name : <a href="#Symbol">Symbol</a>) : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>Does it have this method? For a value of several types, the compiler only keeps the ones that do.</p>
+</dd>
+</dl>
+</section>
+<section>
+<h2 id="Open3">module Open3</h2>
+<p class="needs"><code>require "open3"</code></p>
+<p>Run a program and keep what it writes.</p>
+<pre class="code"><code>out, errors, status = Open3.capture3(&quot;git&quot;, &quot;log&quot;, &quot;-1&quot;, chdir: &quot;app&quot;)</code></pre>
+<p>One text goes to the shell. With arguments no shell is involved, so they can have any characters. A program that does not exist raises an <code>IOError</code>.</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="Open3.capture2" data-name="open3.capture2"><code><a href="#Open3">Open3</a>.capture2(command : <a href="#String">String</a>, *args : <a href="#String">String</a>, stdin_data : <a href="#String">String</a>? = nil, chdir : <a href="#String">String</a>? = nil, env = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>) : {<a href="#String">String</a>, <a href="#Process::Status">Process::Status</a>}</code></dt>
+<dd>
+<p>The output, and how it ended. Errors go to the errors of this program.</p>
+</dd>
+<dt id="Open3.capture2e" data-name="open3.capture2e"><code><a href="#Open3">Open3</a>.capture2e(command : <a href="#String">String</a>, *args : <a href="#String">String</a>, stdin_data : <a href="#String">String</a>? = nil, chdir : <a href="#String">String</a>? = nil, env = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>) : {<a href="#String">String</a>, <a href="#Process::Status">Process::Status</a>}</code></dt>
+<dd>
+<p>The output and errors in one text</p>
+</dd>
+<dt id="Open3.capture3" data-name="open3.capture3"><code><a href="#Open3">Open3</a>.capture3(command : <a href="#String">String</a>, *args : <a href="#String">String</a>, stdin_data : <a href="#String">String</a>? = nil, chdir : <a href="#String">String</a>? = nil, env = {} of <a href="#String">String</a> =&gt; <a href="#String">String</a>) : {<a href="#String">String</a>, <a href="#String">String</a>, <a href="#Process::Status">Process::Status</a>}</code></dt>
+<dd>
+<p>The output, the errors, and how it ended</p>
+</dd>
+</dl>
+</section>
+<section>
+<h2 id="OptionParser">class OptionParser</h2>
+<p class="needs"><code>require "optparse"</code></p>
+<p>Options of a command-line program.</p>
+<pre class="code"><code>parser = OptionParser.new do |opts|
+  opts.banner = &quot;Usage: greet [options] name&quot;
+  opts.on(&quot;-t&quot;, &quot;--times N&quot;, Integer, &quot;how often&quot;) { |n| times = n }
+  opts.on(&quot;-l&quot;, &quot;--[no-]loud&quot;, &quot;in capitals&quot;) { |on| loud = on }
+end
+names = parser.parse!</code></pre>
+<h3>Class methods</h3>
+<dl>
+<dt id="OptionParser.new" data-name="optionparser.new"><code><a href="#OptionParser">OptionParser</a>.new</code></dt>
+<dt data-name="optionparser.new"><code><a href="#OptionParser">OptionParser</a>.new(&amp;)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="OptionParser#banner" data-name="optionparser#banner"><code>banner</code></dt>
+<dt id="OptionParser#banner=" data-name="optionparser#banner="><code>banner=(value)</code></dt>
+<dt id="OptionParser#separator" data-name="optionparser#separator"><code>separator(text : <a href="#String">String</a>)</code></dt>
+<dd>
+<p>A line of text between the options in the help</p>
+</dd>
+<dt id="OptionParser#parse!" data-name="optionparser#parse!"><code>parse!(args : <a href="#Array">Array</a>(<a href="#String">String</a>) = ARGV) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dd>
+<p>Runs the blocks of the options in <code>args</code>, removes them, and returns what is left. <code>--</code> ends the options.</p>
+</dd>
+<dt id="OptionParser#parse" data-name="optionparser#parse"><code>parse(args : <a href="#Array">Array</a>(<a href="#String">String</a>) = ARGV) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dd>
+<p>The same without changing <code>args</code></p>
+</dd>
+<dt id="OptionParser#help" data-name="optionparser#help"><code>help : <a href="#String">String</a></code></dt>
+<dt id="OptionParser#to_s" data-name="optionparser#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="OptionParser::InvalidArgument">class OptionParser::InvalidArgument &lt; <a href="#OptionParser::ParseError">OptionParser::ParseError</a></h2>
+<p class="needs"><code>require "optparse"</code></p>
+<p class="above">More methods in <a href="#OptionParser::ParseError">OptionParser::ParseError</a></p>
+</section>
+<section>
+<h2 id="OptionParser::InvalidOption">class OptionParser::InvalidOption &lt; <a href="#OptionParser::ParseError">OptionParser::ParseError</a></h2>
+<p class="needs"><code>require "optparse"</code></p>
+<p class="above">More methods in <a href="#OptionParser::ParseError">OptionParser::ParseError</a></p>
+</section>
+<section>
+<h2 id="OptionParser::MissingArgument">class OptionParser::MissingArgument &lt; <a href="#OptionParser::ParseError">OptionParser::ParseError</a></h2>
+<p class="needs"><code>require "optparse"</code></p>
+<p class="above">More methods in <a href="#OptionParser::ParseError">OptionParser::ParseError</a></p>
+</section>
+<section>
+<h2 id="OptionParser::NeedlessArgument">class OptionParser::NeedlessArgument &lt; <a href="#OptionParser::ParseError">OptionParser::ParseError</a></h2>
+<p class="needs"><code>require "optparse"</code></p>
+<p class="above">More methods in <a href="#OptionParser::ParseError">OptionParser::ParseError</a></p>
+</section>
+<section>
+<h2 id="OptionParser::Option">class OptionParser::Option</h2>
+<p class="needs"><code>require "optparse"</code></p>
+<p>One line of the help text, and what to do when the option is given</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="OptionParser::Option.new" data-name="optionparser::option.new"><code><a href="#OptionParser::Option">OptionParser::Option</a>.new(texts : <a href="#Array">Array</a>(<a href="#String">String</a>), action : (<a href="#String">String</a>?, <a href="#String">String</a>) -&gt;)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="OptionParser::Option#short" data-name="optionparser::option#short"><code>short</code></dt>
+<dt id="OptionParser::Option#long" data-name="optionparser::option#long"><code>long</code></dt>
+<dt id="OptionParser::Option#negated" data-name="optionparser::option#negated"><code>negated</code></dt>
+<dd>
+<p><code>--[no-]name</code></p>
+</dd>
+<dt id="OptionParser::Option#argument" data-name="optionparser::option#argument"><code>argument</code></dt>
+<dd>
+<p>&quot;&quot;, &quot;N&quot; or &quot;[N]&quot;</p>
+</dd>
+<dt id="OptionParser::Option#help" data-name="optionparser::option#help"><code>help</code></dt>
+<dt id="OptionParser::Option#action" data-name="optionparser::option#action"><code>action</code></dt>
+<dt id="OptionParser::Option#flag?" data-name="optionparser::option#flag?"><code>flag? : <a href="#Bool">Bool</a></code></dt>
+<dt id="OptionParser::Option#optional?" data-name="optionparser::option#optional?"><code>optional? : <a href="#Bool">Bool</a></code></dt>
+<dt id="OptionParser::Option#name" data-name="optionparser::option#name"><code>name : <a href="#String">String</a></code></dt>
+<dt id="OptionParser::Option#summary" data-name="optionparser::option#summary"><code>summary : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="OptionParser::ParseError">class OptionParser::ParseError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="needs"><code>require "optparse"</code></p>
+<p>Anything wrong with the options that were given</p>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="OverflowError">class OverflowError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="Parallel">module Parallel</h2>
+<p>Runs a block for every item on all processor cores at once. The workers share nothing: each item, each result and everything else the block uses is copied.</p>
+<pre class="code"><code>counts = Parallel.map(files) { |file| File.read(file).split.size }</code></pre>
+<h3>Class methods</h3>
+<dl>
+<dt id="Parallel.cores" data-name="parallel.cores"><code><a href="#Parallel">Parallel</a>.cores : <a href="#Int">Int</a></code></dt>
+<dt id="Parallel.map" data-name="parallel.map"><code><a href="#Parallel">Parallel</a>.map(items, workers : <a href="#Int">Int</a> = cores, &amp;block)</code></dt>
+<dd>
+<p>The results in the order of the items. If the block raises an exception, this raises the one of the first item that failed.</p>
+</dd>
+<dt id="Parallel.each" data-name="parallel.each"><code><a href="#Parallel">Parallel</a>.each(items, workers : <a href="#Int">Int</a> = cores, &amp;block) : Nil</code></dt>
+<dd>
+<p>For what the block does, such as writing files</p>
+</dd>
+</dl>
+</section>
+<section>
+<h2 id="Process">module Process</h2>
+<h3>Constants</h3>
+<dl>
+<dt id="Process::CLOCK_MONOTONIC" data-name="process::clock_monotonic"><code>CLOCK_MONOTONIC = 0</code></dt>
+</dl>
+<h3>Class methods</h3>
+<dl>
+<dt id="Process.pid" data-name="process.pid"><code><a href="#Process">Process</a>.pid : <a href="#Int">Int</a></code></dt>
+<dt id="Process.clock_gettime" data-name="process.clock_gettime"><code><a href="#Process">Process</a>.clock_gettime(clock : <a href="#Int">Int</a> = 0) : <a href="#Float">Float</a></code></dt>
+<dd>
+<p>Seconds on a clock that never goes back, to measure how long something takes</p>
+</dd>
+</dl>
+</section>
+<section>
+<h2 id="Process::Status">class Process::Status</h2>
+<p>How a program ended. A program that was stopped by a signal has 128 and the signal's number.</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="Process::Status.new" data-name="process::status.new"><code><a href="#Process::Status">Process::Status</a>.new(exitstatus : <a href="#Int">Int</a>)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Process::Status#exitstatus" data-name="process::status#exitstatus"><code>exitstatus</code></dt>
+<dt id="Process::Status#success?" data-name="process::status#success?"><code>success? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Process::Status#to_i" data-name="process::status#to_i"><code>to_i : <a href="#Int">Int</a></code></dt>
+<dt id="Process::Status#==" data-name="process::status#=="><code>==(other : <a href="#Process::Status">Process::Status</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Process::Status#to_s" data-name="process::status#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Process::Status#inspect" data-name="process::status#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="Queue">class Queue(T)</h2>
+<p>Passes work from one thread to another:</p>
+<pre class="code"><code>jobs = Queue(String).new
+worker = Thread.new { jobs.each { |url| fetch(url) } }
+jobs &lt;&lt; &quot;http://example.org&quot;
+jobs.close
+worker.join</code></pre>
+<p>With <code>Queue(String).new(10)</code>, <code>push</code> waits while there are 10 items.</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="Queue.new" data-name="queue.new"><code><a href="#Queue">Queue</a>.new(max : <a href="#Int">Int</a>? = nil)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Queue#push" data-name="queue#push"><code>push(item : T) : <a href="#Queue">Queue</a>(T)</code></dt>
+<dt id="Queue#&lt;&lt;" data-name="queue#&lt;&lt;"><code>&lt;&lt;(item : T) : <a href="#Queue">Queue</a>(T)</code></dt>
+<dt id="Queue#enq" data-name="queue#enq"><code>enq(item : T) : <a href="#Queue">Queue</a>(T)</code></dt>
+<dt id="Queue#pop" data-name="queue#pop"><code>pop : T</code></dt>
+<dd>
+<p>Waits for an item. Raises when the queue is closed and empty, and <code>pop?</code> gives nil then.</p>
+</dd>
+<dt id="Queue#shift" data-name="queue#shift"><code>shift : T</code></dt>
+<dt id="Queue#deq" data-name="queue#deq"><code>deq : T</code></dt>
+<dt id="Queue#pop?" data-name="queue#pop?"><code>pop? : T?</code></dt>
+<dt data-name="queue#pop?"><code>pop?(timeout : <a href="#Float">Float</a>) : T?</code></dt>
+<dd>
+<p>Nil if nothing comes within this many seconds</p>
+</dd>
+<dt id="Queue#each" data-name="queue#each"><code>each(&amp;)</code></dt>
+<dd>
+<p>Every item, until the queue is closed and empty</p>
+</dd>
+<dt id="Queue#close" data-name="queue#close"><code>close : <a href="#Queue">Queue</a>(T)</code></dt>
+<dd>
+<p>No more items can be added. The ones that are in it can still be taken.</p>
+</dd>
+<dt id="Queue#closed?" data-name="queue#closed?"><code>closed? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Queue#size" data-name="queue#size"><code>size : <a href="#Int">Int</a></code></dt>
+<dt id="Queue#length" data-name="queue#length"><code>length : <a href="#Int">Int</a></code></dt>
+<dt id="Queue#empty?" data-name="queue#empty?"><code>empty? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Queue#num_waiting" data-name="queue#num_waiting"><code>num_waiting : <a href="#Int">Int</a></code></dt>
+<dt id="Queue#clear" data-name="queue#clear"><code>clear : <a href="#Queue">Queue</a>(T)</code></dt>
+<dt id="Queue#inspect" data-name="queue#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Queue#to_s" data-name="queue#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="Range">class Range</h2>
+<h3>Methods</h3>
+<dl>
+<dt id="Range#first" data-name="range#first"><code>first : <a href="#Int">Int</a></code></dt>
+<dt id="Range#begin" data-name="range#begin"><code>begin : <a href="#Int">Int</a></code></dt>
+<dt id="Range#end" data-name="range#end"><code>end : <a href="#Int">Int</a></code></dt>
+<dt id="Range#last" data-name="range#last"><code>last : <a href="#Int">Int</a></code></dt>
+<dt id="Range#size" data-name="range#size"><code>size : <a href="#Int">Int</a></code></dt>
+<dt id="Range#exclusive?" data-name="range#exclusive?"><code>exclusive? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Range#includes?" data-name="range#includes?"><code>includes?(n : <a href="#Int">Int</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="range#includes?"><code>includes?(x : <a href="#Float">Float</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Range#==" data-name="range#=="><code>==(other : <a href="#Range">Range</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Range#include?" data-name="range#include?"><code>include?(n) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Range#cover?" data-name="range#cover?"><code>cover?(n) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Range#===" data-name="range#==="><code>===(n) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Range#count" data-name="range#count"><code>count : <a href="#Int">Int</a></code></dt>
+<dt id="Range#empty?" data-name="range#empty?"><code>empty? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Range#each" data-name="range#each"><code>each(&amp;)</code></dt>
+<dt id="Range#step" data-name="range#step"><code>step(by : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(<a href="#Int">Int</a>)</code></dt>
+<dt data-name="range#step"><code>step(by : <a href="#Int">Int</a>, &amp;)</code></dt>
+<dt id="Range#sum" data-name="range#sum"><code>sum : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>Arithmetic series, so this does not loop</p>
+</dd>
+<dt id="Range#to_s" data-name="range#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Range#inspect" data-name="range#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+<p class="above">More methods in <a href="#Enumerable">Enumerable</a></p>
+</section>
+<section>
+<h2 id="RangeError">class RangeError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="Regexp">class Regexp</h2>
+<h3>Class methods</h3>
+<dl>
+<dt id="Regexp.new" data-name="regexp.new"><code><a href="#Regexp">Regexp</a>.new(source : <a href="#String">String</a>, options : <a href="#String">String</a> = &quot;&quot;) : <a href="#Regexp">Regexp</a></code></dt>
+<dd>
+<p>The options are the letters that can follow a literal: <code>Regexp.new(&quot;a.b&quot;, &quot;im&quot;)</code></p>
+</dd>
+<dt id="Regexp.literal" data-name="regexp.literal"><code><a href="#Regexp">Regexp</a>.literal(source : <a href="#String">String</a>, options : <a href="#String">String</a>) : <a href="#Regexp">Regexp</a></code></dt>
+<dd>
+<p>What <code>/source/options</code> stands for</p>
+</dd>
+<dt id="Regexp.escape" data-name="regexp.escape"><code><a href="#Regexp">Regexp</a>.escape(text : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dd>
+<p>Puts a backslash before everything with a special meaning</p>
+</dd>
+<dt id="Regexp.union" data-name="regexp.union"><code><a href="#Regexp">Regexp</a>.union(texts : <a href="#Array">Array</a>(<a href="#String">String</a>)) : <a href="#Regexp">Regexp</a></code></dt>
+<dd>
+<p>One pattern that matches any of these texts</p>
+</dd>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Regexp#source" data-name="regexp#source"><code>source : <a href="#String">String</a></code></dt>
+<dt id="Regexp#options" data-name="regexp#options"><code>options : <a href="#String">String</a></code></dt>
+<dt id="Regexp#names" data-name="regexp#names"><code>names : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="Regexp#match?" data-name="regexp#match?"><code>match?(text : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Regexp#match" data-name="regexp#match"><code>match(text : <a href="#String">String</a>, from : <a href="#Int">Int</a> = 0) : <a href="#MatchData">MatchData</a>?</code></dt>
+<dd>
+<p><code>from</code> is the position to start looking</p>
+</dd>
+<dt id="Regexp#=~" data-name="regexp#=~"><code>=~(text : <a href="#String">String</a>) : <a href="#Int">Int</a>?</code></dt>
+<dd>
+<p>The position of the first match</p>
+</dd>
+<dt id="Regexp#===" data-name="regexp#==="><code>===(text : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="regexp#==="><code>===(text : <a href="#Symbol">Symbol</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="regexp#==="><code>===(other) : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>What <code>when /x/</code> asks</p>
+</dd>
+<dt id="Regexp#==" data-name="regexp#=="><code>==(other : <a href="#Regexp">Regexp</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Regexp#hash" data-name="regexp#hash"><code>hash : <a href="#Int">Int</a></code></dt>
+<dt id="Regexp#to_s" data-name="regexp#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dd>
+<p>In a form that keeps its meaning inside another pattern</p>
+</dd>
+<dt id="Regexp#inspect" data-name="regexp#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="RegexpError">class RegexpError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="RuntimeError">class RuntimeError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="Set">class Set(T)</h2>
+<h3>Class methods</h3>
+<dl>
+<dt id="Set.new" data-name="set.new"><code><a href="#Set">Set</a>.new : <a href="#Set">Set</a>(T)</code></dt>
+<dt data-name="set.new"><code><a href="#Set">Set</a>.new(items : <a href="#Array">Array</a>(T))</code></dt>
+<dt id="Set.[]" data-name="set.[]"><code><a href="#Set">Set</a>.[](*items : T) : <a href="#Set">Set</a>(T)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Set#&lt;&lt;" data-name="set#&lt;&lt;"><code>&lt;&lt;(item : T) : <a href="#Set">Set</a>(T)</code></dt>
+<dt id="Set#add?" data-name="set#add?"><code>add?(item : T) : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>False if it was already there</p>
+</dd>
+<dt id="Set#add" data-name="set#add"><code>add(item : T) : <a href="#Set">Set</a>(T)</code></dt>
+<dt id="Set#delete" data-name="set#delete"><code>delete(item : T) : <a href="#Set">Set</a>(T)</code></dt>
+<dt id="Set#each" data-name="set#each"><code>each(&amp;)</code></dt>
+<dt id="Set#include?" data-name="set#include?"><code>include?(item : T) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Set#includes?" data-name="set#includes?"><code>includes?(item : T) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Set#size" data-name="set#size"><code>size : <a href="#Int">Int</a></code></dt>
+<dt id="Set#count" data-name="set#count"><code>count : <a href="#Int">Int</a></code></dt>
+<dt id="Set#empty?" data-name="set#empty?"><code>empty? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Set#to_a" data-name="set#to_a"><code>to_a : <a href="#Array">Array</a>(T)</code></dt>
+<dt id="Set#dup" data-name="set#dup"><code>dup : <a href="#Set">Set</a>(T)</code></dt>
+<dt id="Set#|" data-name="set#|"><code>|(other : <a href="#Set">Set</a>(T)) : <a href="#Set">Set</a>(T)</code></dt>
+<dt id="Set#&amp;" data-name="set#&amp;"><code>&amp;(other : <a href="#Set">Set</a>(T)) : <a href="#Set">Set</a>(T)</code></dt>
+<dt id="Set#-" data-name="set#-"><code>-(other : <a href="#Set">Set</a>(T)) : <a href="#Set">Set</a>(T)</code></dt>
+<dt id="Set#subset?" data-name="set#subset?"><code>subset?(other : <a href="#Set">Set</a>(T)) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Set#superset?" data-name="set#superset?"><code>superset?(other : <a href="#Set">Set</a>(T)) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Set#==" data-name="set#=="><code>==(other : <a href="#Set">Set</a>(T)) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Set#inspect" data-name="set#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Set#to_s" data-name="set#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Set#to_json" data-name="set#to_json"><code>to_json : <a href="#String">String</a></code></dt>
+</dl>
+<p class="above">More methods in <a href="#Enumerable">Enumerable</a></p>
+</section>
+<section>
+<h2 id="StandardError">class StandardError &lt; <a href="#Exception">Exception</a></h2>
+<p class="above">More methods in <a href="#Exception">Exception</a></p>
+</section>
+<section>
+<h2 id="StopIteration">class StopIteration &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="String">class String</h2>
+<h3>Class methods</h3>
+<dl>
+<dt id="String.build" data-name="string.build"><code><a href="#String">String</a>.build(&amp;) : <a href="#String">String</a></code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="String#+" data-name="string#+"><code>+(other : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt id="String#*" data-name="string#*"><code>*(times : <a href="#Int">Int</a>) : <a href="#String">String</a></code></dt>
+<dt id="String#==" data-name="string#=="><code>==(other : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="String#&lt;=&gt;" data-name="string#&lt;=&gt;"><code>&lt;=&gt;(other : <a href="#String">String</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="String#[]" data-name="string#[]"><code>[](index : <a href="#Int">Int</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="string#[]"><code>[](range : <a href="#Range">Range</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="string#[]"><code>[](start : <a href="#Int">Int</a>, size : <a href="#Int">Int</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="string#[]"><code>[](pattern : <a href="#Regexp">Regexp</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="string#[]"><code>[](pattern : <a href="#Regexp">Regexp</a>, group : <a href="#Int">Int</a>) : <a href="#String">String</a></code></dt>
+<dt id="String#[]?" data-name="string#[]?"><code>[]?(index : <a href="#Int">Int</a>) : <a href="#String">String</a>?</code></dt>
+<dt data-name="string#[]?"><code>[]?(pattern : <a href="#Regexp">Regexp</a>) : <a href="#String">String</a>?</code></dt>
+<dt data-name="string#[]?"><code>[]?(pattern : <a href="#Regexp">Regexp</a>, group : <a href="#Int">Int</a>) : <a href="#String">String</a>?</code></dt>
+<dd>
+<p>The matched text: <code>line[/\d+/]?</code></p>
+</dd>
+<dt id="String#size" data-name="string#size"><code>size : <a href="#Int">Int</a></code></dt>
+<dt id="String#length" data-name="string#length"><code>length : <a href="#Int">Int</a></code></dt>
+<dt id="String#bytesize" data-name="string#bytesize"><code>bytesize : <a href="#Int">Int</a></code></dt>
+<dt id="String#empty?" data-name="string#empty?"><code>empty? : <a href="#Bool">Bool</a></code></dt>
+<dt id="String#upcase" data-name="string#upcase"><code>upcase : <a href="#String">String</a></code></dt>
+<dt id="String#downcase" data-name="string#downcase"><code>downcase : <a href="#String">String</a></code></dt>
+<dt id="String#capitalize" data-name="string#capitalize"><code>capitalize : <a href="#String">String</a></code></dt>
+<dt id="String#swapcase" data-name="string#swapcase"><code>swapcase : <a href="#String">String</a></code></dt>
+<dt id="String#reverse" data-name="string#reverse"><code>reverse : <a href="#String">String</a></code></dt>
+<dt id="String#strip" data-name="string#strip"><code>strip : <a href="#String">String</a></code></dt>
+<dt id="String#lstrip" data-name="string#lstrip"><code>lstrip : <a href="#String">String</a></code></dt>
+<dt id="String#rstrip" data-name="string#rstrip"><code>rstrip : <a href="#String">String</a></code></dt>
+<dt id="String#chomp" data-name="string#chomp"><code>chomp : <a href="#String">String</a></code></dt>
+<dt id="String#include?" data-name="string#include?"><code>include?(text : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="String#includes?" data-name="string#includes?"><code>includes?(text : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="String#start_with?" data-name="string#start_with?"><code>start_with?(text : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt data-name="string#start_with?"><code>start_with?(pattern : <a href="#Regexp">Regexp</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="String#end_with?" data-name="string#end_with?"><code>end_with?(text : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="String#starts_with?" data-name="string#starts_with?"><code>starts_with?(text : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="String#ends_with?" data-name="string#ends_with?"><code>ends_with?(text : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="String#delete_prefix" data-name="string#delete_prefix"><code>delete_prefix(text : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt id="String#delete_suffix" data-name="string#delete_suffix"><code>delete_suffix(text : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt id="String#index" data-name="string#index"><code>index(text : <a href="#String">String</a>) : <a href="#Int">Int</a>?</code></dt>
+<dt data-name="string#index"><code>index(pattern : <a href="#Regexp">Regexp</a>) : <a href="#Int">Int</a>?</code></dt>
+<dt id="String#sub" data-name="string#sub"><code>sub(from : <a href="#String">String</a>, to : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="string#sub"><code>sub(from : <a href="#String">String</a>, &amp;) : <a href="#String">String</a></code></dt>
+<dt data-name="string#sub"><code>sub(pattern : <a href="#Regexp">Regexp</a>, with : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="string#sub"><code>sub(pattern : <a href="#Regexp">Regexp</a>, &amp;) : <a href="#String">String</a></code></dt>
+<dt id="String#gsub" data-name="string#gsub"><code>gsub(from : <a href="#String">String</a>, &amp;) : <a href="#String">String</a></code></dt>
+<dt data-name="string#gsub"><code>gsub(from : <a href="#String">String</a>, to : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="string#gsub"><code>gsub(pattern : <a href="#Regexp">Regexp</a>, with : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt data-name="string#gsub"><code>gsub(pattern : <a href="#Regexp">Regexp</a>, with : <a href="#Hash">Hash</a>(<a href="#String">String</a>, <a href="#String">String</a>)) : <a href="#String">String</a></code></dt>
+<dt data-name="string#gsub"><code>gsub(pattern : <a href="#Regexp">Regexp</a>, &amp;) : <a href="#String">String</a></code></dt>
+<dd>
+<p><code>\1</code> and <code>\k&lt;name&gt;</code> in the new text stand for what a group matched</p>
+<p>The block gets the matched text, and the match itself for the groups</p>
+</dd>
+<dt id="String#tr" data-name="string#tr"><code>tr(from : <a href="#String">String</a>, to : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt id="String#delete" data-name="string#delete"><code>delete(chars : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dt id="String#succ" data-name="string#succ"><code>succ : <a href="#String">String</a></code></dt>
+<dd>
+<p>The next string: &quot;a&quot; -&gt; &quot;b&quot;, &quot;az&quot; -&gt; &quot;ba&quot;, &quot;a9&quot; -&gt; &quot;b0&quot;</p>
+</dd>
+<dt id="String#next" data-name="string#next"><code>next : <a href="#String">String</a></code></dt>
+<dt id="String#squeeze" data-name="string#squeeze"><code>squeeze : <a href="#String">String</a></code></dt>
+<dt id="String#count" data-name="string#count"><code>count(text : <a href="#String">String</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="String#split" data-name="string#split"><code>split : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt data-name="string#split"><code>split(by : <a href="#String">String</a>) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt data-name="string#split"><code>split(by : <a href="#String">String</a>, limit : <a href="#Int">Int</a>) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt data-name="string#split"><code>split(by : <a href="#Regexp">Regexp</a>, limit : <a href="#Int">Int</a> = 0) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dd>
+<p>At most <code>limit</code> parts; the last one keeps the rest</p>
+</dd>
+<dt id="String#chars" data-name="string#chars"><code>chars : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="String#lines" data-name="string#lines"><code>lines : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="String#ljust" data-name="string#ljust"><code>ljust(width : <a href="#Int">Int</a>, with : <a href="#String">String</a> = &quot; &quot;) : <a href="#String">String</a></code></dt>
+<dt id="String#rjust" data-name="string#rjust"><code>rjust(width : <a href="#Int">Int</a>, with : <a href="#String">String</a> = &quot; &quot;) : <a href="#String">String</a></code></dt>
+<dt id="String#center" data-name="string#center"><code>center(width : <a href="#Int">Int</a>, with : <a href="#String">String</a> = &quot; &quot;) : <a href="#String">String</a></code></dt>
+<dt id="String#to_i" data-name="string#to_i"><code>to_i : <a href="#Int">Int</a></code></dt>
+<dt data-name="string#to_i"><code>to_i(base : <a href="#Int">Int</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="String#to_f" data-name="string#to_f"><code>to_f : <a href="#Float">Float</a></code></dt>
+<dt id="String#hex" data-name="string#hex"><code>hex : <a href="#Int">Int</a></code></dt>
+<dt id="String#to_i?" data-name="string#to_i?"><code>to_i? : <a href="#Int">Int</a>?</code></dt>
+<dd>
+<p>nil unless the whole string is a number</p>
+</dd>
+<dt id="String#to_f?" data-name="string#to_f?"><code>to_f? : <a href="#Float">Float</a>?</code></dt>
+<dt id="String#to_sym" data-name="string#to_sym"><code>to_sym : <a href="#Symbol">Symbol</a></code></dt>
+<dt id="String#ord" data-name="string#ord"><code>ord : <a href="#Int">Int</a></code></dt>
+<dt id="String#inspect" data-name="string#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="String#to_s" data-name="string#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="String#each_char" data-name="string#each_char"><code>each_char(&amp;)</code></dt>
+<dt data-name="string#each_char"><code>each_char : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="String#each_line" data-name="string#each_line"><code>each_line(&amp;)</code></dt>
+<dt data-name="string#each_line"><code>each_line : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="String#dup" data-name="string#dup"><code>dup : <a href="#String">String</a></code></dt>
+<dt id="String#chop" data-name="string#chop"><code>chop : <a href="#String">String</a></code></dt>
+<dt id="String#rindex" data-name="string#rindex"><code>rindex(text : <a href="#String">String</a>) : <a href="#Int">Int</a>?</code></dt>
+<dt id="String#partition" data-name="string#partition"><code>partition(by : <a href="#String">String</a>) : {<a href="#String">String</a>, <a href="#String">String</a>, <a href="#String">String</a>}</code></dt>
+<dt data-name="string#partition"><code>partition(by : <a href="#Regexp">Regexp</a>) : {<a href="#String">String</a>, <a href="#String">String</a>, <a href="#String">String</a>}</code></dt>
+<dd>
+<p>The text before, the separator and the text after it</p>
+</dd>
+<dt id="String#rpartition" data-name="string#rpartition"><code>rpartition(by : <a href="#String">String</a>) : {<a href="#String">String</a>, <a href="#String">String</a>, <a href="#String">String</a>}</code></dt>
+<dt id="String#insert" data-name="string#insert"><code>insert(at : <a href="#Int">Int</a>, text : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dd>
+<p>A copy with <code>text</code> put in before position <code>at</code>; -1 adds it at the end</p>
+</dd>
+<dt id="String#upto" data-name="string#upto"><code>upto(last : <a href="#String">String</a>) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt data-name="string#upto"><code>upto(last : <a href="#String">String</a>, &amp;)</code></dt>
+<dt id="String#slice" data-name="string#slice"><code>slice(start : <a href="#Int">Int</a>, size : <a href="#Int">Int</a>) : <a href="#String">String</a></code></dt>
+<dt id="String#bytes" data-name="string#bytes"><code>bytes : <a href="#Array">Array</a>(<a href="#Int">Int</a>)</code></dt>
+<dt id="String#to_json" data-name="string#to_json"><code>to_json : <a href="#String">String</a></code></dt>
+<dt id="String#parse_csv" data-name="string#parse_csv"><code>parse_csv(col_sep : <a href="#String">String</a> = &quot;,&quot;) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt id="String#match" data-name="string#match"><code>match(pattern : <a href="#Regexp">Regexp</a>, from : <a href="#Int">Int</a> = 0) : <a href="#MatchData">MatchData</a>?</code></dt>
+<dt id="String#match?" data-name="string#match?"><code>match?(pattern : <a href="#Regexp">Regexp</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="String#=~" data-name="string#=~"><code>=~(pattern : <a href="#Regexp">Regexp</a>) : <a href="#Int">Int</a>?</code></dt>
+<dt id="String#matches" data-name="string#matches"><code>matches(pattern : <a href="#Regexp">Regexp</a>) : <a href="#Array">Array</a>(<a href="#MatchData">MatchData</a>)</code></dt>
+<dd>
+<p>Every match with its groups</p>
+</dd>
+<dt id="String#scan" data-name="string#scan"><code>scan(pattern : <a href="#Regexp">Regexp</a>) : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dt data-name="string#scan"><code>scan(pattern : <a href="#Regexp">Regexp</a>, &amp;)</code></dt>
+<dd>
+<p>The text of every match. With groups in the pattern: a list with the groups of every match, where a group that took no part is nil if the pattern can match without it.</p>
+</dd>
+<dt id="String#%" data-name="string#%"><code>%(values) : <a href="#String">String</a></code></dt>
+<dd>
+<p>Fills in values: <code>&quot;%s is %d&quot; % [&quot;Ann&quot;, 41]</code>. See <code>format</code>.</p>
+</dd>
+</dl>
+<p class="above">More methods in <a href="#Comparable">Comparable</a></p>
+</section>
+<section>
+<h2 id="StringBuilder">class StringBuilder</h2>
+<p>Collects pieces of text; see <code>String.build</code></p>
+<h3>Class methods</h3>
+<dl>
+<dt id="StringBuilder.new" data-name="stringbuilder.new"><code><a href="#StringBuilder">StringBuilder</a>.new</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="StringBuilder#&lt;&lt;" data-name="stringbuilder#&lt;&lt;"><code>&lt;&lt;(value)</code></dt>
+<dt id="StringBuilder#empty?" data-name="stringbuilder#empty?"><code>empty? : <a href="#Bool">Bool</a></code></dt>
+<dt id="StringBuilder#to_s" data-name="stringbuilder#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="StringRange">class StringRange</h2>
+<p><code>&quot;a&quot;..&quot;z&quot;</code></p>
+<h3>Class methods</h3>
+<dl>
+<dt id="StringRange.new" data-name="stringrange.new"><code><a href="#StringRange">StringRange</a>.new(first : <a href="#String">String</a>, last : <a href="#String">String</a>, exclusive : <a href="#Bool">Bool</a>)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="StringRange#first" data-name="stringrange#first"><code>first</code></dt>
+<dt id="StringRange#last" data-name="stringrange#last"><code>last</code></dt>
+<dt id="StringRange#include?" data-name="stringrange#include?"><code>include?(s : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>Like Ruby, <code>include?</code> compares; <code>each</code> goes through the successors</p>
+</dd>
+<dt id="StringRange#includes?" data-name="stringrange#includes?"><code>includes?(s : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="StringRange#cover?" data-name="stringrange#cover?"><code>cover?(s : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="StringRange#===" data-name="stringrange#==="><code>===(s : <a href="#String">String</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="StringRange#each" data-name="stringrange#each"><code>each(&amp;)</code></dt>
+<dt id="StringRange#to_s" data-name="stringrange#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="StringRange#inspect" data-name="stringrange#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+<p class="above">More methods in <a href="#Enumerable">Enumerable</a></p>
+</section>
+<section>
+<h2 id="Symbol">class Symbol</h2>
+<h3>Methods</h3>
+<dl>
+<dt id="Symbol#==" data-name="symbol#=="><code>==(other : <a href="#Symbol">Symbol</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Symbol#to_s" data-name="symbol#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Symbol#&lt;=&gt;" data-name="symbol#&lt;=&gt;"><code>&lt;=&gt;(other : <a href="#Symbol">Symbol</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Symbol#inspect" data-name="symbol#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Symbol#to_sym" data-name="symbol#to_sym"><code>to_sym : <a href="#Symbol">Symbol</a></code></dt>
+<dt id="Symbol#size" data-name="symbol#size"><code>size : <a href="#Int">Int</a></code></dt>
+<dt id="Symbol#to_json" data-name="symbol#to_json"><code>to_json : <a href="#String">String</a></code></dt>
+</dl>
+<p class="above">More methods in <a href="#Comparable">Comparable</a></p>
+</section>
+<section>
+<h2 id="Thread">class Thread(T)</h2>
+<p>Threads share all objects and take turns. One gives up its turn when it waits: for the network, another program, a whole file, <code>sleep</code>, a <code>Queue</code>, a <code>Mutex</code> or another thread. Nothing else interrupts it, so <code>count += 1</code> is safe.</p>
+<pre class="code"><code>pages = urls.map { |url| Thread.new { HTTP.get(url).body } }.map { |t| t.value }</code></pre>
+<h3>Class methods</h3>
+<dl>
+<dt id="Thread.new" data-name="thread.new"><code><a href="#Thread">Thread</a>.new(&amp;block : -&gt; T)</code></dt>
+<dt id="Thread.pass" data-name="thread.pass"><code><a href="#Thread">Thread</a>.pass : Nil</code></dt>
+<dd>
+<p>Gives up the turn, so that a long computation does not keep the others waiting</p>
+</dd>
+<dt id="Thread.id" data-name="thread.id"><code><a href="#Thread">Thread</a>.id : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>A number that no other thread has</p>
+</dd>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Thread#value" data-name="thread#value"><code>value : T</code></dt>
+<dd>
+<p>Waits for the thread and gives the value of its block. If the block raised an exception, this raises it here.</p>
+</dd>
+<dt id="Thread#join" data-name="thread#join"><code>join : <a href="#Thread">Thread</a>(T)</code></dt>
+<dt data-name="thread#join"><code>join(seconds : <a href="#Float">Float</a>) : <a href="#Thread">Thread</a>(T)?</code></dt>
+<dd>
+<p>Nil if the thread is not ready within this many seconds</p>
+</dd>
+<dt id="Thread#alive?" data-name="thread#alive?"><code>alive? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Thread#status" data-name="thread#status"><code>status</code></dt>
+<dd>
+<p>&quot;run&quot;, false when it has ended, or nil when it ended with an exception</p>
+</dd>
+<dt id="Thread#report_on_exception" data-name="thread#report_on_exception"><code>report_on_exception : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>Whether to print the exception that ends this thread, which is on unless a thread is already waiting for the value</p>
+</dd>
+<dt id="Thread#report_on_exception=" data-name="thread#report_on_exception="><code>report_on_exception=(on : <a href="#Bool">Bool</a>)</code></dt>
+<dt id="Thread#inspect" data-name="thread#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Thread#to_s" data-name="thread#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="ThreadError">class ThreadError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="Time">class Time</h2>
+<p>A moment, to the nanosecond, together with the clock that shows it: the local one, UTC, or one with a fixed offset.</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="Time.new" data-name="time.new"><code><a href="#Time">Time</a>.new(year : <a href="#Int">Int</a>, month : <a href="#Int">Int</a> = 1, day : <a href="#Int">Int</a> = 1, hour : <a href="#Int">Int</a> = 0, min : <a href="#Int">Int</a> = 0, sec : <a href="#Float">Float</a> = 0.0, offset : <a href="#String">String</a>? = nil)</code></dt>
+<dt data-name="time.new"><code><a href="#Time">Time</a>.new(at : {<a href="#Int">Int</a>, <a href="#Int">Int</a>}, utc_offset : <a href="#Int">Int</a>, kind : <a href="#Int">Int</a>)</code></dt>
+<dd>
+<p>On the clock of this computer, or on one with an offset such as &quot;+02:00&quot;</p>
+<p>The kind is 0 for local time, 1 for UTC and 2 for a fixed offset</p>
+</dd>
+<dt id="Time.now" data-name="time.now"><code><a href="#Time">Time</a>.now : <a href="#Time">Time</a></code></dt>
+<dt id="Time.at" data-name="time.at"><code><a href="#Time">Time</a>.at(seconds : <a href="#Int">Int</a>) : <a href="#Time">Time</a></code></dt>
+<dt data-name="time.at"><code><a href="#Time">Time</a>.at(seconds : <a href="#Float">Float</a>) : <a href="#Time">Time</a></code></dt>
+<dd>
+<p>Seconds since 1970</p>
+</dd>
+<dt id="Time.utc" data-name="time.utc"><code><a href="#Time">Time</a>.utc(year : <a href="#Int">Int</a>, month : <a href="#Int">Int</a> = 1, day : <a href="#Int">Int</a> = 1, hour : <a href="#Int">Int</a> = 0, min : <a href="#Int">Int</a> = 0, sec : <a href="#Float">Float</a> = 0.0) : <a href="#Time">Time</a></code></dt>
+<dt id="Time.local" data-name="time.local"><code><a href="#Time">Time</a>.local(year : <a href="#Int">Int</a>, month : <a href="#Int">Int</a> = 1, day : <a href="#Int">Int</a> = 1, hour : <a href="#Int">Int</a> = 0, min : <a href="#Int">Int</a> = 0, sec : <a href="#Float">Float</a> = 0.0) : <a href="#Time">Time</a></code></dt>
+<dt id="Time.parse" data-name="time.parse"><code><a href="#Time">Time</a>.parse(text : <a href="#String">String</a>) : <a href="#Time">Time</a></code></dt>
+<dd>
+<p>Reads the usual ways to write a time. <code>Time.strptime</code> takes any other.</p>
+</dd>
+<dt id="Time.strptime" data-name="time.strptime"><code><a href="#Time">Time</a>.strptime(text : <a href="#String">String</a>, format : <a href="#String">String</a>) : <a href="#Time">Time</a></code></dt>
+<dd>
+<p>Reads a time that is written as the format says: <code>Time.strptime(&quot;31/12/2026&quot;, &quot;%d/%m/%Y&quot;)</code></p>
+</dd>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Time#to_i" data-name="time#to_i"><code>to_i</code></dt>
+<dd>
+<p>Whole seconds since 1970</p>
+</dd>
+<dt id="Time#nsec" data-name="time#nsec"><code>nsec</code></dt>
+<dd>
+<p>The nanoseconds after that</p>
+</dd>
+<dt id="Time#utc_offset" data-name="time#utc_offset"><code>utc_offset</code></dt>
+<dd>
+<p>Seconds east of Greenwich</p>
+</dd>
+<dt id="Time#year" data-name="time#year"><code>year : <a href="#Int">Int</a></code></dt>
+<dt id="Time#month" data-name="time#month"><code>month : <a href="#Int">Int</a></code></dt>
+<dt id="Time#day" data-name="time#day"><code>day : <a href="#Int">Int</a></code></dt>
+<dt id="Time#mon" data-name="time#mon"><code>mon : <a href="#Int">Int</a></code></dt>
+<dt id="Time#mday" data-name="time#mday"><code>mday : <a href="#Int">Int</a></code></dt>
+<dt id="Time#hour" data-name="time#hour"><code>hour : <a href="#Int">Int</a></code></dt>
+<dt id="Time#min" data-name="time#min"><code>min : <a href="#Int">Int</a></code></dt>
+<dt id="Time#sec" data-name="time#sec"><code>sec : <a href="#Int">Int</a></code></dt>
+<dt id="Time#usec" data-name="time#usec"><code>usec : <a href="#Int">Int</a></code></dt>
+<dt id="Time#wday" data-name="time#wday"><code>wday : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>0 is Sunday</p>
+</dd>
+<dt id="Time#yday" data-name="time#yday"><code>yday : <a href="#Int">Int</a></code></dt>
+<dt id="Time#sunday?" data-name="time#sunday?"><code>sunday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Time#monday?" data-name="time#monday?"><code>monday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Time#tuesday?" data-name="time#tuesday?"><code>tuesday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Time#wednesday?" data-name="time#wednesday?"><code>wednesday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Time#thursday?" data-name="time#thursday?"><code>thursday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Time#friday?" data-name="time#friday?"><code>friday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Time#saturday?" data-name="time#saturday?"><code>saturday? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Time#to_f" data-name="time#to_f"><code>to_f : <a href="#Float">Float</a></code></dt>
+<dt id="Time#utc?" data-name="time#utc?"><code>utc? : <a href="#Bool">Bool</a></code></dt>
+<dt id="Time#zone" data-name="time#zone"><code>zone : <a href="#String">String</a></code></dt>
+<dt id="Time#utc" data-name="time#utc"><code>utc : <a href="#Time">Time</a></code></dt>
+<dd>
+<p>The same moment on another clock</p>
+</dd>
+<dt id="Time#getutc" data-name="time#getutc"><code>getutc : <a href="#Time">Time</a></code></dt>
+<dt id="Time#localtime" data-name="time#localtime"><code>localtime : <a href="#Time">Time</a></code></dt>
+<dt data-name="time#localtime"><code>localtime(offset : <a href="#String">String</a>) : <a href="#Time">Time</a></code></dt>
+<dt id="Time#getlocal" data-name="time#getlocal"><code>getlocal : <a href="#Time">Time</a></code></dt>
+<dt id="Time#+" data-name="time#+"><code>+(seconds : <a href="#Int">Int</a>) : <a href="#Time">Time</a></code></dt>
+<dt data-name="time#+"><code>+(seconds : <a href="#Float">Float</a>) : <a href="#Time">Time</a></code></dt>
+<dd>
+<p>Seconds later or earlier</p>
+</dd>
+<dt id="Time#-" data-name="time#-"><code>-(seconds : <a href="#Int">Int</a>) : <a href="#Time">Time</a></code></dt>
+<dt data-name="time#-"><code>-(seconds : <a href="#Float">Float</a>) : <a href="#Time">Time</a></code></dt>
+<dt data-name="time#-"><code>-(other : <a href="#Time">Time</a>) : <a href="#Float">Float</a></code></dt>
+<dd>
+<p>Seconds between two times</p>
+</dd>
+<dt id="Time#&lt;=&gt;" data-name="time#&lt;=&gt;"><code>&lt;=&gt;(other : <a href="#Time">Time</a>) : <a href="#Int">Int</a></code></dt>
+<dt id="Time#==" data-name="time#=="><code>==(other : <a href="#Time">Time</a>) : <a href="#Bool">Bool</a></code></dt>
+<dt id="Time#hash" data-name="time#hash"><code>hash : <a href="#Int">Int</a></code></dt>
+<dt id="Time#strftime" data-name="time#strftime"><code>strftime(format : <a href="#String">String</a>) : <a href="#String">String</a></code></dt>
+<dd>
+<p><code>time.strftime(&quot;%d %B %Y, %H:%M&quot;)</code>, with the letters that Ruby has</p>
+</dd>
+<dt id="Time#iso8601" data-name="time#iso8601"><code>iso8601(digits : <a href="#Int">Int</a> = 0) : <a href="#String">String</a></code></dt>
+<dd>
+<p>2026-12-31T10:15:30+01:00</p>
+</dd>
+<dt id="Time#xmlschema" data-name="time#xmlschema"><code>xmlschema(digits : <a href="#Int">Int</a> = 0) : <a href="#String">String</a></code></dt>
+<dt id="Time#to_s" data-name="time#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+<dt id="Time#inspect" data-name="time#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="Time#to_date" data-name="time#to_date"><code>to_date : <a href="#Date">Date</a></code></dt>
+</dl>
+<p class="above">More methods in <a href="#Comparable">Comparable</a></p>
+</section>
+<section>
+<h2 id="TypeError">class TypeError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="ZeroDivisionError">class ZeroDivisionError &lt; <a href="#StandardError">StandardError</a></h2>
+<p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<p class="nothing" id="nothing" hidden>Nothing has that name.</p>
+</main>
+<script>
+const input = document.getElementById("find"), nothing = document.getElementById("nothing");
+const sections = [...document.querySelectorAll("main section")];
+const links = [...document.querySelectorAll("nav li")];
+function find() {
+  const words = input.value.trim().toLowerCase();
+  let any = false;
+  document.querySelectorAll(".intro").forEach(e => { e.hidden = words !== ""; });
+  sections.forEach((section, i) => {
+    let some = false;
+    section.querySelectorAll("dl").forEach(list => {
+      let shown = false, last = false;
+      for (const e of list.children) {
+        if (e.tagName === "DT") last = e.dataset.name.includes(words);
+        e.hidden = !last;
+        shown ||= last;
+      }
+      if (list.previousElementSibling?.tagName === "H3") list.previousElementSibling.hidden = !shown;
+      some ||= shown;
+    });
+    const name = section.querySelector("h2").id.toLowerCase();
+    section.hidden = !(some || name.includes(words));
+    links[i].hidden = section.hidden;
+    any ||= !section.hidden;
+  });
+  nothing.hidden = any;
+}
+input.addEventListener("input", find);
+// A link to something that the search hides
+addEventListener("hashchange", () => {
+  const to = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if (to?.closest("[hidden]")) {
+    input.value = "";
+    find();
+    to.scrollIntoView();
+  }
+});
+if (input.value) find();
+</script>
+</body>
+</html>

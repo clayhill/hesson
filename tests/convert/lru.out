@@ -1,0 +1,11 @@
+Wrote lru.hsn
+
+One line needs your attention:
+
+lru.hsn:45  n.prev.next = n.next
+  undefined method `prev` for Nil; check it with `if` first, or use `&.prev`
+
+After you changed these, `hsn check lru.hsn` tells if there is more.
+
+Where `list[9]`, `hash[:x]`, `first` or `shift` finds nothing, Ruby gives nil and Hesson raises an error.
+Write `list[9]?`, `hash[:x]?`, `first?` or `shift?` where the program counts on nil.

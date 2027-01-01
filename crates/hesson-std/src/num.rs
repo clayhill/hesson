@@ -1,5 +1,5 @@
 use crate::{error, Str};
-use std::cell::Cell;
+use crate::thread::world;
 
 /// Integer division that rounds down, as in Ruby.
 #[inline]
@@ -116,23 +116,25 @@ pub fn step(a: i64, b: i64, by: i64) -> impl Iterator<Item = i64> {
     std::iter::successors(Some(a), move |x| x.checked_add(by)).take_while(move |x| if by > 0 { *x <= b } else { *x >= b })
 }
 
-thread_local!(static SEED: Cell<u64> = Cell::new({
+pub(crate) fn new_seed() -> u64 {
     use std::hash::{BuildHasher, Hasher};
-    std::collections::hash_map::RandomState::new().build_hasher().finish() | 1
-}));
+    if let Some(v) = crate::replay::known(|| "seed".into()) {
+        return v;
+    }
+    crate::replay::keep(std::collections::hash_map::RandomState::new().build_hasher().finish() | 1)
+}
 
 fn next_random() -> u64 {
-    SEED.with(|s| {
-        // SplitMix64
-        s.set(s.get().wrapping_add(0x9e3779b97f4a7c15));
-        let mut z = s.get();
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        z ^ (z >> 31)
-    })
+    // SplitMix64
+    let s = &world().seed;
+    s.set(s.get().wrapping_add(0x9e3779b97f4a7c15));
+    let mut z = s.get();
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+    z ^ (z >> 31)
 }
 pub fn srand(seed: i64) {
-    SEED.with(|s| s.set(seed as u64));
+    world().seed.set(seed as u64);
 }
 pub fn rand_float() -> f64 {
     (next_random() >> 11) as f64 / (1u64 << 53) as f64

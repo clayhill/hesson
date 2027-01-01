@@ -1,0 +1,76 @@
+jobs = Queue(String).new
+seen = [] of String
+worker = Thread.new { jobs.each { |j| seen << j.upcase } }
+jobs << "a" << "b"
+jobs.push("c")
+jobs.close
+worker.join
+p seen, jobs, jobs.pop?, jobs.closed?
+begin
+  jobs << "d"
+rescue e : ClosedQueueError
+  puts e.message
+end
+
+# Several workers, and results that come back through another queue
+numbers = Queue(Int).new
+results = Queue({Int, Int}).new
+workers = 4.times.map { Thread.new { numbers.each { |n| sleep 0.001; results << {n, n * n} } } }
+20.times { |n| numbers << n }
+numbers.close
+workers.each { |w| w.join }
+results.close
+squares = {} of Int => Int
+results.each { |r| squares[r[0]] = r[1] }
+p squares.size, squares[19], (0...20).map { |n| squares[n] }.sum
+
+# A queue with a limit makes the sender wait
+small = Queue(Int).new(2)
+sent = 0
+sender = Thread.new { 5.times { |i| small << i; sent += 1 }; small.close }
+sleep 0.02
+p sent, small.size, small.num_waiting
+got = [] of Int
+small.each { |i| got << i }
+p got, sent
+
+p Queue(Int).new.pop?(0.01)
+begin
+  Queue(Int).new.pop
+rescue e : ThreadError
+  puts e.message
+end
+
+# Without the mutex, the second thread would start while the first one sleeps
+lock = Mutex.new
+log = [] of Int
+a = Thread.new { lock.synchronize { log << 1; sleep 0.03; log << 2 } }
+b = Thread.new { lock.synchronize { log << 3; sleep 0.01; log << 4 } }
+[a, b].each { |t| t.join }
+p log, lock.locked?, lock.try_lock, lock.try_lock, lock.owned?, Thread.new { lock.owned? }.value
+begin
+  lock.synchronize { puts "never" }
+rescue e : ThreadError
+  puts e.message
+end
+lock.unlock
+p lock
+
+# The mutex opens when its block fails
+begin
+  lock.synchronize { raise "failed" }
+rescue e
+  p e.message, lock.locked?
+end
+
+ready = false
+changed = ConditionVariable.new
+waiter = Thread.new do
+  lock.synchronize do
+    changed.wait(lock) until ready
+    "ready"
+  end
+end
+Thread.pass
+lock.synchronize { ready = true; changed.signal }
+p waiter.value

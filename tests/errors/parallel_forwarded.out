@@ -1,0 +1,6 @@
+error: Parallel needs a block that is written with the call
+ --> tests/errors/parallel_forwarded.hsn:1:45
+  |
+1 | def par(list, &block) = Parallel.map(list, &block)
+  |                                             ^^^^^
+  help: it copies the variables that the block uses, and those of a stored block are not known here

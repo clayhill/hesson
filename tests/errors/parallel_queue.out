@@ -1,0 +1,6 @@
+error: a parallel block cannot use `q`
+ --> tests/errors/parallel_queue.hsn:2:29
+  |
+2 | Parallel.each([1, 2]) { |x| q << x }
+  |                             ^ it is a Queue
+  help: the block works on copies, so it can only use data: numbers, text, lists, hashes and objects made of those

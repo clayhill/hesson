@@ -1,31 +1,30 @@
 //! `hsn`, the Hesson command-line tool.
 mod analyse;
 mod bind;
+mod convert;
+mod cross;
+mod doc;
+mod gem;
+mod libs;
 mod pattern;
 mod play;
 mod project;
+mod repl;
+mod report;
+mod ruby_lexer;
 mod rustc;
+mod setup;
 mod stamp;
 
 use hesson_syntax::ast::{Expr, ExprKind};
-use hesson_syntax::{fmt, parser, Diag, SourceMap, Span};
+use hesson_syntax::{canonical, fmt, parser, Diag, SourceMap, Span};
 use hesson_typeck::{check, hir::Program, Input};
+pub use libs::{LIBS, PRELUDE, REGEXP, SPEC};
 use project::Project;
 use std::collections::HashMap;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
-
-const PRELUDE: &str = include_str!("../../hesson-std/src/prelude.hsn");
-const SPEC: &str = include_str!("../../hesson-std/src/spec.hsn");
-/// Libraries that come with `hsn`: `require "json"`
-pub const LIBS: &[(&str, &str)] = &[
-    ("json", include_str!("../../hesson-std/src/json.hsn")),
-    ("http", include_str!("../../hesson-std/src/http.hsn")),
-    ("optparse", include_str!("../../hesson-std/src/optparse.hsn")),
-];
-/// Loaded when a program has a regular expression in it, without `require`
-const REGEXP: &str = include_str!("../../hesson-std/src/regexp.hsn");
 
 const USAGE: &str = "\
 Hesson, a Ruby-like language that compiles to Rust
@@ -34,14 +33,23 @@ Usage: hsn <command> [options]
 
   new <name>            create a project
   run [file] [args]     compile and run a file, or the current project
-  build [file]          compile; -o <path> copies the program there
+  build [file]          compile; -o <path> copies the program there,
+                        --target <system> builds for another one: linux, linux-arm,
+                        windows, mac or mac-intel; --ruby builds an extension
+                        that Ruby can load
+  gem [file]            the same extension, packed as a gem
   check [file]          only report type errors
   test [files]          run *_spec.hsn files
   fmt [files]           fix indentation; --check only reports
   emit [file]           print the generated Rust
+  convert <file.rb>     rewrite a Ruby file to Hesson, and list what it cannot do
+  doc                   make a page about the project, doc/index.html
+  doc <name>            explain a class or method, such as String#center
   play [file]           try out code in the browser; --port <n>, --no-open
+  repl [file]           try out code in the terminal, line by line
   bind <crate>          show what a crate offers to Hesson
   lsp                   start the language server, for editors
+  setup                 check that Rust is there, or install it
 
 Options for run, build and test:
   --release             optimise the program";
@@ -57,6 +65,14 @@ pub fn color() -> bool {
 }
 
 fn main() {
+    // `hsn bind regex | head` closes the pipe before everything is written
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        if p.payload().downcast_ref::<String>().is_some_and(|s| s.starts_with("failed printing to stdout")) {
+            exit(0);
+        }
+        usual(p)
+    }));
     // Inference recurses along the call graph of the program
     let t = std::thread::Builder::new().stack_size(1 << 30).spawn(real_main).unwrap();
     if t.join().is_err() {
@@ -65,8 +81,22 @@ fn main() {
     }
 }
 
+/// Takes an option and its value out of the arguments.
+fn option(args: &mut Vec<String>, name: &str) -> Option<String> {
+    let i = args.iter().position(|a| a == name)?;
+    args.remove(i);
+    if i >= args.len() {
+        fail(format!("`{name}` needs a path"));
+    }
+    Some(args.remove(i))
+}
+
 fn real_main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // A C compiler runs this program as its `ar`
+    if std::env::var_os("HESSON_AR").is_some() {
+        exit(cross::ar(&args));
+    }
     if args.is_empty() {
         println!("{USAGE}");
         return;
@@ -80,13 +110,20 @@ fn real_main() {
     let release = take("--release");
     let only_check = take("--check");
     let no_open = cmd == "play" && take("--no-open");
+    let of_library = cmd == "doc" && take("--library");
+    let ruby = cmd == "build" && take("--ruby");
+    let target = args.iter().position(|a| matches!(cmd.as_str(), "build" | "gem") && (a == "--target" || a.starts_with("--target="))).map(|i| {
+        let a = args.remove(i);
+        let name = a.strip_prefix("--target=").map(String::from).or_else(|| (i < args.len()).then(|| args.remove(i)));
+        cross::triple(&name.unwrap_or_else(|| fail("`--target` needs a system, such as linux")))
+    });
     let port = args.iter().position(|a| cmd == "play" && a == "--port").map(|i| {
         args.remove(i);
         let n = (i < args.len()).then(|| args.remove(i));
         n.and_then(|n| n.parse().ok()).unwrap_or_else(|| fail("`--port` needs a number"))
     });
     if cmd != "run" || args.first().is_some_and(|a| a.starts_with('-')) {
-        if let Some(a) = args.iter().find(|a| a.starts_with('-') && *a != "-o" && !(cmd.starts_with('-'))) {
+        if let Some(a) = args.iter().find(|a| a.starts_with('-') && *a != "-o" && !(cmd == "repl" && *a == repl::STEP) && !(cmd.starts_with('-'))) {
             fail(format!("unknown option `{a}`"));
         }
     }
@@ -97,25 +134,27 @@ fn real_main() {
         },
         "run" => {
             let is_file = args.first().is_some_and(|a| a.ends_with(".hsn"));
-            if !is_file && args.first().is_some_and(|a| Path::new(a).exists()) {
+            // In a project it is an argument of the program
+            let project = project::find_root(&std::env::current_dir().unwrap()).is_some();
+            if !is_file && !project && args.first().is_some_and(|a| Path::new(a).exists()) {
                 fail(format!("`{}` is not a .hsn file", args[0]));
             }
             let file = is_file.then(|| args.remove(0));
             let entry = entry(file);
-            let bin = compile(&entry, release);
+            let bin = compile(&entry, release, None);
             launch(&bin, &args)
         }
         "build" => {
-            let mut out = None;
-            if let Some(i) = args.iter().position(|a| a == "-o") {
-                if i + 1 >= args.len() {
-                    fail("`-o` needs a path");
-                }
-                out = Some(args.remove(i + 1));
-                args.remove(i);
-            }
+            let out = option(&mut args, "-o");
             let entry = entry(args.pop());
-            let bin = compile(&entry, release);
+            if ruby {
+                let (bin, offer) = gem::build(&entry, release, target.clone());
+                let to = out.unwrap_or_else(|| format!("{}.{}", offer.name, gem::suffix(target.as_deref())));
+                gem::place(&bin, Path::new(&to));
+                println!("Built {to}");
+                return offer.show();
+            }
+            let bin = compile(&entry, release, target);
             match out {
                 Some(o) => {
                     if let Err(e) = std::fs::copy(&bin, &o) {
@@ -126,6 +165,18 @@ fn real_main() {
                 None => println!("Built {}", bin.display()),
             }
         }
+        "convert" => {
+            let out = option(&mut args, "-o");
+            match args.first() {
+                Some(f) => convert::run(f, out),
+                None => fail("usage: hsn convert <file.rb>"),
+            }
+        }
+        "doc" => {
+            let out = option(&mut args, "-o");
+            doc::run(args.pop(), out, of_library)
+        }
+        "gem" => gem::pack(&entry(args.pop()), target),
         "check" => {
             analyse(&entry(args.pop()), &[]);
             println!("No errors");
@@ -143,18 +194,21 @@ fn real_main() {
             let file = args.pop().map(|f| entry(Some(f)));
             play::serve(file, port, !no_open)
         }
+        "repl" if args.first().is_some_and(|a| a == repl::STEP) => repl::step(),
+        "repl" => repl::run(args.pop().map(|f| entry(Some(f)))),
         "lsp" => match std::env::current_exe() {
             Ok(me) => exit(hesson_lsp::serve(me)),
             Err(e) => fail(format!("cannot find the hsn program: {e}")),
         },
         "analyse" => analyse::run(),
+        "setup" => setup::run(),
         "test" => test(args, release),
         "fmt" => format_files(args, only_check),
         "help" | "--help" | "-h" => println!("{USAGE}"),
         "version" | "--version" | "-V" => println!("hsn {}", env!("CARGO_PKG_VERSION")),
         // `hsn file.hsn` is short for `hsn run file.hsn`
         f if f.ends_with(".hsn") => {
-            let bin = compile(&entry(Some(cmd)), release);
+            let bin = compile(&entry(Some(cmd)), release, None);
             launch(&bin, &args)
         }
         c => fail(format!("unknown command `{c}`; run `hsn help`")),
@@ -213,7 +267,7 @@ impl Loader {
             Some(s) => stop(&Diag::new(s, why), sm),
             None => fail(why),
         };
-        let Ok(real) = path.canonicalize() else {
+        let Ok(real) = canonical(path) else {
             bad(&self.sm, format!("cannot find {}", path.display()))
         };
         if let Some(f) = self.seen.get(&real) {
@@ -252,11 +306,11 @@ impl Loader {
             p.as_mut_os_string().push(".hsn");
         }
         if !r.contains(['/', '.']) {
-            if LIBS.iter().any(|l| l.0 == r) {
+            if r != "ruby" && LIBS.iter().any(|l| l.0 == r) {
                 return self.library(r);
             }
             if !p.exists() {
-                let libs: Vec<&str> = LIBS.iter().map(|l| l.0).collect();
+                let libs: Vec<&str> = LIBS.iter().map(|l| l.0).filter(|l| *l != "ruby").collect();
                 let d = Diag::new(at, format!("cannot find {}", p.display()));
                 let d = d.help(format!("if `{r}` is a crate, add it to [dependencies] in Hesson.toml; the libraries that come with Hesson are {}", libs.join(", ")));
                 stop(&d, &self.sm);
@@ -326,13 +380,13 @@ fn analyse(entry: &Path, specs: &[PathBuf]) -> Program {
     }
 }
 
-fn compile(entry: &Path, release: bool) -> PathBuf {
-    let pr = Project::of(entry);
+fn compile(entry: &Path, release: bool, target: Option<String>) -> PathBuf {
+    let pr = Project { triple: target, ..Project::of(entry) };
     if let Some(bin) = stamp::fresh(&pr, release) {
         return bin;
     }
     let p = analyse(entry, &[]);
-    let bin = rustc::build(Project::of(entry), &p, release);
+    let bin = rustc::build(Project { triple: pr.triple.clone(), ..Project::of(entry) }, &p, release);
     stamp::save(&pr, &p.sm, release);
     bin
 }
@@ -377,11 +431,14 @@ fn format_files(args: Vec<String>, only_check: bool) {
     let mut changed = 0;
     for f in &files {
         let text = std::fs::read_to_string(f).unwrap_or_else(|e| fail(format!("cannot read {}: {e}", f.display())));
+        let crlf = text.contains("\r\n");
         let new = fmt::format(&text).unwrap_or_else(|d| {
             let mut sm = SourceMap::default();
             sm.add(&f.display().to_string(), &text, false, None);
             stop(&d, &sm)
         });
+        // Lines keep ending the way they do
+        let new = if crlf { new.replace("\r\n", "\n").replace('\n', "\r\n") } else { new };
         if new != text {
             changed += 1;
             println!("{}{}", if only_check { "needs formatting: " } else { "formatted " }, f.display());

@@ -1,0 +1,68 @@
+
+<h1>shop</h1>
+<div class="intro">
+<p>A shop, to see what <code>hsn doc</code> makes of it.</p>
+</div>
+<section>
+<h2 id="everywhere">Methods and macros for everywhere</h2>
+<dl>
+<dt id="::FLOAT" data-name="::float"><code>FLOAT = 50</code></dt>
+<dd>
+<p>How much is in the till at first</p>
+</dd>
+</dl>
+<dl>
+<dt id="#helper" data-name="#helper"><code>helper(x)</code></dt>
+</dl>
+</section>
+<section>
+<h2 id="Loud">module Loud</h2>
+<h3>Methods</h3>
+<dl>
+<dt id="Loud#shout" data-name="loud#shout"><code>shout<span class="found" title="Worked out by the compiler"> : String</span></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="Shop">class Shop</h2>
+<p>Sells things.</p>
+<p>See <a href="https://example.com">the site</a> for <strong>opening hours</strong>, and never &lt;script&gt; this:</p>
+<pre class="code"><code>shop = Shop.new(&quot;Corner&quot;)
+shop.sell(&quot;tea&quot;, 2)</code></pre>
+<ul>
+<li>open all day</li>
+<li>closed at <em>night</em></li>
+</ul>
+<h3>Class methods</h3>
+<dl>
+<dt id="Shop.new" data-name="shop.new"><code><a href="#Shop">Shop</a>.new(name : String, open = true)</code></dt>
+<dt id="Shop.both" data-name="shop.both"><code><a href="#Shop">Shop</a>.both(a, b)<span class="found" title="Worked out by the compiler"> : {String, String}</span></code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="Shop#name" data-name="shop#name"><code>name<span class="found" title="Worked out by the compiler"> : String</span></code></dt>
+<dt id="Shop#open" data-name="shop#open"><code>open<span class="found" title="Worked out by the compiler"> : Bool</span></code></dt>
+<dd>
+<p>The state of the door</p>
+</dd>
+<dt id="Shop#open=" data-name="shop#open="><code>open=(value)</code></dt>
+<dd>
+<p>The state of the door</p>
+</dd>
+<dt id="Shop#sell" data-name="shop#sell"><code>sell(what : String, price = 1, *extra, paid: 5)<span class="found" title="Worked out by the compiler"> : Int</span></code></dt>
+<dd>
+<p>Gives the change</p>
+</dd>
+<dt id="Shop#[]" data-name="shop#[]"><code>[](i : Int)</code></dt>
+<dt id="Shop#==" data-name="shop#=="><code>==(other : <a href="#Shop">Shop</a>) : Bool</code></dt>
+</dl>
+</section>
+<section>
+<h2 id="Shop::Broke">class Shop::Broke &lt; StandardError</h2>
+<p>Too little money</p>
+<p class="above">More methods in <code>StandardError</code></p>
+</section>
+<section>
+<h2 id="Stall">class Stall &lt; <a href="#Shop">Shop</a></h2>
+<p class="above">More methods in <a href="#Shop">Shop</a>, <a href="#Loud">Loud</a></p>
+</section>
+<p class="nothing" id="nothing" hidden>Nothing has that name.</p>

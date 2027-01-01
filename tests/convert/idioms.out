@@ -1,0 +1,14 @@
+Wrote idioms.hsn
+
+2 lines need your attention:
+
+idioms.hsn:50  def total; @@counts.values.sum; end
+  undefined method `values` for Nil
+
+idioms.hsn:63  puts stats.total, stats.twice(4)
+  undefined method `total` for LogStats
+
+After you changed these, `hsn check idioms.hsn` tells if there is more.
+
+Where `list[9]`, `hash[:x]`, `first` or `shift` finds nothing, Ruby gives nil and Hesson raises an error.
+Write `list[9]?`, `hash[:x]?`, `first?` or `shift?` where the program counts on nil.

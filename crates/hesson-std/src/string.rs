@@ -25,6 +25,13 @@ impl Str {
             Repr::Own(s) => s,
         }
     }
+    /// A copy that shares nothing with this one
+    pub(crate) fn separate(&self) -> Str {
+        match &self.0 {
+            Repr::Lit(s) => Str(Repr::Lit(s)),
+            Repr::Own(s) => Str(Repr::Own(Rc::from(&**s))),
+        }
+    }
     pub fn size(&self) -> i64 {
         if self.is_ascii() { self.len() as i64 } else { self.chars().count() as i64 }
     }

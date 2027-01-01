@@ -1,0 +1,43 @@
+require "open3"
+
+name = "wor ld"
+print `echo "hello #{name}" | tr a-z A-Z`
+puts `printf '%s' "$X"`.empty?, `exit 3`.inspect
+
+puts system("exit 0"), system("exit 2"), system("no-such-program", "x").inspect
+puts system("sh", "-c", "echo $COLOR; pwd", chdir: "/", env: {"COLOR" => "red"})
+
+out, errors, status = Open3.capture3("cat; echo oops >&2; exit 4", stdin_data: "input")
+p out, errors, status, status.success?, status.exitstatus
+out, status = Open3.capture2("echo", "a  b", "$HOME", "it's")
+p out, status.success?
+p Open3.capture2e("echo 1; echo 2 >&2; echo 3")[0]
+# More than fits in a pipe, both ways
+big = "0123456789\n" * 50_000
+p Open3.capture2("cat", stdin_data: big)[0] == big
+p Open3.capture3("kill -9 $$")[2]
+begin
+  Open3.capture2("no-such-program", "x")
+rescue e : IOError
+  puts e.message
+end
+
+ENV["HESSON_TEST"] = "on"
+puts `echo $HESSON_TEST`, ENV["HESSON_TEST"], ENV.key?("HESSON_TEST"), ENV.to_h["HESSON_TEST"]
+puts ENV.delete("HESSON_TEST").inspect, ENV["HESSON_TEST"]?.inspect, ENV.fetch("HESSON_TEST", "off")
+begin
+  ENV["HESSON_TEST"]
+rescue e : KeyError
+  puts e.message
+end
+
+start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+sleep 0.01
+puts Process.clock_gettime(Process::CLOCK_MONOTONIC) - start >= 0.01, Process.pid > 0
+STDOUT.puts "to standard output"
+STDOUT << "and " << 1 << "\n"
+
+# Across a change of the clock
+ENV["TZ"] = "Europe/Brussels"
+t = Time.local(2026, 3, 28, 12)
+puts t, t + 86400, t.zone, (t + 86400).zone, t.utc, Time.local(2026, 3, 29, 2, 30), Time.local(2026, 10, 25, 2, 30)

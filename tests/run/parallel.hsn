@@ -1,0 +1,89 @@
+class Shape
+  attr_reader :name, :parent
+  attr_accessor :note
+  def initialize(@name, @parent : Shape? = nil)
+    @note = ""
+  end
+  def area = 0.0
+end
+class Circle < Shape
+  def initialize(@r)
+    super("c")
+  end
+  def area = @r * 3.0
+end
+class BadShape < StandardError
+  attr_reader :shape
+  def initialize(@shape : Shape)
+    super("bad #{@shape.name}")
+  end
+end
+WORDS = %w[one two three]
+class Reg
+  @@count = 5
+  def self.count = @@count
+  def self.up = @@count += 1
+end
+def work(n)
+  t = 0
+  (n * 1000).times { |i| t += i % 7 }
+  t
+end
+Reg.up
+WORDS << "four"
+p Parallel.map([1, 2, 3]) { |x| x * 2 }, Parallel.map(%w[a bcd], &:size)
+p Parallel.map(1..40) { |n| work(n) }.sum == (1..40).map { |n| work(n) }.sum
+
+# Workers get copies of the variables, constants and class variables they use
+factor = 2.5
+names = {"a" => [1, 2], "b" => [3]}
+p Parallel.map(%w[a b]) { |k| [k.upcase + WORDS.last, (names[k].sum * factor).to_s] }
+p Parallel.map([1]) { |x| Reg.up; Reg.count }, Reg.count
+
+# Objects are copied with everything they refer to
+shapes = [Shape.new("a"), Circle.new(2.0)]
+top = shapes[0]
+kids = [Shape.new("x", top), Shape.new("y", top)]
+out = Parallel.map(kids) { |s| s.note = "seen by #{s.parent&.name}"; s }
+p out.map { |s| s.note }, kids.map { |s| s.note }
+p Parallel.map(shapes) { |s| s.area }
+
+# The exception of the first item that fails, whatever ends first
+begin
+  Parallel.each(1..100) { |i| raise BadShape.new(Circle.new(i * 1.0)) if i % 30 == 0 }
+rescue e : BadShape
+  puts e.message, e.shape.area
+end
+
+p((Parallel.map([3, 0]) { |x| 6 / x } rescue "div"))
+p Parallel.map([[1, 2], [3]], workers: 1) { |l| l.reverse }
+Parallel.each(1..3, workers: 1) { |i| puts "line #{i}" }
+p Parallel.map([1, 2]) { |i| Parallel.map([10, 20]) { |j| i * j } }
+p Parallel.map([] of Int) { |i| i }
+
+# An object that refers to itself, and two names for one list
+class Node
+  attr_accessor other : Node?
+  attr_reader :items
+  def initialize(@items : Array(Int))
+    @other = nil
+  end
+end
+a = Node.new([1])
+b = Node.new(a.items)
+a.other = b
+b.other = a
+p(Parallel.map([a]) do |n|
+    twin = n.other || n
+    twin.items << 2
+    "#{n.items} #{twin.other&.equal?(n)}"
+  end)
+p a.items
+
+class Report
+  def initialize(@title, @lines : Array(String))
+  end
+  def sizes = Parallel.map(@lines) { |l| "#{@title}: #{width(l)}" }
+  def width(line) = line.size
+end
+p Report.new("size", ["one", "three"]).sizes

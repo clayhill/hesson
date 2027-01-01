@@ -6,13 +6,18 @@
 
 mod array;
 mod convert;
+pub mod csv;
 mod error;
+mod file;
 mod foreign;
 mod hash;
 mod io;
 mod num;
+pub mod parallel;
 pub mod play;
-#[cfg(feature = "http")]
+pub mod process;
+pub mod replay;
+#[cfg(any(feature = "http", feature = "http-ring"))]
 pub mod http;
 #[cfg(feature = "json")]
 pub mod json;
@@ -21,15 +26,21 @@ mod pattern;
 #[cfg(feature = "regex")]
 pub mod re;
 mod string;
+#[cfg(feature = "ruby")]
+pub mod ruby;
+pub mod thread;
+pub mod time;
 
 pub use array::*;
 pub use convert::*;
 pub use error::*;
+pub use file::*;
 pub use foreign::*;
 pub use hash::Hash;
 pub use io::*;
 pub use num::*;
 pub use string::*;
+pub use thread::{waiting, waiting_with, Slot};
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -56,6 +67,9 @@ impl<T: Copy> Plain<T> {
     pub fn set(&self, v: T) {
         self.0.set(Some(v));
     }
+    pub(crate) fn peek(&self) -> Option<T> {
+        self.0.get()
+    }
 }
 
 /// An instance variable of any other type.
@@ -80,6 +94,9 @@ impl<T: Clone> Field<T> {
     pub fn set(&self, v: T) {
         // The old value is dropped after the borrow ends
         let _old = self.0.replace(Some(v));
+    }
+    pub(crate) fn peek(&self) -> Option<T> {
+        self.0.borrow().clone()
     }
 }
 
@@ -112,6 +129,15 @@ impl<T: Clone> Shared<T> {
     #[inline]
     pub fn set(&self, v: T) {
         self.0.set(v)
+    }
+    pub(crate) fn id(&self) -> usize {
+        Rc::as_ptr(&self.0) as *const () as usize
+    }
+    pub(crate) fn copy_from(&self, o: &Self, m: &mut parallel::Memo)
+    where
+        T: parallel::Carry,
+    {
+        self.0.carry_from(&o.0, m);
     }
 }
 

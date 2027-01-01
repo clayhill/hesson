@@ -1,0 +1,6 @@
+error: a parallel block cannot use `self`
+ --> tests/errors/parallel_stored_block.hsn:6:33
+  |
+6 |   def go = Parallel.map([1, 2]) { |x| @count + x }
+  |                                 ^^^^^^^^^^^^^^^^^^ it is a Job, and its @on_done holds a stored block
+  help: the block works on copies, so it can only use data: numbers, text, lists, hashes and objects made of those

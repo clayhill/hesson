@@ -1,0 +1,26 @@
+["A", "B", "C"]
+#<Queue size=0 closed>
+nil
+true
+the queue is closed
+20
+361
+2470
+2
+2
+1
+[0, 1, 2, 3, 4]
+5
+nil
+every thread is waiting for another one, so none can go on
+[1, 2, 3, 4]
+false
+true
+false
+true
+false
+this thread has locked the mutex already
+#<Mutex>
+"failed"
+false
+"ready"

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- mark -->
+<title>{{title}}</title>
+<style>
+:root {
+  --page: #fff; --text: #2a242b; --soft: #665c68; --line: #e0d8e0; --code: #f6f3f6;
+  --link: #2f6577; --mark: #f4e4d1;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #1e1a20; --text: #e8e2e8; --soft: #afa4b1; --line: #443b46; --code: #28232b;
+    --link: #92c1cd; --mark: #4a3c36;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0 auto; max-width: 66rem; padding: 0 1.25rem 4rem; background: var(--page); color: var(--text); font: 1rem/1.6 system-ui, sans-serif; display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0 3rem; }
+a { color: var(--link); text-underline-offset: .15em; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+nav { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding: 1.5rem .25rem; font-size: .9375rem; }
+nav ul { list-style: none; margin: 1rem 0 0; padding: 0; }
+nav li { margin-bottom: .25rem; overflow-wrap: anywhere; }
+nav a { color: var(--soft); text-decoration: none; }
+nav a:hover { color: var(--link); text-decoration: underline; }
+label { display: block; color: var(--soft); }
+input { width: 100%; margin-top: .25rem; padding: .35rem .5rem; font: inherit; color: inherit; background: var(--page); border: 1px solid var(--line); border-radius: 4px; }
+h1 { font-size: 1.75rem; line-height: 1.25; margin: 1.5rem 0 1rem; }
+h2 { font-size: 1.3rem; line-height: 1.3; margin: 3rem 0 .5rem; padding-top: 1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+h3 { font-size: 1rem; margin: 1.75rem 0 .5rem; color: var(--soft); font-weight: 600; }
+h4, h5, h6 { font-size: 1rem; margin: 1rem 0 .25rem; }
+p { margin: .5rem 0; max-width: 44rem; }
+code, pre { font-family: var(--mono); font-size: .875rem; }
+p code, li code, dd code { background: var(--code); padding: .1em .3em; border-radius: 3px; }
+pre { background: var(--code); padding: .75rem 1rem; overflow-x: auto; line-height: 1.5; border-radius: 4px; }
+pre code { background: none; padding: 0; }
+dl { margin: 0; }
+dt { padding: .15rem 0 .15rem 1.5rem; text-indent: -1.5rem; overflow-wrap: anywhere; scroll-margin-top: 1rem; }
+dt:target, h2:target { background: var(--mark); }
+dt code a { color: inherit; text-decoration-color: var(--line); }
+dt code a:hover { color: var(--link); text-decoration-color: currentColor; }
+dd { margin: 0 0 .75rem 1.5rem; }
+dd p:first-child { margin-top: 0; }
+.found, .above, .needs { color: var(--soft); }
+.nothing { color: var(--soft); }
+[hidden] { display: none !important; }
+@media (max-width: 46rem) {
+  body { display: block; }
+  nav { position: static; max-height: none; padding-bottom: 0; }
+  nav ul { columns: 2; max-height: 12rem; overflow-y: auto; }
+}
+</style>
+</head>
+<body>
+<nav aria-label="Classes">
+<label>Find a method<input id="find" type="search" autocomplete="off" spellcheck="false"></label>
+<ul>
+{{menu}}</ul>
+</nav>
+<main>
+<h1>{{title}}</h1>
+{{body}}<p class="nothing" id="nothing" hidden>Nothing has that name.</p>
+</main>
+<script>
+const input = document.getElementById("find"), nothing = document.getElementById("nothing");
+const sections = [...document.querySelectorAll("main section")];
+const links = [...document.querySelectorAll("nav li")];
+function find() {
+  const words = input.value.trim().toLowerCase();
+  let any = false;
+  document.querySelectorAll(".intro").forEach(e => { e.hidden = words !== ""; });
+  sections.forEach((section, i) => {
+    let some = false;
+    section.querySelectorAll("dl").forEach(list => {
+      let shown = false, last = false;
+      for (const e of list.children) {
+        if (e.tagName === "DT") last = e.dataset.name.includes(words);
+        e.hidden = !last;
+        shown ||= last;
+      }
+      if (list.previousElementSibling?.tagName === "H3") list.previousElementSibling.hidden = !shown;
+      some ||= shown;
+    });
+    const name = section.querySelector("h2").id.toLowerCase();
+    section.hidden = !(some || name.includes(words));
+    links[i].hidden = section.hidden;
+    any ||= !section.hidden;
+  });
+  nothing.hidden = any;
+}
+input.addEventListener("input", find);
+// A link to something that the search hides
+addEventListener("hashchange", () => {
+  const to = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if (to?.closest("[hidden]")) {
+    input.value = "";
+    find();
+    to.scrollIntoView();
+  }
+});
+if (input.value) find();
+</script>
+</body>
+</html>

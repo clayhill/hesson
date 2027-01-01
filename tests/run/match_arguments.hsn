@@ -1,0 +1,19 @@
+# The arguments of a call on an object that can have several classes
+class Shape
+  attr_reader :name, :parent
+  attr_accessor :note
+  def initialize(@name, @parent : Shape? = nil)
+  end
+  def tell(text) = "#{name}: #{text}"
+end
+
+class Circle < Shape
+  def tell(text) = "circle #{text}"
+end
+
+root = Shape.new("root")
+[Shape.new("a", root), Circle.new("b", root), Circle.new("c")].each do |s|
+  s.note = "in #{s.parent&.name}"
+  puts s.note
+  puts s.tell("below #{s.parent&.name&.upcase || "nothing"}")
+end

@@ -1,0 +1,54 @@
+# A shop, to see what `hsn doc` makes of it.
+
+# How much is in the till at first
+FLOAT = 50
+
+# Sells things.
+#
+# See [the site](https://example.com) for **opening hours**, and never <script> this:
+#
+#     shop = Shop.new("Corner")
+#     shop.sell("tea", 2)
+#
+# - open all day
+# - closed at *night*
+class Shop
+  # Too little money
+  class Broke < StandardError
+  end
+
+  attr_reader :name
+
+  # The state of the door
+  attr_accessor :open
+
+  def initialize(@name : String, @open = true)
+  end
+
+  # Gives the change
+  def sell(what : String, price = 1, *extra, paid: 5)
+    raise Broke.new(what) if paid < price
+    paid - price
+  end
+
+  def [](i : Int) = i
+  def ==(other : Shop) : Bool = name == other.name
+
+  def self.both(a, b) = {a.name, b.name}
+
+  private def secret = 1
+  def __hidden = 2
+end
+
+module Loud
+  def shout = name.upcase
+end
+
+class Stall < Shop
+  include Loud
+end
+
+def helper(x) = x
+
+stall = Stall.new("Fruit")
+puts stall.sell("pear", 2), stall.shout, Shop.both(stall, Shop.new("B"))[1], stall.open

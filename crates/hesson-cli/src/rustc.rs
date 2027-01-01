@@ -1,6 +1,6 @@
 //! Runs cargo on generated code and translates its errors.
 use crate::project::Project;
-use crate::{bind, color, fail};
+use crate::{bind, color, cross, fail, setup};
 use hesson_syntax::{Diag, SourceFile, Span};
 use hesson_typeck::hir::Program;
 use std::io::Write;
@@ -10,10 +10,10 @@ use std::process::{exit, Command, Stdio};
 macro_rules! runtime {
     ($($f:literal)*) => { &[$(($f, include_str!(concat!("../../hesson-std/", $f)))),*] };
 }
-const RUNTIME: &[(&str, &str)] = runtime!("Cargo.toml" "src/lib.rs" "src/array.rs" "src/convert.rs" "src/error.rs" "src/foreign.rs" "src/hash.rs" "src/http.rs" "src/io.rs" "src/json.rs" "src/num.rs" "src/pattern.rs" "src/play.rs" "src/re.rs" "src/string.rs");
+const RUNTIME: &[(&str, &str)] = runtime!("Cargo.toml" "src/lib.rs" "src/array.rs" "src/convert.rs" "src/csv.rs" "src/error.rs" "src/file.rs" "src/foreign.rs" "src/hash.rs" "src/http.rs" "src/io.rs" "src/json.rs" "src/num.rs" "src/parallel.rs" "src/pattern.rs" "src/play.rs" "src/process.rs" "src/re.rs" "src/replay.rs" "src/ruby.rs" "src/string.rs" "src/thread.rs" "src/time.rs");
 
 /// The features of the runtime that built-in libraries need
-const FEATURES: &[(&str, &str)] = &[("<http>", "http"), ("<json>", "json"), ("<regexp>", "regex")];
+const FEATURES: &[(&str, &str)] = &[("<http>", "http"), ("<json>", "json"), ("<regexp>", "regex"), ("<ruby>", "ruby")];
 
 /// Leave unchanged files alone, so cargo does not rebuild them.
 pub fn write(p: &Path, text: &str) {
@@ -38,13 +38,15 @@ pub fn manifest(pr: &Project) -> String {
         std.insert("features".into(), pr.libs.clone().into());
     }
     deps.insert("hesson-std".into(), std.into());
+    // The code is in `main.rs` for both, and cargo would also build that as a program
+    let (auto, lib) = if pr.ruby { ("autobins = false\n", "[lib]\npath = \"src/main.rs\"\ncrate-type = [\"cdylib\"]\n\n") } else { ("", "") };
     let mut t = toml::Table::new();
     t.insert("dependencies".into(), deps.into());
     format!(
-        "[package]\nname = {:?}\nversion = \"0.1.0\"\nedition = \"2021\"\n\n{t}\n[workspace]\n\n\
+        "[package]\nname = {:?}\nversion = \"0.1.0\"\nedition = \"2021\"\n{auto}\n{lib}{t}\n[workspace]\n\n\
          [profile.dev]\nopt-level = 0\ndebug = false\noverflow-checks = true\n\n\
          [profile.dev.package.\"*\"]\nopt-level = 2\n\n\
-         [profile.release]\noverflow-checks = true\ncodegen-units = 1\nlto = true\n",
+         [profile.release]\noverflow-checks = true\ncodegen-units = 1\nlto = true\nstrip = true\n",
         pr.name
     )
 }
@@ -74,6 +76,22 @@ fn native(p: &Program) -> Vec<(String, &SourceFile)> {
 /// Compile the program and return the path of the binary.
 pub fn build(mut pr: Project, p: &Program, release: bool) -> PathBuf {
     pr.libs = FEATURES.iter().filter(|f| p.sm.files.iter().any(|s| s.internal && s.name == f.0)).map(|f| f.1).collect();
+    setup::rust();
+    let mut c = Command::new("cargo");
+    c.arg(if pr.ruby { "rustc" } else { "build" }).arg("--quiet").arg("--message-format=json").arg("--manifest-path").arg(pr.dir.join("Cargo.toml"));
+    c.env("CARGO_TARGET_DIR", &pr.target).stderr(Stdio::piped());
+    if release {
+        c.arg("--release");
+    }
+    let headers = pr.triple.as_ref().is_none_or(|t| cross::prepare(&mut c, t));
+    if pr.ruby && pr.triple.as_ref().map_or(cfg!(target_os = "macos"), |t| t.contains("apple")) {
+        // The program that loads it has the functions of Ruby
+        c.args(["--lib", "--", "-C", "link-arg=-Wl,-undefined,dynamic_lookup"]);
+    }
+    if let (false, Some(http)) = (headers, pr.libs.iter_mut().find(|l| **l == "http")) {
+        *http = "http-ring";
+        eprintln!("note: without a C compiler for this system, HTTPS leaves out the key exchange that is safe from quantum computers");
+    }
     let pr = &pr;
     let mut out = hesson_codegen::pieces(p);
     write_runtime(pr);
@@ -94,15 +112,9 @@ pub fn build(mut pr: Project, p: &Program, release: bool) -> PathBuf {
         write(&src.join(format!("{}.rs", o.name)), &o.rust);
     }
     pr.take_lock();
-    let mut c = Command::new("cargo");
-    c.arg("build").arg("--quiet").arg("--message-format=json").arg("--manifest-path").arg(pr.dir.join("Cargo.toml"));
-    c.env("CARGO_TARGET_DIR", &pr.target).stderr(Stdio::piped());
-    if release {
-        c.arg("--release");
-    }
     let r = match c.output() {
         Ok(r) => r,
-        Err(_) => fail("cannot run `cargo`; install Rust from https://rustup.rs"),
+        Err(_) => fail("cannot run `cargo`; try `hsn setup`"),
     };
     let bin = pr.binary(release);
     if r.status.success() {
@@ -156,6 +168,13 @@ fn report(pr: &Project, p: &Program, out: &[hesson_codegen::Piece], json: &str, 
     if shown == 0 {
         // Dependency resolution and linking problems have no source position
         eprint!("{stderr}");
+        if stderr.contains("linker") && stderr.contains("not found") {
+            if let Some(help) = setup::no_linker() {
+                eprintln!("\n{help}");
+            } else if cfg!(windows) {
+                eprintln!("\ninstall the C++ build tools from https://visualstudio.microsoft.com/visual-cpp-build-tools/");
+            }
+        }
         return;
     }
     if in_native && !own {

@@ -43,3 +43,8 @@ a\.b
 true
 ["555", nil]
 [nil, 0]
+number 1
+sign +
+number 2
+[["a"], [nil]]
+[["|"], ["b"]]

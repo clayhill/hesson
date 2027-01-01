@@ -12,10 +12,16 @@ name = "hesson_std"
 regex = { version = "1.10", optional = true }
 serde = { version = "1", optional = true }
 serde_json = { version = "1", optional = true }
-ureq = { version = "3", optional = true }
+ureq = { version = "3", optional = true, default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "tls12"] }
 
 # `hsn` turns on what a program uses. Without any of these there are no crates to compile.
 [features]
 regex = ["dep:regex"]
+# For extensions of Ruby. It needs the functions of Ruby, so nothing else can link it
+ruby = []
 json = ["dep:serde", "dep:serde_json"]
-http = ["dep:ureq"]
+http = ["dep:ureq", "dep:rustls", "rustls/aws-lc-rs", "rustls/prefer-post-quantum"]
+# Encryption that builds for another system without its C headers. It lacks the key exchange
+# that is safe from quantum computers, so it is only for that
+http-ring = ["dep:ureq", "dep:rustls", "rustls/ring"]

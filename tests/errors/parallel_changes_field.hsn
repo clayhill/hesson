@@ -1,0 +1,10 @@
+class Job
+  def initialize
+    @count = 0
+  end
+  attr_reader :count
+  def go2
+    Parallel.each([1, 2]) { |x| @count += x }
+  end
+end
+Job.new.go2

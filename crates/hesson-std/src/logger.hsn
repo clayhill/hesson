@@ -1,0 +1,90 @@
+# `require "logger"`
+#
+#     log = Logger.new(STDERR)
+#     log.level = :info
+#     log.info "ready"
+#     log.debug { "only made when it is shown: #{details}" }
+
+class Logger
+  DEBUG = 0
+  INFO = 1
+  WARN = 2
+  ERROR = 3
+  FATAL = 4
+  UNKNOWN = 5
+  NAMES = %w[DEBUG INFO WARN ERROR FATAL ANY]
+
+  getter level : Int
+  property progname : String?
+  # For `strftime`; nil is the usual one
+  property datetime_format : String?
+
+  def initialize(@file : File, level = 0, @progname : String? = nil, @datetime_format : String? = nil)
+    @level = Logger.__level(level)
+    @formatter = nil.as((String, Time, String?, String -> String)?)
+  end
+
+  # Adds to the end of a file
+  def initialize(path : String, level = 0, @progname : String? = nil, @datetime_format : String? = nil)
+    @file = File.open(path, "a")
+    @level = Logger.__level(level)
+    @formatter = nil.as((String, Time, String?, String -> String)?)
+  end
+
+  def self.__level(level : Int) : Int = level
+  def self.__level(level : Symbol) : Int = __level(level.to_s)
+
+  def self.__level(level : String) : Int
+    name = level.upcase
+    NAMES.index(name == "UNKNOWN" ? "ANY" : name) || raise ArgumentError.new("#{level} is not a level; use debug, info, warn, error or fatal")
+  end
+
+  # A number such as `Logger::WARN`, or a name: `:warn` or "warn"
+  def level=(level)
+    @level = Logger.__level(level)
+  end
+
+  # Your own lines: `log.formatter = ->(severity : String, time : Time, progname : String?, message : String) { "#{message}\n" }`
+  def formatter=(formatter : (String, Time, String?, String -> String)?)
+    @formatter = formatter
+  end
+
+  {% for name, i in %w[debug info warn error fatal unknown] %}
+    def {{name.id}}(message)
+      add({{i}}, message)
+    end
+
+    # The block only runs if the message is shown
+    def {{name.id}}(&)
+      add({{i}}, yield) if @level <= {{i}}
+    end
+
+    def {{name.id}}? : Bool = @level <= {{i}}
+  {% end %}
+
+  def add(severity : Int, message) : Nil
+    return if severity < @level
+    name = NAMES[severity]? || "ANY"
+    text = Logger.__text(message)
+    time = Time.now
+    if formatter = @formatter
+      @file.write(formatter.call(name, time, @progname, text))
+    else
+      stamp = time.strftime(@datetime_format || "%FT%T.%6N")
+      @file.write("#{name[0]}, [#{stamp} ##{Process.pid}] #{name.rjust(5)} -- #{@progname}: #{text}\n")
+    end
+    @file.flush
+  end
+
+  def self.__text(message : Exception) : String = "#{message.message} (#{message.class})"
+  def self.__text(message : String) : String = message
+  def self.__text(message) : String = message.inspect
+
+  def <<(text : String)
+    @file.write(text)
+    @file.flush
+    self
+  end
+
+  def close : Nil = @file.close
+end

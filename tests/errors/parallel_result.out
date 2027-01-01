@@ -1,0 +1,6 @@
+error: the results of a parallel block have to be data
+ --> tests/errors/parallel_result.hsn:1:24
+  |
+1 | p Parallel.map([1, 2]) { |x| -> { x } }.size
+  |                        ^^^^^^^^^^^^^^^^ one of them is a stored block
+  help: they are copied between threads: numbers, text, lists, hashes and objects made of those

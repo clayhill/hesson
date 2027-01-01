@@ -184,3 +184,30 @@ pub mod math {
         numbers.iter().map(|n| *n as i64).sum()
     }
 }
+
+/// Waits, as a call to a server or a database does.
+pub fn wait(ms: u64) -> u64 {
+    std::thread::sleep(std::time::Duration::from_millis(ms));
+    ms
+}
+impl Shelf {
+    pub fn wait_for(&mut self, word: &str, ms: u64) -> usize {
+        wait(ms);
+        self.words.push(word.into());
+        self.words.len()
+    }
+}
+
+/// Belongs to the thread that made it.
+pub struct Local {
+    count: std::rc::Rc<std::cell::Cell<i32>>,
+}
+impl Local {
+    pub fn new() -> Local {
+        Local { count: Default::default() }
+    }
+    pub fn add(&self) -> i32 {
+        self.count.set(self.count.get() + 1);
+        self.count.get()
+    }
+}

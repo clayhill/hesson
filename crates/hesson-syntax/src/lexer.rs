@@ -135,6 +135,35 @@ pub fn groups(pattern: &str) -> usize {
     n
 }
 
+/// Can the pattern match without one of its groups, as in `(a)|(b)` and `(a)?b`?
+pub fn groups_can_miss(pattern: &str) -> bool {
+    let b = pattern.as_bytes();
+    // For every open parenthesis: does it keep what it matches, are there groups in it, and has it a `|`
+    let mut open = vec![(false, false, false)];
+    let (mut i, mut class) = (0, false);
+    while i < b.len() {
+        match b[i] {
+            b'\\' => i += 1,
+            b'[' => class = true,
+            b']' => class = false,
+            b'(' if !class => open.push((groups(&pattern[i..]) > groups(&pattern[i + 1..]), false, false)),
+            b'|' if !class => open.last_mut().unwrap().2 = true,
+            b')' if !class && open.len() > 1 => {
+                let (keeps, inside, or) = open.pop().unwrap();
+                let rest = &pattern[i + 1..];
+                let skips = rest.starts_with(['?', '*']) || rest.starts_with("{0") || rest.starts_with("{,");
+                if inside && or || (keeps || inside) && skips {
+                    return true;
+                }
+                open.last_mut().unwrap().1 |= keeps || inside;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    open[0].1 && open[0].2
+}
+
 impl<'a> Lexer<'a> {
     fn at(&self, i: usize) -> u8 {
         let p = self.pos + i;
@@ -205,6 +234,15 @@ impl<'a> Lexer<'a> {
                     self.pos += 1;
                     let p = self.string(b'\'', b'\'', false, lo)?;
                     self.push(Tok::Str(p), lo, sp);
+                }
+                // A command for the shell, as a call
+                b'`' => {
+                    self.pos += 1;
+                    let p = self.string(b'`', b'`', true, lo)?;
+                    self.push(Tok::Ident("__shell".into()), lo, sp);
+                    self.push(Tok::Op("("), lo, false);
+                    self.push(Tok::Str(p), lo, false);
+                    self.push(Tok::Op(")"), lo, false);
                 }
                 // `%(text with "quotes")`; a `%` after a value is the remainder operator
                 b'%' if (matches!(self.at(1), b'(' | b'{' | b'[') && self.prev() != Some(&Tok::Kw("def")) && !(self.after_value() && !(sp && matches!(self.prev(), Some(Tok::Ident(_))) && self.at(2) != b' ')))
@@ -565,7 +603,10 @@ impl<'a> Lexer<'a> {
                 self.interpolation(&mut cur, &mut out)?;
             } else {
                 let ch = self.src[self.pos..].chars().next().unwrap();
-                cur.push(ch);
+                // A line break is one, also in a file from Windows
+                if c != b'\r' || self.at(1) != b'\n' {
+                    cur.push(ch);
+                }
                 self.pos += ch.len_utf8();
             }
         }
@@ -679,7 +720,7 @@ impl<'a> Lexer<'a> {
                 if self.src[p..e].trim() == term {
                     break e;
                 }
-                lines.push((p, e));
+                lines.push((p, if self.src[p..e].ends_with('\r') { e - 1 } else { e }));
                 p = e + 1;
             };
             let indent = if squiggly {

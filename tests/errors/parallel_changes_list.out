@@ -1,0 +1,6 @@
+error: a parallel block cannot change `found`
+ --> tests/errors/parallel_changes_list.hsn:2:32
+  |
+2 | Parallel.each([1, 2, 3]) { |x| found << x if x > 1 }
+  |                                ^^^^^^^^^^ this would only change a copy
+  help: give the new value back as the result of the block, and combine the results after `Parallel.map`

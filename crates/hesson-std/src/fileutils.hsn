@@ -1,0 +1,44 @@
+# `require "fileutils"`: whole trees of files.
+#
+# Where a path is expected, a list of paths works too.
+
+module FileUtils
+  extern def self.__remove(path : String, force : Bool) : Nil = "rt::path::remove_all({&path}, {force})"
+  extern def self.__copy(from : String, to : String) : Nil = "rt::path::copy({&from}, {&to})"
+  extern def self.__copy_tree(from : String, to : String) : Nil = "rt::path::copy_tree({&from}, {&to})"
+  extern def self.__move(from : String, to : String) : Nil = "rt::path::shift({&from}, {&to})"
+  extern def self.__touch(path : String) : Nil = "rt::path::touch({&path})"
+
+  # Makes a directory and all directories above it that do not exist yet
+  def self.mkdir_p(path : String) : Nil = Dir.__make(path, true)
+  def self.rm(path : String) : Nil = File.delete(path)
+
+  # The `f` stands for force: it is no error if there is nothing to delete
+  def self.rm_f(path : String) : Nil
+    File.delete(path) if File.exist?(path) || File.symlink?(path)
+  end
+
+  # Deletes a directory with everything in it
+  def self.rm_r(path : String) : Nil = __remove(path, false)
+  def self.rm_rf(path : String) : Nil = __remove(path, true)
+
+  # To a file, or into a directory that exists
+  def self.cp(from : String, to : String) : Nil = __copy(from, to)
+  def self.cp_r(from : String, to : String) : Nil = __copy_tree(from, to)
+  def self.mv(from : String, to : String) : Nil = __move(from, to)
+  def self.touch(path : String) : Nil = __touch(path)
+  def self.pwd : String = Dir.pwd
+
+  {% for name in %w[mkdir_p rm rm_f rm_r rm_rf touch] %}
+    def self.{{name.id}}(paths : Array(String)) : Nil
+      paths.each { |path| {{name.id}}(path) }
+    end
+  {% end %}
+
+  {% for name in %w[cp cp_r mv] %}
+    def self.{{name.id}}(paths : Array(String), to : String) : Nil
+      raise ArgumentError.new("#{to} is not a directory") unless Dir.exist?(to)
+      paths.each { |path| {{name.id}}(path, to) }
+    end
+  {% end %}
+end

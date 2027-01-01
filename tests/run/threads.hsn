@@ -1,0 +1,46 @@
+# Threads that wait at the same time
+start = Process.clock_gettime
+threads = [3, 1, 2].map { |i| Thread.new { sleep 0.1 * i; i * 10 } }
+p threads.map { |t| t.value }
+puts Process.clock_gettime - start < 0.55
+
+# Only waiting interrupts a thread, so this needs no lock
+count = 0
+10.times.map { |i| Thread.new { 100.times { count += 1; Thread.pass } } }.each { |t| t.join }
+p count
+
+# Constants and class variables are shared
+LOG = [] of String
+class Visits
+  @@count = 0
+  def self.add = @@count += 1
+  def self.count = @@count
+end
+3.times.map { |i| Thread.new { Visits.add; LOG << "visit #{i}" } }.each { |t| t.join }
+p Visits.count, LOG.sort
+
+# An exception comes out where the value is asked for
+broken = Thread.new { raise ArgumentError.new("oops") if count > 5; 1 }
+broken.report_on_exception = false
+begin
+  broken.value
+rescue e : ArgumentError
+  puts "caught #{e.message}"
+end
+fine = Thread.new { "text" }.join
+p broken.status, fine.status, fine.alive?, fine, fine.value
+
+
+# Threads can start threads
+p Thread.new { Thread.new { Thread.id }.value != Thread.id }.value
+
+# Everything waits, so nothing will ever happen: that is an error, and not a program that hangs
+begin
+  Thread.new { Queue(Int).new.pop }.join
+rescue e : ThreadError
+  puts e.message
+end
+
+# The program ends without waiting for the threads that are left
+slow = Thread.new { sleep 60.0; 1 }
+p slow.join(0.01).nil?, slow.status

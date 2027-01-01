@@ -3,6 +3,7 @@ use crate::Str;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe, Location};
+use std::sync::OnceLock;
 
 type Payload = Box<dyn Any + Send>;
 
@@ -31,10 +32,11 @@ impl At {
 
 struct Raised {
     value: Box<dyn Any>,
+    copy: fn(&dyn Any) -> Box<dyn Any>,
     at: At,
 }
-// SAFETY: a panic payload must be Send because panics can cross threads. A
-// Hesson program runs on one thread, and `run` never lets a payload leave it.
+// SAFETY: a panic payload must be Send because panics can cross threads. These do not: each
+// thread catches its own, and passes the exception on as a `Failure`.
 unsafe impl Send for Raised {}
 
 /// An error raised by this crate, turned into an exception object when rescued.
@@ -42,6 +44,87 @@ struct Native {
     kind: &'static str,
     msg: String,
     at: At,
+}
+
+/// An exception outside of any unwinding, so that it can be raised again, more than once.
+pub(crate) struct Failure(What);
+
+enum What {
+    Raised(Raised),
+    Native(Native),
+}
+
+impl Failure {
+    pub fn again(&self) -> Failure {
+        Failure(match &self.0 {
+            What::Raised(r) => What::Raised(Raised { value: (r.copy)(&*r.value), ..*r }),
+            What::Native(n) => What::Native(Native { msg: n.msg.clone(), ..*n }),
+        })
+    }
+    /// A copy that shares no objects with this one
+    pub fn separate(self) -> Failure {
+        match &self.0 {
+            What::Raised(r) => match crate::parallel::exception(&*r.value) {
+                Some(value) => Failure(What::Raised(Raised { value, ..*r })),
+                None => Failure(What::Native(Native { kind: "RuntimeError", msg: describe(&self), at: r.at })),
+            },
+            What::Native(_) => self,
+        }
+    }
+    pub fn raise(self) -> ! {
+        match self.0 {
+            What::Raised(r) => resume_unwind(Box::new(r)),
+            What::Native(n) => resume_unwind(Box::new(n)),
+        }
+    }
+}
+
+pub(crate) type Report = fn(&dyn Any) -> Option<String>;
+static PROGRAM: OnceLock<(&'static [&'static str], Lines, Report)> = OnceLock::new();
+
+#[cfg(feature = "ruby")]
+pub(crate) fn caught(p: Payload) -> Caught {
+    Caught(p)
+}
+#[cfg(feature = "ruby")]
+impl Failure {
+    /// The name of its class, if the runtime raised it
+    pub fn kind(&self) -> &str {
+        match &self.0 {
+            What::Native(n) => n.kind,
+            What::Raised(_) => "",
+        }
+    }
+    /// Class, message, and the file and line
+    pub fn parts(&self) -> (String, String, Option<(&'static str, u32)>) {
+        let text = describe(self);
+        let (at, first) = match &self.0 {
+            What::Raised(r) => (r.at, text),
+            What::Native(n) => (n.at, format!("{} ({})", n.msg, n.kind)),
+        };
+        let at = PROGRAM.get().and_then(|p| at.source(p.0, p.1));
+        let first = at.and_then(|(f, l)| first.strip_suffix(&format!("\n  at {f}:{l}")).map(String::from)).unwrap_or(first);
+        match first.strip_suffix(')').and_then(|t| t.rsplit_once('(')) {
+            Some((m, class)) => (class.into(), m.trim_end().into(), at),
+            None => ("StandardError".into(), first, at),
+        }
+    }
+}
+
+/// The message and class of an exception, and where it was raised.
+pub(crate) fn describe(f: &Failure) -> String {
+    let program = PROGRAM.get();
+    let (text, at) = match &f.0 {
+        What::Raised(r) => {
+            let text = catch_unwind(AssertUnwindSafe(|| program?.2(&*r.value)));
+            (text.ok().flatten().unwrap_or_else(|| "exception".into()), r.at)
+        }
+        What::Native(n) => (format!("{} ({})", n.msg, n.kind), n.at),
+    };
+    match program.and_then(|p| at.source(p.0, p.1)) {
+        Some((file, line)) => format!("{text}\n  at {file}:{line}"),
+        None => text,
+    }
 }
 
 /// `break` or `return` leaving a closure.
@@ -55,21 +138,25 @@ pub const RETURN: u8 = 1;
 
 thread_local! {
     static LAST_PANIC: RefCell<(String, At)> = const { RefCell::new((String::new(), At("", 0))) };
-    static NEXT_ID: Cell<u64> = const { Cell::new(0) };
+    /// A block can run on another thread than the one it comes from, so these never repeat
+    static NEXT_ID: Cell<u64> = Cell::new((crate::thread::id() as u64) << 40);
 }
 
 #[track_caller]
-pub fn raise<E: 'static>(value: E) -> ! {
+pub fn raise<E: Clone + 'static>(value: E) -> ! {
     raise_at(value, At::caller())
 }
-pub fn raise_at<E: 'static>(value: E, at: At) -> ! {
-    resume_unwind(Box::new(Raised { value: Box::new(value), at }))
+pub fn raise_at<E: Clone + 'static>(value: E, at: At) -> ! {
+    let copy = |v: &dyn Any| -> Box<dyn Any> { Box::new(v.downcast_ref::<E>().expect("it was one").clone()) };
+    resume_unwind(Box::new(Raised { value: Box::new(value), copy, at }))
 }
 
 #[cold]
 #[track_caller]
 pub fn error(kind: &'static str, msg: impl Into<String>) -> ! {
-    resume_unwind(Box::new(Native { kind, msg: msg.into(), at: At::caller() }))
+    let msg = msg.into();
+    crate::replay::failed(kind, &msg);
+    resume_unwind(Box::new(Native { kind, msg, at: At::caller() }))
 }
 
 #[track_caller]
@@ -93,6 +180,9 @@ pub fn catch<T>(f: impl FnOnce() -> T) -> Result<T, Caught> {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(v) => Ok(v),
         Err(p) if p.is::<Leaving>() || p.is::<Exit>() => resume_unwind(p),
+        // `break` or an exception in Ruby, on its way out
+        #[cfg(feature = "ruby")]
+        Err(p) if p.is::<crate::ruby::Jump>() => resume_unwind(p),
         Err(p) => Err(Caught(p)),
     }
 }
@@ -125,6 +215,24 @@ fn panic_text(p: &Payload) -> (&'static str, String, At) {
 }
 
 impl Caught {
+    /// The exception, or the status if the program wants to end.
+    pub(crate) fn failure(self) -> Result<Failure, i32> {
+        if let Some(e) = self.0.downcast_ref::<Exit>() {
+            return Err(e.0);
+        }
+        let what = match self.0.downcast::<Raised>() {
+            Ok(r) => What::Raised(*r),
+            Err(p) => What::Native(match p.downcast::<Native>() {
+                Ok(n) => *n,
+                Err(p) if p.is::<Leaving>() => Native { kind: "ThreadError", msg: "`break` and `return` cannot leave a thread".into(), at: At("", 0) },
+                Err(p) => {
+                    let (kind, msg, at) = panic_text(&p);
+                    Native { kind, msg, at }
+                }
+            }),
+        };
+        Ok(Failure(what))
+    }
     /// The exception object and the line it was raised on.
     pub fn exception<E: 'static>(self, wrap: impl FnOnce(Str, Str) -> E) -> (E, At) {
         let p = match self.0.downcast::<Raised>() {
@@ -180,41 +288,34 @@ impl Escape {
 
 pub(crate) struct Exit(pub i32);
 
-/// Entry point of every program.
-pub fn run(main: fn(), files: &'static [&'static str], lines: Lines, report: fn(&dyn Any) -> Option<String>) -> ! {
+pub(crate) fn prepare(files: &'static [&'static str], lines: Lines, report: Report) {
+    let _ = PROGRAM.set((files, lines, report));
     std::panic::set_hook(Box::new(|info| {
         let at = info.location().map_or(At("", 0), |l| At(l.file(), l.line()));
         LAST_PANIC.with(|l| *l.borrow_mut() = (info.payload_as_str().unwrap_or("panic").to_string(), at));
     }));
+}
+
+/// Entry point of every program.
+pub fn run(main: fn(), files: &'static [&'static str], lines: Lines, report: Report) -> ! {
+    prepare(files, lines, report);
     // Recursive code needs far more stack than the default 8 MB; it is only reserved, not used
     let t = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
-        let r = catch_unwind(AssertUnwindSafe(main));
-        crate::flush();
-        crate::play::finish();
-        let Err(p) = r else { return 0 };
-        if let Some(e) = p.downcast_ref::<Exit>() {
-            return e.0;
-        }
-        let (text, at) = match p.downcast_ref::<Raised>() {
-            Some(r) => {
-                let text = catch_unwind(AssertUnwindSafe(|| report(&*r.value)));
-                (text.ok().flatten().unwrap_or_else(|| "exception".into()), r.at)
-            }
-            None => {
-                let (kind, msg, at) = match p.downcast_ref::<Native>() {
-                    Some(n) => (n.kind, n.msg.clone(), n.at),
-                    None => panic_text(&p),
-                };
-                (format!("{msg} ({kind})"), at)
+        crate::thread::id();
+        let r = attempt(main);
+        crate::thread::end();
+        let code = match r.map_err(Caught::failure) {
+            Ok(()) => 0,
+            Err(Err(code)) => code,
+            Err(Ok(f)) => {
+                eprintln!("Unhandled exception: {}", describe(&f));
+                // Its objects may be in a state that nobody expects; skip destructors
+                std::mem::forget(f);
+                return 1;
             }
         };
-        eprintln!("Unhandled exception: {text}");
-        if let Some((file, line)) = at.source(files, lines) {
-            eprintln!("  at {file}:{line}");
-        }
-        // Values still alive may be shared with the payload; skip destructors
-        std::mem::forget(p);
-        1
+        crate::thread::clear();
+        code
     });
     let code = t.expect("cannot start the program").join().unwrap_or(1);
     std::process::exit(code)

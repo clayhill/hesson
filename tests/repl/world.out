@@ -1,0 +1,9 @@
+=> #<File two.txt> : File
+=> ["line\n", "one\ntwo\n"] : Array(String)
+=> true : Bool?
+=> "line\nmore\n" : String
+a number
+the same
+a time
+=> [true, true, true] : Array(Bool)
+=> ["d", "log.txt"] : Array(String)

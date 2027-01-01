@@ -55,12 +55,12 @@ pub fn path(uri: &str) -> Option<PathBuf> {
     // `/C:/code` on Windows
     let s = if cfg!(windows) { s.trim_start_matches('/') } else { &s };
     let p = PathBuf::from(s);
-    Some(p.canonicalize().unwrap_or(p))
+    Some(hesson_syntax::canonical(&p).unwrap_or(p))
 }
 
 pub fn uri(p: &Path) -> String {
     let s = p.display().to_string();
-    let s = if cfg!(windows) { format!("/{}", s.trim_start_matches(r"\\?\").replace('\\', "/")) } else { s };
+    let s = if cfg!(windows) { format!("/{}", s.replace('\\', "/")) } else { s };
     let mut out = String::from("file://");
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"/-._~:".contains(&b) {

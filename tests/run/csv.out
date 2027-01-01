@@ -1,0 +1,24 @@
+3
+["name", "city", "age"]
+["New York, NY", "Gent", ""]
+Ann|New York, NY|31
+Bo "the boss"|Gent|
+Cy||
+31
+nil
+{"name" => "Bo \"the boss\"", "city" => "Gent", "age" => ""}
+name,city,age
+Ann,"New York, NY",31
+"Bo ""the boss""",Gent,
+Cy
+there is no column "nope", only name, city, age
+[["a", "b"], ["1", "two\nlines"]]
+[]
+["x", "y"]
+a,1,,"b,c"," d",2.5
+""
+id,name
+1,Ann
+line 1: a `"` is never closed
+line 1: there is a `"` in a field that does not start with one
+line 2: there is text after a closing `"`

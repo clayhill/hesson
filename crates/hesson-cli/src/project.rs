@@ -1,5 +1,6 @@
 //! Projects, `Hesson.toml` and build directories.
 use crate::fail;
+use hesson_syntax::canonical;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -14,6 +15,10 @@ pub struct Project {
     pub deps: toml::Table,
     /// Features of the runtime crate that the program needs
     pub libs: Vec<&'static str>,
+    /// Another system to build for
+    pub triple: Option<String>,
+    /// An extension of Ruby
+    pub ruby: bool,
 }
 
 pub fn find_root(from: &Path) -> Option<PathBuf> {
@@ -39,9 +44,25 @@ fn settings(root: &Path) -> toml::Table {
     text.parse().unwrap_or_else(|e| fail(format!("{}: {e}", file.display())))
 }
 
+/// `[package]` of the project that a file is in.
+pub fn package(entry: &Path) -> Option<(PathBuf, toml::Table)> {
+    let root = find_root(canonical(entry).ok()?.parent()?)?;
+    let p = settings(&root).get("package").and_then(|p| p.as_table()).cloned().unwrap_or_default();
+    Some((root, p))
+}
+
 impl Project {
     pub fn binary(&self, release: bool) -> PathBuf {
-        self.target.join(if release { "release" } else { "debug" }).join(format!("{}{}", self.name, std::env::consts::EXE_SUFFIX))
+        if self.ruby {
+            let (pre, post) = (std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+            let dir = self.triple.as_ref().map_or(self.target.clone(), |t| self.target.join(t));
+            return dir.join(if release { "release" } else { "debug" }).join(format!("{pre}{}{post}", self.name.replace('-', "_")));
+        }
+        let (dir, exe) = match &self.triple {
+            Some(t) => (self.target.join(t), crate::cross::suffix(t)),
+            None => (self.target.clone(), std::env::consts::EXE_SUFFIX),
+        };
+        dir.join(if release { "release" } else { "debug" }).join(format!("{}{exe}", self.name))
     }
     fn locks(&self) -> (PathBuf, PathBuf) {
         // Cargo drops what a program does not use, so each set of libraries has its own file
@@ -82,10 +103,10 @@ impl Project {
             }
         }
         let out = root.join(".hesson");
-        Project { name: name.into(), dir: out.join(name), target: out.join("target"), std: out.join("hesson-std"), deps, libs: vec![] }
+        Project { name: name.into(), dir: out.join(name), target: out.join("target"), std: out.join("hesson-std"), deps, libs: vec![], triple: None, ruby: false }
     }
     pub fn of(entry: &Path) -> Project {
-        let entry = entry.canonicalize().unwrap();
+        let entry = canonical(entry).unwrap();
         let stem = sanitize(&entry.file_stem().unwrap().to_string_lossy());
         if let Some(root) = find_root(entry.parent().unwrap()) {
             let t = settings(&root);
@@ -101,7 +122,7 @@ impl Project {
         let mut h = DefaultHasher::new();
         entry.hash(&mut h);
         let name = format!("{stem}_{:08x}", h.finish() as u32);
-        Project { dir: cache.join("scripts").join(&name), target: cache.join("target"), std: cache.join("hesson-std"), name, deps: toml::Table::new(), libs: vec![] }
+        Project { dir: cache.join("scripts").join(&name), target: cache.join("target"), std: cache.join("hesson-std"), name, deps: toml::Table::new(), libs: vec![], triple: None, ruby: false }
     }
 }
 
@@ -113,7 +134,7 @@ pub fn create(name: &str) {
     let pkg = sanitize(&dir.file_name().map_or("app".into(), |n| n.to_string_lossy()));
     let files = [
         ("Hesson.toml", format!("[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\n\n# Crates from crates.io; `require \"name\"` makes one available\n[dependencies]\n")),
-        (".gitignore", ".hesson/\n".into()),
+        (".gitignore", ".hesson/\ndoc/\n".into()),
         ("src/greeter.hsn", "class Greeter\n  attr_reader :name\n\n  def initialize(@name : String)\n  end\n\n  def greeting\n    \"Hello, #{name}!\"\n  end\nend\n".into()),
         ("src/main.hsn", "require \"./greeter\"\n\nputs Greeter.new(\"Hesson\").greeting\n".into()),
         ("spec/greeter_spec.hsn", "require \"../src/greeter\"\n\ndescribe \"Greeter\" do\n  it \"greets by name\" do\n    expect(Greeter.new(\"Ada\").greeting).to eq(\"Hello, Ada!\")\n  end\nend\n".into()),

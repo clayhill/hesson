@@ -1,0 +1,6 @@
+error: a parallel block cannot use `f`
+ --> tests/errors/parallel_open_file.hsn:2:31
+  |
+2 |   Parallel.each([1, 2]) { |x| f.puts x }
+  |                               ^ it is a File
+  help: the block works on copies, so it can only use data: numbers, text, lists, hashes and objects made of those

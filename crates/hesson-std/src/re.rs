@@ -17,6 +17,17 @@ struct Inner {
 
 thread_local!(static LITERALS: RefCell<HashMap<(Str, Str), Regexp>> = RefCell::new(HashMap::new()));
 
+/// Before a thread ends, while it may still touch objects
+pub(crate) fn forget() {
+    let _old = LITERALS.with(|l| l.take());
+}
+
+impl crate::parallel::Carry for Regexp {
+    fn carry(&self, _: &mut crate::parallel::Memo) -> Self {
+        Regexp(Rc::new(Inner { re: self.0.re.clone(), source: self.0.source.separate(), flags: self.0.flags.separate() }))
+    }
+}
+
 impl Regexp {
     #[track_caller]
     pub fn new(source: Str, flags: Str) -> Regexp {

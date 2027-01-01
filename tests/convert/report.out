@@ -1,0 +1,11 @@
+Wrote report.hsn
+
+One line needs your attention:
+
+report.hsn:17  Row.new(h["name"], Date.parse(h["date"]), h["items"].sum { |i| i["price"] * i["n"] })
+  expected String, found JSON::Value; convert it with `.to_s` or string interpolation
+
+After you changed these, `hsn check report.hsn` tells if there is more.
+
+Where `list[9]`, `hash[:x]`, `first` or `shift` finds nothing, Ruby gives nil and Hesson raises an error.
+Write `list[9]?`, `hash[:x]?`, `first?` or `shift?` where the program counts on nil.

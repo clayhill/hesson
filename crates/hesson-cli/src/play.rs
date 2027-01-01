@@ -3,8 +3,10 @@
 //! The page can run any code, so this server is careful about who it listens to. It only
 //! accepts connections from this machine, and every request needs the key that is in the
 //! address it prints. Another website that is open in the same browser does not know the key.
+use crate::report::{line, lines};
 use crate::fail;
 use crate::project::cache;
+use hesson_syntax::canonical;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Seek, Write};
@@ -99,7 +101,7 @@ pub fn serve(file: Option<PathBuf>, port: Option<u16>, open: bool) {
             (scratch, "play.hsn".into(), EXAMPLE.into())
         }
     };
-    let path = dir.join(&name).canonicalize().unwrap_or_else(|e| fail(format!("cannot find {name}: {e}")));
+    let path = canonical(&dir.join(&name)).unwrap_or_else(|e| fail(format!("cannot find {name}: {e}")));
     let play = Arc::new(Play { key: key(), port, dir, name, path, code, running: Mutex::new((0, None)) });
     let address = format!("http://127.0.0.1:{port}/?key={}", play.key);
     println!("Hesson runs at {address}\nPress Ctrl+C to stop.");
@@ -169,7 +171,7 @@ impl Play {
             ("GET", "/") if known => {
                 let nonce = key();
                 let data = json!({ "key": self.key, "name": self.name, "code": self.code }).to_string().replace('<', "\\u003c");
-                let page = PAGE.replace("{{nonce}}", &nonce).replace("{{data}}", &data);
+                let page = PAGE.replace("{{title}}", "hsn play").replace("{{nonce}}", &nonce).replace("{{data}}", &data);
                 reply(&mut c, "200 OK", "text/html", &policy(&nonce), &page)
             }
             ("GET", "/") => reply(&mut c, "403 Forbidden", "text/plain", "", "Open the whole address that hsn play printed, with the key at the end.\n"),
@@ -402,37 +404,6 @@ fn unescape(s: &str) -> String {
                 _ => '\\',
             }
         });
-    }
-    out
-}
-
-fn line(code: &str, at: usize) -> usize {
-    code.as_bytes()[..at.min(code.len())].iter().filter(|b| **b == b'\n').count()
-}
-
-/// What to show next to each line: the place of the statement, its line, and its types.
-/// A method shows what it takes and returns.
-fn lines(v: &Value, me: Option<usize>, code: &str) -> Vec<Value> {
-    let Some(me) = me else { return vec![] };
-    let mut all: Vec<(usize, usize, bool, &Value)> = vec![];
-    for n in v["notes"].as_array().into_iter().flatten() {
-        let at = |i: usize| n[1][i].as_u64().unwrap_or(0) as usize;
-        let own = n[0] == 1 && n[3].as_array().is_some_and(|d| d.contains(&n[1]));
-        if at(0) == me && (n[0] == 2 || own) {
-            all.push((at(1), at(2), own, &n[2]));
-        }
-    }
-    // The longest first, so that what is inside it on the same line can be left out
-    all.sort_by_key(|a| (a.0, usize::MAX - a.1));
-    let mut out: Vec<Value> = vec![];
-    let mut busy: Option<(usize, usize, bool)> = None;
-    for (lo, hi, method, texts) in all {
-        let l = line(code, lo);
-        if busy.is_some_and(|(on, end, m)| on == l && (m || lo < end)) {
-            continue;
-        }
-        busy = Some((l, hi, method));
-        out.push(json!({ "id": lo, "line": l, "method": method, "types": texts }));
     }
     out
 }

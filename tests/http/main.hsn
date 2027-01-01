@@ -22,3 +22,8 @@ try_it { c.get("/slow").body }
 try_it { HTTP.get("http://127.0.0.1:1/").body }
 try_it { HTTP.get("not a url").body }
 try_it { HTTP::Client.new(max_body: 10).get("#{site}/a").body }
+
+# Three requests of a second each, at the same time
+start = Process.clock_gettime
+p 3.times.map { |i| Thread.new { HTTP.get("#{site}/slow", params: {n: i}).status } }.map { |t| t.value }
+puts Process.clock_gettime - start < 2.0

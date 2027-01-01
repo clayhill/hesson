@@ -1,0 +1,17 @@
+class Small < ArgumentError
+end
+describe "errors" do
+  it "a" do
+    expect { raise Small.new("x") }.to raise_error(Small)
+    expect { raise Small.new("x") }.to raise_error(ArgumentError, "x")
+    expect { raise "boo" }.to raise_error("boo")
+    expect { 1 / 0 }.to raise_error(ZeroDivisionError)
+    expect { 1 }.not_to raise_error
+    expect { [1].first }.not_to raise_error
+    expect(3).to eq(3)
+  end
+  it("b") { expect { raise Small.new("x") }.to raise_error(IndexError) }
+  it("c") { expect { 2 }.to raise_error }
+  it("d") { expect { raise "no" }.not_to raise_error }
+  it("e") { expect { raise "no" }.to raise_error("yes") }
+end

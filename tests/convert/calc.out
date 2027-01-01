@@ -1,0 +1,12 @@
+Wrote calc.hsn
+It has no errors. `hsn run calc.hsn` runs it.
+
+Where `list[9]`, `hash[:x]`, `first` or `shift` finds nothing, Ruby gives nil and Hesson raises an error.
+Write `list[9]?`, `hash[:x]?`, `first?` or `shift?` where the program counts on nil.
+
+What it prints:
+1 + 2 * 3 = 7.0
+(1 + 2) * 3 = 9.0
+-4 / 2 = -2.0
+2 *: bad token nil
+1 2: unexpected 2.0

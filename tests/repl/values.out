@@ -1,0 +1,21 @@
+=> 3 : Int
+=> []
+=> [3] : Array(Int)
+=> [6] : Array(Int)
+hi
+=> "Ann" : String
+=> "Hello, Ann!" : String
+error: undefined variable or method `nope`
+ --> (5):1:1
+  |
+1 | nope
+  | ^^^^
+=> 1 : Int, "two" : String
+=> "Bye, Ann" : String
+one
+=> 3 : Int
+Unhandled exception: no (RuntimeError)
+  at (7):1
+=> [3, 9] : Array(Int)
+=> [3, 9] : Array(Int)
+String#center(width : Int, with : String = " ") : String

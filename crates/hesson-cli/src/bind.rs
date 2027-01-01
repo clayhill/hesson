@@ -4,7 +4,7 @@
 //! `RUSTC_BOOTSTRAP`, so everything that depends on it stays in this file.
 use crate::project::{find_root, Project};
 use crate::rustc::{manifest, write, write_runtime};
-use crate::{fail, LIBS, PRELUDE, REGEXP};
+use crate::{fail, setup, LIBS, PRELUDE, REGEXP};
 use hesson_bind::{generate, World};
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 /// Part of the cache key: raise it when the same crate gives other bindings.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 fn lib(name: &str) -> String {
     name.replace('-', "_")
@@ -34,10 +34,11 @@ fn project(root: &Path) -> Project {
 }
 
 fn cargo(pr: &Project, args: &[&str]) -> Output {
+    setup::rust();
     let mut c = Command::new("cargo");
     c.args(args).arg("--quiet").arg("--manifest-path").arg(pr.dir.join("Cargo.toml"));
     c.env("CARGO_TARGET_DIR", &pr.target).env("RUSTC_BOOTSTRAP", "1").env("RUSTDOCFLAGS", "-Zunstable-options --output-format json --cap-lints allow");
-    c.output().unwrap_or_else(|_| fail("cannot run `cargo`; install Rust from https://rustup.rs"))
+    c.output().unwrap_or_else(|_| fail("cannot run `cargo`; try `hsn setup`"))
 }
 
 fn doc(pr: &Project, package: &str) -> Result<String, String> {
@@ -68,6 +69,7 @@ pub fn file(root: &Path, name: &str) -> Result<PathBuf, String> {
     let hsn = out.join(format!("{krate}.hsn"));
     let stamp = out.join(format!("{krate}.stamp"));
     let old = std::fs::read_to_string(&stamp).unwrap_or_default();
+    setup::rust();
     let rustc = Command::new("rustc").arg("-V").output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
     // Published versions do not change; the source of a local crate does
     let local = dep.get("path").is_some();

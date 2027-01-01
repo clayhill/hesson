@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>hsn play</title>
+<title>{{title}}</title>
 <style nonce="{{nonce}}">
 :root {
   --page: #fff; --band: #f4e4d1; --text: #2a242b; --soft: #665c68; --line: #e0d8e0; --code: #f6f3f6;
@@ -24,8 +24,11 @@ body { margin: 0; background: var(--page); color: var(--text); font: 1rem/1.5 sy
 header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .625rem 1.25rem; background: var(--band); position: sticky; top: 0; z-index: 2; }
 h1 { margin: 0; font-size: 1.0625rem; }
 #status { color: var(--soft); font-size: .9375rem; }
-button { font: inherit; color: inherit; }
-header button { padding: .2rem .9rem; background: var(--page); border: 1px solid var(--mark); border-radius: 4px; cursor: pointer; }
+a { color: var(--link); }
+button, select { font: inherit; color: inherit; }
+h1 a { color: inherit; text-decoration: none; }
+h1 a:hover { text-decoration: underline; }
+header button, header select { padding: .2rem .9rem; background: var(--page); border: 1px solid var(--mark); border-radius: 4px; cursor: pointer; }
 header button:disabled { opacity: .5; cursor: default; }
 #run { font-weight: 600; }
 
@@ -68,10 +71,12 @@ details pre { margin-top: .5rem; }
 </style>
 
 <header>
-  <h1>Hesson</h1>
+  <h1 id="title">Hesson</h1>
   <span id="name"></span>
+  <select id="examples" aria-label="Example" hidden></select>
   <button id="run" type="button">Run</button>
   <button id="stop" type="button" disabled>Stop</button>
+  <button id="link" type="button" hidden>Copy link</button>
   <span id="status" role="status"></span>
 </header>
 
@@ -86,9 +91,9 @@ details pre { margin-top: .5rem; }
 
 <main>
   <section id="more" hidden aria-live="polite"></section>
-  <h2>Output</h2>
+  <h2 id="heading">Output</h2>
   <pre id="output" tabindex="0" aria-label="Output"></pre>
-  <details><summary>Generated Rust</summary><pre id="rust" tabindex="0"></pre></details>
+  <details id="details"><summary>Generated Rust</summary><pre id="rust" tabindex="0"></pre></details>
   <p class="note" id="about"></p>
 </main>
 
@@ -147,6 +152,7 @@ let leave = false;
 code.addEventListener("input", () => {
   draw();
   $("lines").classList.add("old");
+  if (data.checker) later();
   try { sessionStorage.setItem(saved, code.value); } catch {}
 });
 code.addEventListener("keydown", (e) => {
@@ -164,7 +170,7 @@ code.addEventListener("keydown", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
     e.preventDefault();
-    run();
+    data.checker ? check() : run();
   }
 });
 
@@ -316,17 +322,129 @@ async function run() {
 $("run").addEventListener("click", run);
 $("stop").addEventListener("click", () => post("stop").catch(() => {}));
 
-$("name").textContent = data.name === "play.hsn" ? "" : data.name;
-$("run").setAttribute("aria-keyshortcuts", mac ? "Meta+Enter" : "Control+Enter");
-$("about").textContent = `${shortcut} runs the program. Click a line on the right to see all its values. In the editor, Tab indents; press Escape first to move on with Tab.`
-  + (data.name === "play.hsn" ? "" : " Changes stay on this page and are not written to the file.");
-let kept = null;
-try { kept = sessionStorage.getItem(saved); } catch {}
-code.value = kept ?? data.code;
-clear();
-draw();
-// Someone's own program may do things that should only happen when asked
-if (kept === null && data.name === "play.hsn") run();
-else $("status").textContent = `Press Run or ${shortcut}`;
+// ---- on the website: only the type checker, in the browser ----
+const WORKER = `onmessage = async ({ data: { wasm, code } }) => {
+  try {
+    const { exports: m } = await WebAssembly.instantiate(wasm, {});
+    const text = new TextEncoder().encode(code);
+    const at = m.room(text.length);
+    new Uint8Array(m.memory.buffer, at, text.length).set(text);
+    const out = m.check(at, text.length);
+    const length = new DataView(m.memory.buffer).getUint32(out, true);
+    postMessage(new TextDecoder().decode(new Uint8Array(m.memory.buffer, out + 4, length)));
+  } catch {
+    postMessage(null);
+  }
+}`;
+let wasm, worker, timer;
+function later() {
+  clearTimeout(timer);
+  timer = setTimeout(check, 250);
+}
+async function check() {
+  clearTimeout(timer);
+  const mine = ++current;
+  const status = $("status");
+  worker?.terminate();
+  try {
+    wasm ??= fetch("hesson.wasm").then((r) => {
+      if (!r.ok) throw new Error();
+      return r.arrayBuffer();
+    }).then((b) => WebAssembly.compile(b));
+    const compiled = await wasm.catch(() => {
+      wasm = undefined;
+      throw new Error("The type checker could not be loaded");
+    });
+    if (mine !== current) return;
+    const address = URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" }));
+    worker = new Worker(address);
+    URL.revokeObjectURL(address);
+    const answer = await new Promise((done, fail) => {
+      const broken = () => fail(new Error("The type checker stopped working on this program"));
+      worker.onmessage = (e) => e.data === null ? broken() : done(JSON.parse(e.data));
+      worker.onerror = broken;
+      setTimeout(() => fail(new Error("This takes too long to check")), 10000);
+      worker.postMessage({ wasm: compiled, code: code.value });
+    });
+    if (mine !== current) return;
+    clear();
+    draw();
+    status.textContent = handle(answer) ?? "No errors";
+  } catch (e) {
+    if (mine !== current) return;
+    worker?.terminate();
+    clear();
+    draw();
+    status.textContent = e.message;
+  }
+  $("heading").hidden = $("output").hidden = !$("output").textContent;
+}
+const pack = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+const unpack = (text) => new TextDecoder().decode(Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0)));
+function website() {
+  const home = Object.assign(document.createElement("a"), { href: "./", textContent: "Hesson" });
+  $("title").replaceChildren(home);
+  $("name").hidden = $("run").hidden = $("stop").hidden = $("details").hidden = true;
+  $("heading").textContent = "Error";
+  $("heading").hidden = $("output").hidden = true;
+  $("examples").hidden = $("link").hidden = false;
+  $("examples").append(new Option("Examples", ""), ...data.examples.map(([name], i) => new Option(name, i)));
+  $("examples").addEventListener("change", () => {
+    const e = data.examples[$("examples").value];
+    $("examples").value = "";
+    if (!e) return;
+    // Like typing, so that it can be undone
+    code.focus();
+    code.select();
+    type(e[1]);
+    code.setSelectionRange(0, 0);
+    scrollTo(0, 0);
+  });
+  $("link").addEventListener("click", async () => {
+    history.replaceState(null, "", "#code=" + pack(code.value));
+    try {
+      await navigator.clipboard.writeText(location.href);
+      $("status").textContent = "The link is copied";
+    } catch {
+      $("status").textContent = "The link is in the address bar";
+    }
+  });
+  const open = () => {
+    try { return unpack(location.hash.match(/^#code=(.+)/)[1]); } catch { return null; }
+  };
+  addEventListener("hashchange", () => {
+    const linked = open();
+    if (linked === null) return;
+    code.value = linked;
+    draw();
+    check();
+  });
+  const link = Object.assign(document.createElement("a"), { href: "./#install", textContent: "install Hesson" });
+  $("about").replaceChildren("The type checker runs in your browser, and your program stays there. This page doesn’t run programs; to do that, ", link, " and try hsn play. Click a line on the right to see its whole type. In the editor, Tab indents; press Escape first to move on with Tab.");
+  let kept = null;
+  try { kept = sessionStorage.getItem(saved); } catch {}
+  code.value = open() ?? kept ?? data.code;
+  clear();
+  draw();
+  $("status").textContent = "Loading the type checker";
+  check();
+}
+
+// ---- hsn play ----
+function local() {
+  $("name").textContent = data.name === "play.hsn" ? "" : data.name;
+  $("run").setAttribute("aria-keyshortcuts", mac ? "Meta+Enter" : "Control+Enter");
+  $("about").textContent = `${shortcut} runs the program. Click a line on the right to see all its values. In the editor, Tab indents; press Escape first to move on with Tab.`
+    + (data.name === "play.hsn" ? "" : " Changes stay on this page and are not written to the file.");
+  let kept = null;
+  try { kept = sessionStorage.getItem(saved); } catch {}
+  code.value = kept ?? data.code;
+  clear();
+  draw();
+  // Someone's own program may do things that should only happen when asked
+  if (kept === null && data.name === "play.hsn") run();
+  else $("status").textContent = `Press Run or ${shortcut}`;
+}
+data.checker ? website() : local();
 </script>
 </html>

@@ -1,0 +1,43 @@
+def a(yes, &)
+  yield if yes
+end
+def b(yes, &)
+  return nil unless yes
+  yield
+end
+def c(yes, &)
+  return unless yes
+  yield 1
+end
+def d(xs, &)
+  xs.each { |x| return x if yield x }
+  nil
+end
+def e(n, &)
+  case n
+  when 1 then yield
+  when 2 then "two"
+  end
+end
+def f(yes, &block)
+  yes ? a(true, &block) : nil
+end
+def g(yes, &block)
+  block.call(2) if yes
+end
+def h(yes, &)
+  yes && yield
+end
+def i(&)
+  while true
+    r = yield
+    return r if r
+  end
+end
+p a(true) { 1 }, a(false) { 1 }, b(true) { "x" }, c(true) { |x| x + 0.5 }, d([1, 2]) { |x| x > 1 }
+p e(1) { 5 }, e(2) { 5 }, e(3) { 5 }, f(true) { [1] }, g(true) { |x| x * 2 }, h(true) { true }, i { 4 }
+a(true) { puts "stmt" }
+a(true) { raise "x" } rescue puts "raised"
+a(true) { nil }
+b(false) { puts "no" }
+p a(true) { a(false) { 1 } }, a(true) { a(true) { 1 } }

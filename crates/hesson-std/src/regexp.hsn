@@ -96,7 +96,7 @@ class String
   def matches(pattern : Regexp) : Array(MatchData) = pattern.__all(self)
 
   # The text of every match. With groups in the pattern: a list with the groups of every match,
-  # where a group that took no part is "".
+  # where a group that took no part is nil if the pattern can match without it.
   def scan(pattern : Regexp) : Array(String)
     raise ArgumentError.new("#{pattern.inspect} has groups and is not a literal here, so use `matches`") if pattern.__groups > 0
     pattern.__texts(self)
@@ -113,6 +113,15 @@ class String
 
   def __scan_groups(pattern : Regexp, &)
     __scan_groups(pattern).each { |found| yield found }
+    self
+  end
+
+  def __scan_some(pattern : Regexp) : Array(Array(String?))
+    matches(pattern).map { |m| (1...m.size).map { |i| m[i]? } }
+  end
+
+  def __scan_some(pattern : Regexp, &)
+    __scan_some(pattern).each { |found| yield found }
     self
   end
 

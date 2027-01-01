@@ -270,9 +270,9 @@ impl Gen<'_> {
                     let rust = format!("rt::Foreign<{}>", self.rust(t, "'static")?);
                     if self.w.has_lifetimes(t) {
                         *held = true;
-                        return out(class_ref(c), rust, "rt::Foreign::held(§, &owners)");
+                        return out(class_ref(c), rust, "rt::foreign!(held, §, &owners)");
                     }
-                    return out(class_ref(c), rust, "rt::Foreign::own(§)");
+                    return out(class_ref(c), rust, "rt::foreign!(own, §)");
                 };
                 match (std, args.as_slice()) {
                     ("String", _) => out("String", "rt::Str", "rt::Str::from(§)"),
@@ -355,7 +355,7 @@ impl Gen<'_> {
                     let c = self.class(t)?;
                     *held = true;
                     let how = if mutable { "held_mut" } else { "held_ref" };
-                    return out(class_ref(c), format!("rt::Foreign<{}>", self.rust(t, "'static")?), format!("rt::Foreign::{how}(§, &owners)"));
+                    return out(class_ref(c), format!("rt::Foreign<{}>", self.rust(t, "'static")?), format!("rt::foreign!({how}, §, &owners)"));
                 };
                 match (std, args.as_slice()) {
                     ("String", _) => out("String", "rt::Str", "rt::Str::from(§.as_str())"),
@@ -800,6 +800,7 @@ impl Gen<'_> {
         let wanted: BTreeSet<&String> = louter.iter().chain(&linner).collect();
 
         let (mut hsn, mut block, mut sig, mut call, mut pre, mut values, mut names) = (vec![], None, vec![], vec![], String::new(), vec![], vec![]);
+        let mut objects = String::new();
         let mut letters = 0;
         let mut generics: BTreeSet<String> = BTreeSet::new();
         for (i, t) in inputs.iter().enumerate() {
@@ -850,6 +851,9 @@ impl Gen<'_> {
             } else {
                 writeln!(pre, "    let {var} = &{var};").unwrap();
             }
+            if foreign {
+                write!(objects, "{var}.in_use(), ").unwrap();
+            }
             // Whatever this value borrows from has to stay as well
             if held && !pin && (foreign && (self.w.has_lifetimes(t) || is_self)) {
                 writeln!(pre, "    keep.keep({var});").unwrap();
@@ -898,25 +902,33 @@ impl Gen<'_> {
             true => names.iter().enumerate().fold(c.path.clone(), |p, (i, n)| p.replace(&format!("§{i}"), n)).replace('§', ""),
             false => format!("{}({})", c.path, names.join(", ")),
         };
-        let body = format!(
-            "    match ({vals}) {{\n        ({vars}) => {{\n            let r{ty} = {};\n{}            {}\n        }}\n    }}\n",
-            rust_call,
-            if held { "            let owners = keep.done();\n" } else { "" },
-            res.conv.replace('§', "r"),
-        );
-        let glue = format!(
-            "{generics}({}) -> {} {{\n{}{pre}{body}}}\n",
-            sig.join(", "),
-            res.rust,
-            if held { "    let mut keep = rt::Keep::default();\n" } else { "" },
-        );
-        let glue = if glue.contains("rt::Foreign::held") || glue.contains("keep.") || glue.contains("transmute") {
-            let i = glue.find("{\n").unwrap() + 2;
-            format!("{}    unsafe {{\n{}    }}\n}}\n", &glue[..i], &glue[i..glue.len() - 2])
-        } else {
-            glue
-        };
-        self.add(c.class, is_static, &name, &key, &f.docs, Alt { sig: if params.is_empty() { format!(" : {}", res.hsn) } else { format!("({}) : {}", params.join(", "), res.hsn) }, call: call.join(", "), glue, ok: true });
+        let params = if params.is_empty() { format!(" : {}", res.hsn) } else { format!("({}) : {}", params.join(", "), res.hsn) };
+        // First as a call that lets other threads go on meanwhile. Rust refuses that if one of the
+        // values cannot be used without having the turn, and then the plain call is next. A field
+        // or an operator is not worth it, and a block needs the turn to run
+        let plain = c.label.is_empty() || sig.iter().any(|s| s.starts_with("mut block"));
+        let calls = [(!plain).then(|| format!("rt::waiting_with(&[{objects}], move || {rust_call})")), Some(rust_call)];
+        for rust_call in calls.into_iter().flatten() {
+            let body = format!(
+                "    match ({vals}) {{\n        ({vars}) => {{\n            let r{ty} = {};\n{}            {}\n        }}\n    }}\n",
+                rust_call,
+                if held { "            let owners = keep.done();\n" } else { "" },
+                res.conv.replace('§', "r"),
+            );
+            let glue = format!(
+                "{generics}({}) -> {} {{\n{}{pre}{body}}}\n",
+                sig.join(", "),
+                res.rust,
+                if held { "    let mut keep = rt::Keep::default();\n" } else { "" },
+            );
+            let glue = if glue.contains("rt::foreign!(held") || glue.contains("keep.") || glue.contains("transmute") {
+                let i = glue.find("{\n").unwrap() + 2;
+                format!("{}    unsafe {{\n{}    }}\n}}\n", &glue[..i], &glue[i..glue.len() - 2])
+            } else {
+                glue
+            };
+            self.add(c.class, is_static, &name, &key, &f.docs, Alt { sig: params.clone(), call: call.join(", "), glue, ok: true });
+        }
         Ok(())
     }
 

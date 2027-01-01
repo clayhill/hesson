@@ -1,0 +1,25 @@
+# Change something, and the types on the right follow.
+class Account
+  attr_reader :owner, :balance
+
+  def initialize(@owner, @balance = 0)
+  end
+
+  def deposit(amount)
+    @balance += amount
+    self
+  end
+end
+
+accounts = [
+  Account.new("Ann").deposit(100),
+  Account.new("Bob", 20),
+]
+richest = accounts.max_by { |a| a.balance }
+in_debt = accounts.find { |a| a.balance < 0 }
+
+puts "#{richest.owner} has #{richest.balance}"
+
+# There may be nobody in debt.
+# Take out the & to see what the compiler says.
+puts in_debt&.owner || "Nobody is in debt"

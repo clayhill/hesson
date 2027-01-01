@@ -20,6 +20,7 @@ impl Span {
     }
 }
 
+#[derive(Clone)]
 pub struct SourceFile {
     pub name: String,
     pub text: Rc<str>,
@@ -39,7 +40,8 @@ impl SourceMap {
     pub fn add(&mut self, name: &str, text: &str, internal: bool, expanded_from: Option<Span>) -> u32 {
         let mut line_starts = vec![0];
         line_starts.extend(text.bytes().enumerate().filter(|(_, b)| *b == b'\n').map(|(i, _)| i + 1));
-        self.files.push(SourceFile { name: name.into(), text: text.into(), internal, expanded_from, line_starts });
+        let name = if cfg!(windows) { name.replace('\\', "/") } else { name.into() };
+        self.files.push(SourceFile { name, text: text.into(), internal, expanded_from, line_starts });
         (self.files.len() - 1) as u32
     }
     pub fn file(&self, id: u32) -> &SourceFile {
@@ -68,4 +70,14 @@ impl SourceMap {
         }
         s
     }
+}
+
+/// The one path of a file, without links. Windows gives it as `\\?\C:\...`, which most programs do
+/// not understand.
+pub fn canonical(p: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let p = p.canonicalize()?;
+    Ok(match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")).filter(|s| !s.starts_with("UNC")) {
+        Some(s) if cfg!(windows) => s.into(),
+        _ => p,
+    })
 }

@@ -17,3 +17,11 @@ hesson-codegen = { path = "crates/hesson-codegen" }
 
 [profile.dev]
 opt-level = 1
+
+# For the playground, where the size matters most
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

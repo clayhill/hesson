@@ -6,6 +6,7 @@ mod calls;
 pub mod hir;
 mod infer;
 pub mod notes;
+mod parallel;
 mod program;
 mod trace;
 mod unify;

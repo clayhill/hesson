@@ -1,0 +1,15 @@
+[30, 10, 20]
+true
+1000
+3
+["visit 0", "visit 1", "visit 2"]
+caught oops
+nil
+false
+false
+#<Thread dead>
+"text"
+true
+every thread is waiting for another one, so none can go on
+true
+"run"

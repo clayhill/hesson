@@ -1,0 +1,16 @@
+[package]
+name = "hesson-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The type checker for a web page"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hesson-syntax.workspace = true
+hesson-typeck.workspace = true
+regex-syntax = "0.8"
+serde_json = "1"

@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hesson playground</title>
+<style>
+:root {
+  --page: #fff; --band: #f4e4d1; --text: #2a242b; --soft: #665c68; --line: #e0d8e0; --code: #f6f3f6;
+  --mark: #d8b48c; --head: #65405c; --link: #2f6577; --kw: #85426a; --str: #4b6b3c; --con: #3d5f86;
+  --var: #87562a; --error: #a8433a; --row: 1.5rem;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #1e1a20; --band: #352b34; --text: #e8e2e8; --soft: #afa4b1; --line: #443b46; --code: #28232b;
+    --mark: #8f7253; --head: #dcbdd2; --link: #92c1cd; --kw: #dd9fc0; --str: #a9c698; --con: #a3bfdf;
+    --var: #dcb488; --error: #e79a90;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .625rem 1.25rem; background: var(--band); position: sticky; top: 0; z-index: 2; }
+h1 { margin: 0; font-size: 1.0625rem; }
+#status { color: var(--soft); font-size: .9375rem; }
+a { color: var(--link); }
+button, select { font: inherit; color: inherit; }
+h1 a { color: inherit; text-decoration: none; }
+h1 a:hover { text-decoration: underline; }
+header button, header select { padding: .2rem .9rem; background: var(--page); border: 1px solid var(--mark); border-radius: 4px; cursor: pointer; }
+header button:disabled { opacity: .5; cursor: default; }
+#run { font-weight: 600; }
+
+.sheet { display: grid; grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 1fr); border-bottom: 1px solid var(--line); font: .875rem/var(--row) var(--mono); }
+.numbers { margin: 0; padding: .75rem .75rem .75rem 1.25rem; font: inherit; text-align: right; color: var(--soft); white-space: pre; user-select: none; }
+.edit { overflow-x: auto; overflow-y: hidden; }
+.layers { position: relative; min-width: 100%; width: max-content; min-height: 100%; }
+.layers > * { margin: 0; padding: .75rem 1rem .75rem .5rem; border: 0; font: inherit; white-space: pre; tab-size: 2; letter-spacing: normal; }
+#colours { min-height: calc(12 * var(--row)); pointer-events: none; }
+#code { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; overflow: hidden; background: none; color: transparent; caret-color: var(--text); }
+#code:focus-visible { outline: none; }
+.edit:focus-within { box-shadow: inset 2px 0 var(--link); }
+.bad { background: color-mix(in srgb, var(--error) 18%, transparent); }
+#lines { position: relative; margin: 0; padding: .75rem 0; background: var(--code); overflow: hidden; }
+#lines button { display: flex; gap: 1.25rem; position: absolute; left: 0; right: 0; height: var(--row); padding: 0 1rem; background: none; border: 0; text-align: left; font: inherit; white-space: pre; cursor: pointer; }
+#lines button:hover, #lines button[aria-expanded=true] { background: var(--line); }
+#lines button:focus-visible { outline-offset: -2px; }
+#lines .value { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#lines .type { margin-left: auto; color: var(--soft); flex: none; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
+#lines .value:empty { display: none; }
+#lines .value:empty + .type { max-width: 100%; }
+#lines.old .value { opacity: .45; }
+
+main { max-width: 62rem; padding: 0 1.25rem 2rem; }
+h2 { margin: 1.25rem 0 .4rem; color: var(--head); font-size: 1.0625rem; }
+main pre { margin: 0; padding: .625rem .875rem; overflow-x: auto; background: var(--code); font: .875rem/1.5 var(--mono); }
+#output { max-height: 28rem; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 2.75rem; }
+#output .err { color: var(--error); }
+#more ol { margin: 0; padding-left: 2.5rem; font: .875rem/1.5 var(--mono); }
+#more li { white-space: pre-wrap; overflow-wrap: anywhere; }
+#more p { margin: .4rem 0 0; }
+details { margin-top: 1.25rem; }
+summary { color: var(--link); cursor: pointer; }
+details pre { margin-top: .5rem; }
+.note { color: var(--soft); font-size: .9375rem; }
+.kw { color: var(--kw); } .str { color: var(--str); } .con { color: var(--con); } .var { color: var(--var); } .com { color: var(--soft); }
+@media (max-width: 45rem) {
+  .sheet { overflow-x: auto; grid-template-columns: auto 32rem 24rem; }
+}
+</style>
+
+<header>
+  <h1 id="title">Hesson</h1>
+  <span id="name"></span>
+  <select id="examples" aria-label="Example" hidden></select>
+  <button id="run" type="button">Run</button>
+  <button id="stop" type="button" disabled>Stop</button>
+  <button id="link" type="button" hidden>Copy link</button>
+  <span id="status" role="status"></span>
+</header>
+
+<div class="sheet">
+  <pre class="numbers" id="numbers" aria-hidden="true"></pre>
+  <div class="edit"><div class="layers">
+    <pre id="colours" aria-hidden="true"></pre>
+    <textarea id="code" aria-label="Program" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+  </div></div>
+  <div id="lines" role="group" aria-label="Values and types by line"></div>
+</div>
+
+<main>
+  <section id="more" hidden aria-live="polite"></section>
+  <h2 id="heading">Output</h2>
+  <pre id="output" tabindex="0" aria-label="Output"></pre>
+  <details id="details"><summary>Generated Rust</summary><pre id="rust" tabindex="0"></pre></details>
+  <p class="note" id="about"></p>
+</main>
+
+<script id="data" type="application/json">{"checker":true,"code":"# Change something, and the types on the right follow.\nclass Account\n  attr_reader :owner, :balance\n\n  def initialize(@owner, @balance = 0)\n  end\n\n  def deposit(amount)\n    @balance += amount\n    self\n  end\nend\n\naccounts = [\n  Account.new(\"Ann\").deposit(100),\n  Account.new(\"Bob\", 20),\n]\nrichest = accounts.max_by { |a| a.balance }\nin_debt = accounts.find { |a| a.balance \u003c 0 }\n\nputs \"#{richest.owner} has #{richest.balance}\"\n\n# There may be nobody in debt.\n# Take out the & to see what the compiler says.\nputs in_debt&.owner || \"Nobody is in debt\"\n","examples":[["A bank","class InsufficientFunds \u003c StandardError\n  getter missing : Int\n\n  def initialize(@missing : Int)\n    super(\"#{missing} short\")\n  end\nend\n\nclass Account\n  include Comparable\n  attr_reader :owner, :balance\n\n  def initialize(@owner : String, @balance = 0)\n    @log = []\n  end\n\n  def deposit(amount)\n    raise ArgumentError.new(\"amount must be positive\") unless amount.positive?\n    @balance += amount\n    @log \u003c\u003c {:deposit, amount}\n    self\n  end\n\n  def withdraw(amount)\n    raise InsufficientFunds.new(amount - @balance) if amount > @balance\n    @balance -= amount\n    @log \u003c\u003c {:withdraw, amount}\n    self\n  end\n\n  def transfer(amount, to:)\n    withdraw(amount)\n    to.deposit(amount)\n  end\n\n  def statement\n    @log.map { |kind, amount| \"#{kind.to_s.ljust(10)}#{amount.to_s.rjust(6)}\" }.join(\"\\n\")\n  end\n\n  def \u003c=>(other) = balance \u003c=> other.balance\nend\n\nann = Account.new(\"Ann\").deposit(100)\nbob = Account.new(\"Bob\", 20)\nann.transfer(30, to: bob)\n\nbegin\n  bob.withdraw(500)\nrescue e : InsufficientFunds\n  puts \"Bob cannot pay: #{e.message}\"\nend\n\nputs ann.statement\nputs \"Richest: #{[ann, bob].max.owner}\"\nputs [ann, bob].map(&:balance).sum\n"],["Counting words","# Usage: hsn run examples/wordcount.hsn [file]\ntext = if path = ARGV[0]?\n  File.read(path)\nelse\n  \"the quick brown fox jumps over the lazy dog the end\"\nend\n\ncounts = text.downcase.split.tally\ncounts.sort_by { |word, n| {-n, word} }.first(5).each do |word, n|\n  puts \"#{word.ljust(8)} #{\"*\" * n} #{n}\"\nend\n"],["Game of Life","# Conway's game of life\nclass World\n  def initialize(@width : Int, @height : Int, alive)\n    @cells = Array.new(@height) { Array.new(@width, false) }\n    alive.each { |(x, y)| @cells[y][x] = true }\n  end\n\n  def step!\n    @cells = @cells.map_with_index do |row, y|\n      row.map_with_index do |cell, x|\n        n = neighbours(x, y)\n        n == 3 || (cell && n == 2)\n      end\n    end\n  end\n\n  def to_s\n    @cells.map { |row| row.map { |c| c ? \"#\" : \".\" }.join }.join(\"\\n\")\n  end\n\n  private\n\n  def neighbours(x, y)\n    (-1..1).sum do |dy|\n      (-1..1).count do |dx|\n        next false if dx == 0 && dy == 0\n        @cells[(y + dy) % @height][(x + dx) % @width]\n      end\n    end\n  end\nend\n\nworld = World.new(6, 6, [{1, 0}, {2, 1}, {0, 2}, {1, 2}, {2, 2}])\n3.times do |i|\n  puts \"Generation #{i}\", world, \"\"\n  world.step!\nend\n"],["A calculator","# A recursive-descent calculator with proper errors\nclass SyntaxError \u003c StandardError\nend\n\nclass Parser\n  def initialize(source : String)\n    @tokens = tokenize(source)\n    @pos = 0\n  end\n\n  def parse\n    value = expression\n    raise SyntaxError.new(\"unexpected #{peek}\") if peek\n    value\n  end\n\n  private\n\n  def tokenize(source)\n    tokens = []\n    number = \"\"\n    source.each_char do |c|\n      if c.to_i? || c == \".\"\n        number += c\n        next\n      end\n      unless number.empty?\n        tokens \u003c\u003c number\n        number = \"\"\n      end\n      tokens \u003c\u003c c unless c == \" \"\n    end\n    tokens \u003c\u003c number unless number.empty?\n    tokens\n  end\n\n  def peek = @tokens[@pos]?\n\n  def advance\n    token = peek\n    @pos += 1\n    token\n  end\n\n  def expression : Float\n    left = term\n    while peek == \"+\" || peek == \"-\"\n      op = advance\n      right = term\n      left = op == \"+\" ? left + right : left - right\n    end\n    left\n  end\n\n  def term\n    left = factor\n    while [\"*\", \"/\"].include?(peek || \"\")\n      if advance == \"*\"\n        left *= factor\n      else\n        left /= factor\n      end\n    end\n    left\n  end\n\n  def factor\n    token = advance\n    case token\n    when nil then raise SyntaxError.new(\"unexpected end\")\n    when \"-\" then -factor\n    when \"(\"\n      value = expression\n      raise SyntaxError.new(\"missing )\") unless advance == \")\"\n      value\n    else\n      token.to_f? || raise SyntaxError.new(\"unexpected #{token}\")\n    end\n  end\nend\n\n[\"1 + 2 * 3\", \"(1 + 2) * 3\", \"-4 / (2 - 1.5)\", \"2 * (3\", \"2 $ 3\"].each do |source|\n  begin\n    puts \"#{source} = #{Parser.new(source).parse}\"\n  rescue e : SyntaxError\n    puts \"#{source}: #{e.message}\"\n  end\nend\n"],["An HTML builder","# An HTML builder. Every tag is a call that `method_missing` turns into code at\n# compile time, so a misspelled tag does not compile.\nclass HTML\n  attr_reader :source\n\n  def initialize(@source = \"\")\n  end\n\n  macro method_missing(tag)\n    {% unless %w[h3 p ul li strong].includes?(tag.name) %}\n      {% raise \"HTML has no \u003c#{tag.name}> tag\" %}\n    {% end %}\n    @source += \"\u003c{{tag.name.id}}>\"\n    {% for text in tag.args %}\n      @source += {{text}}.gsub(\"&\", \"&amp;\").gsub(\"\u003c\", \"&lt;\")\n    {% end %}\n    yield if block_given?\n    @source += \"\u003c/{{tag.name.id}}>\"\n  end\nend\n\nmenu = {\"Espresso\" => 2.75, \"Flat white\" => 3.85}\n\npage = HTML.new\npage.h3 \"Coffee & cake\"\npage.ul do\n  menu.each { |drink, price| page.li \"#{drink}, €#{price}\" }\nend\nputs page.source\n"],["Units","# Units on numbers, by reopening Int.\nclass Int\n  def minutes = Duration.new(self)\n  def hours = (self * 60).minutes\nend\n\nclass Duration\n  include Comparable\n  attr_reader :total\n\n  def initialize(@total)\n  end\n\n  def +(other) = Duration.new(total + other.total)\n  def \u003c=>(other) = total \u003c=> other.total\n  def to_s = \"#{total / 60} h #{total % 60} min\"\nend\n\nflight = 2.hours + 45.minutes\ntransfer = 50.minutes\n\nputs \"Travel time: #{flight + transfer}\"\nputs \"Bring a book\" if flight > 2.hours\n"],["A form","# A form that validates itself, declared with a class macro.\nclass Form\n  macro field(name, matches = \"\", min = 0)\n    attr_accessor :{{name.id}}\n    @{{name.id}} = \"\"\n\n    def check_{{name.id}}\n      value = @{{name.id}}\n      if value.size \u003c {{min}}\n        \"{{name.id}} needs {{min}} characters\"\n      elsif !value.include?({{matches}})\n        \"{{name.id}} must contain {{matches.id}}\"\n      end\n    end\n  end\n\n  def errors\n    found = [] of String?\n    {% for v in @type.instance_vars %}\n      found \u003c\u003c check_{{v.name}}\n    {% end %}\n    found.compact\n  end\nend\n\nclass Signup \u003c Form\n  field :email, matches: \"@\"\n  field :password, min: 8\nend\n\nsignup = Signup.new\nsignup.email = \"ann.example.com\"\nsignup.password = \"secret\"\nputs signup.errors\n"],["Database records","# An ActiveRecord-style DSL built only from macros. All of it is expanded and\n# type-checked at compile time.\nclass Record\n  macro table(name)\n    def self.table_name = {{name}}\n  end\n\n  macro field(decl)\n    property {{decl.name}} : {{decl.type}}?\n\n    def self.find_by_{{decl.name}}(value : {{decl.type}})\n      \"SELECT * FROM #{table_name} WHERE {{decl.name}} = #{quote(value)}\"\n    end\n  end\n\n  macro validates(name, presence = false, min = 0)\n    def validate_{{name.id}} : String?\n      value = @{{name.id}}\n      {% if presence %}\n        return \"{{name.id}} is missing\" unless value\n      {% end %}\n      {% if min > 0 %}\n        return \"{{name.id}} is too short\" if value && value.size \u003c {{min}}\n      {% end %}\n      nil\n    end\n  end\n\n  # `@type` is the class the method is compiled for, so one definition serves all\n  def insert_sql\n    names = [] of String\n    values = [] of String\n    {% for v in @type.instance_vars %}\n      names \u003c\u003c \"{{v.name}}\"\n      values \u003c\u003c quote(@{{v.name}})\n    {% end %}\n    \"INSERT INTO #{self.class.name.downcase}s (#{names.join(\", \")}) VALUES (#{values.join(\", \")})\"\n  end\nend\n\ndef quote(v : Int) = v.to_s\ndef quote(v : String) = \"'\" + v.gsub(\"'\", \"''\") + \"'\"\ndef quote(v)\n  v ? quote(v) : \"NULL\"\nend\n\nclass User \u003c Record\n  table \"users\"\n  field name : String\n  field age : Int\n  validates :name, presence: true, min: 3\nend\n\nuser = User.new\nputs user.validate_name || \"ok\"\nuser.name = \"Al\"\nputs user.validate_name || \"ok\"\nuser.name = \"Miles O'Brien\"\nputs user.validate_name || \"ok\"\nputs user.insert_sql\nputs User.find_by_age(42), User.find_by_name(\"Ada\")\n"],["A web framework","# A small web framework in the style of Sinatra, and an app that uses it.\n#\n# `get \"/books/:id\" do ... end` is a call in the class body. Its block runs later, once per\n# request, with the request as `self`: that is why `params`, `json` and `halt` work in it.\nrequire \"json\"\n\nclass Halt \u003c Exception\n  attr_reader :status\n  def initialize(@status : Int, message : String)\n    super(message)\n  end\nend\n\n# What the block of a route can use\nclass Request\n  attr_reader :params, :status, :body, :user\n\n  def initialize(@params : Hash(String, String))\n    @status = 200\n    @body = \"\"\n    @user = nil\n  end\n\n  def json(value)\n    @body = value.to_json\n  end\n\n  def text(@body)\n  end\n\n  def login(@user : String?)\n  end\n\n  def halt(status, message)\n    raise Halt.new(status, message)\n  end\nend\n\nclass Route\n  attr_reader :verb, :options, :action\n\n  def initialize(@verb, path, @options, @action)\n    names = path.scan(/:(\\w+)/).map { |found| found[0] }\n    @names = names\n    @pattern = Regexp.new(\"\\\\A\" + path.gsub(/:\\w+/, \"([^/]+)\") + \"\\\\z\")\n  end\n\n  # The values in the path, or nil if this is another route\n  def match(path)\n    if found = @pattern.match(path)\n      @names.zip(found.captures.map(&:to_s)).to_h\n    end\n  end\nend\n\nabstract class App\n  def self.get(path, **options, &action)\n    (@routes ||= []) \u003c\u003c Route.new(\"GET\", path, options, action)\n  end\n\n  def self.delete(path, **options, &action)\n    (@routes ||= []) \u003c\u003c Route.new(\"DELETE\", path, options, action)\n  end\n\n  def self.before(&action)\n    (@filters ||= []) \u003c\u003c action\n  end\n\n  def self.routes = @routes || []\n  def self.filters = @filters || []\n\n  def call(verb, path, params = {} of String => String)\n    self.class.routes.each do |route|\n      next unless route.verb == verb\n      if found = route.match(path)\n        request = Request.new(params.merge(found))\n        self.class.filters.each { |action| request.instance_eval(&action) }\n        request.halt(403, \"please log in\") if route.options[:login]? && !request.user\n        request.instance_eval(&route.action)\n        return \"#{request.status} #{request.body}\"\n      end\n    end\n    \"404 nothing at #{path}\"\n  rescue e : Halt\n    \"#{e.status} #{e.message}\"\n  end\nend\n\n# ---- The app ----\n\nBOOKS = {\"1\" => \"Emma\", \"2\" => \"Dune\"}\n\nclass Library \u003c App\n  before { login params[\"user\"]? }\n\n  get \"/books\" do\n    json BOOKS.map { |id, title| {id: id, title: title} }\n  end\n\n  get \"/books/:id\" do\n    title = BOOKS[params[\"id\"]]? || halt(404, \"no book #{params[\"id\"]}\")\n    json({title: title, reader: user})\n  end\n\n  delete \"/books/:id\", login: true do\n    BOOKS.delete(params[\"id\"])\n    text \"deleted by #{user}\"\n  end\nend\n\napp = Library.new\nputs app.call(\"GET\", \"/books\")\nputs app.call(\"GET\", \"/books/2\", {\"user\" => \"ann\"})\nputs app.call(\"GET\", \"/books/9\")\nputs app.call(\"DELETE\", \"/books/1\")\nputs app.call(\"DELETE\", \"/books/1\", {\"user\" => \"ann\"})\nputs app.call(\"GET\", \"/books\")\nputs app.call(\"GET\", \"/films\")\n"]],"name":"website"}</script>
+<script>
+const $ = (id) => document.getElementById(id);
+const data = JSON.parse($("data").textContent);
+const code = $("code");
+const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+const shortcut = mac ? "Cmd+Enter" : "Ctrl+Enter";
+const saved = "hesson:" + data.name;
+
+// ---- colours ----
+const rules = {
+  hsn: [
+    ["str", /"(?:\\.|#\{[^}]*\}|[^"\\])*"|%[wi]\[[^\]]*\]/],
+    ["com", /#.*/],
+    ["var", /@\w+/],
+    ["kw", /\b(?:abstract|and|begin|break|case|class|def|do|else|elsif|end|ensure|extern|for|if|in|include|loop|macro|module|next|nil|not|or|private|protected|raise|require|rescue|retry|return|self|struct|super|then|true|false|unless|until|when|while|yield|puts|print|attr_reader|attr_writer|attr_accessor)\b(?![?!:])/],
+    ["con", /(?<![\w:]):[a-z]\w*|\b[A-Z]\w*/],
+  ],
+  rust: [
+    ["str", /"(?:\\.|[^"\\])*"/],
+    ["com", /\/\/.*/],
+    ["kw", /\b(?:pub|struct|enum|impl|fn|self|use|let|mut|for|in|if|else|match|return|while|loop|move|mod|static|const)\b/],
+    ["con", /\b(?:[A-Z]\w*|i64|f64|bool)\b/],
+  ],
+};
+function colour(target, text, lang) {
+  const all = new RegExp(rules[lang].map(([, r]) => `(${r.source})`).join("|"), "g");
+  const out = [];
+  let at = 0;
+  for (const m of text.matchAll(all)) {
+    out.push(text.slice(at, m.index));
+    const span = document.createElement("span");
+    span.className = rules[lang][m.slice(1).findIndex((x) => x !== undefined)][0];
+    span.textContent = m[0];
+    out.push(span);
+    at = m.index + m[0].length;
+  }
+  target.replaceChildren(...out, text.slice(at) + "\n");
+}
+
+// ---- editor ----
+function draw() {
+  colour($("colours"), code.value, "hsn");
+  const n = Math.max(code.value.split("\n").length, 1);
+  $("numbers").replaceChildren(...Array.from({ length: n }, (_, i) => {
+    const s = document.createElement("span");
+    s.textContent = i + 1 + "\n";
+    return s;
+  }));
+}
+const type = (text) => document.execCommand("insertText", false, text);
+let leave = false;
+code.addEventListener("input", () => {
+  draw();
+  $("lines").classList.add("old");
+  if (data.checker) later();
+  try { sessionStorage.setItem(saved, code.value); } catch {}
+});
+code.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && !e.shiftKey && !leave && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    type("  ");
+  } else if (e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.isComposing) {
+    const line = code.value.slice(0, code.selectionStart).split("\n").pop();
+    const deeper = /^\s*(?:class|module|struct|def|if|unless|while|until|case|begin|else|elsif|when|for)\b(?!.*\bend$)(?!.*\) = )|\bdo(?:\s*\|[^|]*\|)?$/.test(line);
+    e.preventDefault();
+    type("\n" + line.match(/^\s*/)[0] + (deeper ? "  " : ""));
+  }
+  leave = e.key === "Escape" || (leave && e.key === "Shift");
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+    e.preventDefault();
+    data.checker ? check() : run();
+  }
+});
+
+// ---- results ----
+let lines, places, values, counts, open, cut, current = 0;
+function clear() {
+  [lines, places, values, counts, open, cut] = [new Map(), new Map(), new Map(), new Map(), null, false];
+  $("lines").classList.remove("old");
+  $("lines").replaceChildren();
+  $("output").replaceChildren();
+  $("more").hidden = true;
+}
+function setLines(list) {
+  for (const l of list) {
+    places.set(l.id, l);
+    if (!lines.has(l.line)) lines.set(l.line, []);
+    lines.get(l.line).push(l);
+  }
+  for (const n of lines.keys()) row(n);
+}
+const times = (id) => counts.get(id) ?? values.get(id)?.length ?? 0;
+function shown(l) {
+  const v = values.get(l.id);
+  if (!v) return "";
+  const n = times(l.id);
+  return v.join(", ") + (n > v.length ? ", ..." : "") + (n > 5 ? `  (${n}${cut && n >= 10 ? " or more" : ""} times)` : "");
+}
+function row(n) {
+  const list = lines.get(n);
+  let b = $("line" + n);
+  if (!b) {
+    b = document.createElement("button");
+    b.id = "line" + n;
+    b.type = "button";
+    b.style.top = `calc(.75rem + ${n} * var(--row))`;
+    b.setAttribute("aria-expanded", "false");
+    b.append(document.createElement("span"), document.createElement("span"));
+    b.firstChild.className = "value";
+    b.lastChild.className = "type";
+    b.addEventListener("click", () => {
+      open = open === n ? null : n;
+      more();
+    });
+    // In the order of the lines, also for the keyboard
+    const next = [...$("lines").children].find((x) => +x.id.slice(4) > n);
+    $("lines").insertBefore(b, next ?? null);
+  }
+  const text = list.map(shown).filter(Boolean).join("; ").replaceAll("\n", " ");
+  const types = [...new Set(list.map((l) => l.types.map((t) => t.split("\n")[0]).join(" or ")))].join("; ");
+  b.firstChild.textContent = text;
+  b.lastChild.textContent = types;
+  b.setAttribute("aria-label", `Line ${n + 1}: ${[text, types].filter(Boolean).join(", type ")}`);
+  if (open === n) more();
+}
+function more() {
+  for (const b of $("lines").children) b.setAttribute("aria-expanded", b.id === "line" + open);
+  $("more").hidden = open === null;
+  if (open === null) return;
+  const h = document.createElement("h2");
+  h.textContent = `Line ${open + 1}`;
+  const parts = lines.get(open).flatMap((l) => {
+    const p = document.createElement("p");
+    p.textContent = l.types.join("\n").replaceAll("\n", l.method ? "; " : " or ");
+    const v = values.get(l.id);
+    if (!v) return [p];
+    const ol = document.createElement("ol");
+    ol.append(...v.map((t) => Object.assign(document.createElement("li"), { textContent: t })));
+    const rest = times(l.id) - v.length;
+    const end = Object.assign(document.createElement("p"), { className: "note", textContent: `and ${rest} more` });
+    return rest > 0 ? [p, ol, end] : [p, ol];
+  });
+  $("more").replaceChildren(h, ...parts);
+}
+function print(text, kind) {
+  const s = document.createElement("span");
+  s.className = kind;
+  s.textContent = text;
+  const o = $("output");
+  const end = o.scrollHeight - o.scrollTop - o.clientHeight < 40;
+  o.append(s);
+  if (end) o.scrollTop = o.scrollHeight;
+}
+const seconds = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+function handle(m) {
+  if (m.lines) setLines(m.lines);
+  if (m.rust !== undefined) colour($("rust"), m.rust, "rust");
+  if (m.out) print(m.out, "");
+  if (m.err) print(m.err, "err");
+  const changed = new Set();
+  for (const [id, text] of m.values ?? []) {
+    if (!places.has(id)) continue;
+    values.set(id, [...(values.get(id) ?? []), text]);
+    changed.add(places.get(id).line);
+  }
+  for (const [id, n] of m.counts ?? []) {
+    if (!places.has(id)) continue;
+    counts.set(id, n);
+    changed.add(places.get(id).line);
+  }
+  changed.forEach(row);
+  if (m.error) {
+    print(m.error, "err");
+    if (Number.isInteger(m.line)) $("numbers").children[m.line]?.classList.add("bad");
+    return m.line === null || m.line === undefined ? "Not compiled" : `Error on line ${m.line + 1}`;
+  }
+  if (m.stopped) {
+    cut = true;
+    for (const n of lines.keys()) row(n);
+    return "Stopped";
+  }
+  if (m.built !== undefined) return "Running";
+  if ("done" in m) return m.done === 0 ? `Finished in ${seconds(m.ran)}` : `Ended with code ${m.done ?? "unknown"} after ${seconds(m.ran)}`;
+}
+
+const post = (path, body) => fetch(path, { method: "POST", headers: { "X-Hesson-Key": data.key }, body });
+async function run() {
+  const mine = ++current;
+  const status = (t) => { if (t) $("status").textContent = t; };
+  clear();
+  draw();
+  status("Compiling");
+  $("stop").disabled = false;
+  let ended = false;
+  try {
+    const r = await post("run", code.value);
+    if (!r.ok) throw new Error((await r.text()).trim());
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (mine !== current) return reader.cancel();
+      if (done) break;
+      const all = (rest + value).split("\n");
+      rest = all.pop();
+      for (const l of all) {
+        const m = JSON.parse(l);
+        ended ||= "done" in m || "error" in m || "stopped" in m;
+        status(handle(m));
+      }
+    }
+    if (!ended) status("The connection was lost");
+  } catch (e) {
+    if (mine !== current) return;
+    status(e instanceof TypeError ? "hsn play is not running any more; start it again in the terminal" : e.message);
+  }
+  if (mine === current) $("stop").disabled = true;
+}
+$("run").addEventListener("click", run);
+$("stop").addEventListener("click", () => post("stop").catch(() => {}));
+
+// ---- on the website: only the type checker, in the browser ----
+const WORKER = `onmessage = async ({ data: { wasm, code } }) => {
+  try {
+    const { exports: m } = await WebAssembly.instantiate(wasm, {});
+    const text = new TextEncoder().encode(code);
+    const at = m.room(text.length);
+    new Uint8Array(m.memory.buffer, at, text.length).set(text);
+    const out = m.check(at, text.length);
+    const length = new DataView(m.memory.buffer).getUint32(out, true);
+    postMessage(new TextDecoder().decode(new Uint8Array(m.memory.buffer, out + 4, length)));
+  } catch {
+    postMessage(null);
+  }
+}`;
+let wasm, worker, timer;
+function later() {
+  clearTimeout(timer);
+  timer = setTimeout(check, 250);
+}
+async function check() {
+  clearTimeout(timer);
+  const mine = ++current;
+  const status = $("status");
+  worker?.terminate();
+  try {
+    wasm ??= fetch("hesson.wasm").then((r) => {
+      if (!r.ok) throw new Error();
+      return r.arrayBuffer();
+    }).then((b) => WebAssembly.compile(b));
+    const compiled = await wasm.catch(() => {
+      wasm = undefined;
+      throw new Error("The type checker could not be loaded");
+    });
+    if (mine !== current) return;
+    const address = URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" }));
+    worker = new Worker(address);
+    URL.revokeObjectURL(address);
+    const answer = await new Promise((done, fail) => {
+      const broken = () => fail(new Error("The type checker stopped working on this program"));
+      worker.onmessage = (e) => e.data === null ? broken() : done(JSON.parse(e.data));
+      worker.onerror = broken;
+      setTimeout(() => fail(new Error("This takes too long to check")), 10000);
+      worker.postMessage({ wasm: compiled, code: code.value });
+    });
+    if (mine !== current) return;
+    clear();
+    draw();
+    status.textContent = handle(answer) ?? "No errors";
+  } catch (e) {
+    if (mine !== current) return;
+    worker?.terminate();
+    clear();
+    draw();
+    status.textContent = e.message;
+  }
+  $("heading").hidden = $("output").hidden = !$("output").textContent;
+}
+const pack = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+const unpack = (text) => new TextDecoder().decode(Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0)));
+function website() {
+  const home = Object.assign(document.createElement("a"), { href: "./", textContent: "Hesson" });
+  $("title").replaceChildren(home);
+  $("name").hidden = $("run").hidden = $("stop").hidden = $("details").hidden = true;
+  $("heading").textContent = "Error";
+  $("heading").hidden = $("output").hidden = true;
+  $("examples").hidden = $("link").hidden = false;
+  $("examples").append(new Option("Examples", ""), ...data.examples.map(([name], i) => new Option(name, i)));
+  $("examples").addEventListener("change", () => {
+    const e = data.examples[$("examples").value];
+    $("examples").value = "";
+    if (!e) return;
+    // Like typing, so that it can be undone
+    code.focus();
+    code.select();
+    type(e[1]);
+    code.setSelectionRange(0, 0);
+    scrollTo(0, 0);
+  });
+  $("link").addEventListener("click", async () => {
+    history.replaceState(null, "", "#code=" + pack(code.value));
+    try {
+      await navigator.clipboard.writeText(location.href);
+      $("status").textContent = "The link is copied";
+    } catch {
+      $("status").textContent = "The link is in the address bar";
+    }
+  });
+  const open = () => {
+    try { return unpack(location.hash.match(/^#code=(.+)/)[1]); } catch { return null; }
+  };
+  addEventListener("hashchange", () => {
+    const linked = open();
+    if (linked === null) return;
+    code.value = linked;
+    draw();
+    check();
+  });
+  const link = Object.assign(document.createElement("a"), { href: "./#install", textContent: "install Hesson" });
+  $("about").replaceChildren("The type checker runs in your browser, and your program stays there. This page doesn’t run programs; to do that, ", link, " and try hsn play. Click a line on the right to see its whole type. In the editor, Tab indents; press Escape first to move on with Tab.");
+  let kept = null;
+  try { kept = sessionStorage.getItem(saved); } catch {}
+  code.value = open() ?? kept ?? data.code;
+  clear();
+  draw();
+  $("status").textContent = "Loading the type checker";
+  check();
+}
+
+// ---- hsn play ----
+function local() {
+  $("name").textContent = data.name === "play.hsn" ? "" : data.name;
+  $("run").setAttribute("aria-keyshortcuts", mac ? "Meta+Enter" : "Control+Enter");
+  $("about").textContent = `${shortcut} runs the program. Click a line on the right to see all its values. In the editor, Tab indents; press Escape first to move on with Tab.`
+    + (data.name === "play.hsn" ? "" : " Changes stay on this page and are not written to the file.");
+  let kept = null;
+  try { kept = sessionStorage.getItem(saved); } catch {}
+  code.value = kept ?? data.code;
+  clear();
+  draw();
+  // Someone's own program may do things that should only happen when asked
+  if (kept === null && data.name === "play.hsn") run();
+  else $("status").textContent = `Press Run or ${shortcut}`;
+}
+data.checker ? website() : local();
+</script>
+</html>

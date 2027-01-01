@@ -72,6 +72,55 @@ def expect(actual)
   Expectation.new(actual)
 end
 
+# `expect { ... }.to raise_error(ArgumentError, "too small")`
+class BlockExpectation
+  def initialize(@error : Exception?)
+  end
+
+  def to(matcher : ErrorMatcher)
+    found = (e = @error) ? "raised #{e.inspect}" : "raised nothing"
+    raise ExpectationError.new("expected the block #{matcher.describe}, but it #{found}") unless matcher.matches?(@error)
+  end
+
+  def not_to(matcher : ErrorMatcher)
+    raise ExpectationError.new("expected the block not #{matcher.describe}, but it raised #{@error.inspect}") if matcher.matches?(@error)
+  end
+end
+
+class ErrorMatcher
+  def initialize(@kind : Class, @message : String?)
+  end
+
+  def matches?(error : Exception?) : Bool
+    return false unless error
+    return false if (text = @message) && text != error.message
+    kind = error.class
+    while kind
+      return true if kind == @kind
+      kind = kind.superclass
+    end
+    false
+  end
+
+  def describe : String
+    text = @message
+    "to raise #{@kind.name}#{text ? " with #{text.inspect}" : ""}"
+  end
+end
+
+def expect(&) : BlockExpectation
+  error = nil
+  begin
+    yield
+  rescue e : Exception
+    error = e
+  end
+  BlockExpectation.new(error)
+end
+
+def raise_error(kind : Class = StandardError, message : String? = nil) = ErrorMatcher.new(kind, message)
+def raise_error(message : String) = ErrorMatcher.new(StandardError, message)
+
 # Returns the exception, so it can be examined further
 def expect_raises(&) : Exception
   begin

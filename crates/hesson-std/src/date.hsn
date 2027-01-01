@@ -1,0 +1,122 @@
+# `require "date"`: days without a time.
+
+class Date
+  include Comparable
+
+  class Error < ArgumentError
+  end
+
+  MONTHNAMES = %w[January February March April May June July August September October November December]
+  DAYNAMES = %w[Sunday Monday Tuesday Wednesday Thursday Friday Saturday]
+
+  extern def self.__add_months(days : Int, months : Int) : Int = "rt::time::add_months({days}, {months})"
+  extern def self.__week(days : Int) : {Int, Int} = "rt::time::week({days})"
+  extern def self.__week_date(year : Int, week : Int, day : Int) : Int? = "rt::time::week_date({year}, {week}, {day})"
+  extern def self.leap?(year : Int) : Bool = "rt::time::is_leap({year})"
+
+  # -1 is the last month or day: `Date.new(2026, 2, -1)`
+  def initialize(year : Int, month : Int = 1, day : Int = 1)
+    @days = Time.__days(year, month, day) || raise Date::Error.new("there is no date #{year}-#{month}-#{day}")
+  end
+
+  # Days since 1970
+  def initialize(at : {Int})
+    @days = at[0]
+  end
+
+  def self.__on(days : Int) : Date = Date.new({days})
+  def self.today : Date = __on(Time.now.__day)
+  def self.valid_date?(year : Int, month : Int, day : Int) : Bool = !Time.__days(year, month, day).nil?
+
+  # A day of an ISO week, where Monday is 1
+  def self.commercial(year : Int, week : Int = 1, day : Int = 1) : Date
+    __on(__week_date(year, week, day) || raise Date::Error.new("there is no day #{day} in week #{week} of #{year}"))
+  end
+
+  # Reads the usual ways to write a date, but not 03/04/2026, which means different days in
+  # different countries. `strptime` takes that.
+  def self.parse(text : String) : Date
+    found = Time.__parse(text, Time.now.__day) || raise Date::Error.new("#{text.inspect} is not a date")
+    __on(found[0])
+  end
+
+  def self.strptime(text : String, format : String = "%F") : Date
+    found = Time.__parse_as(text, format, Time.now.__day) || raise Date::Error.new("#{text.inspect} is not a date like #{format.inspect}")
+    __on(found[0])
+  end
+
+  def self.iso8601(text : String) : Date = strptime(text, "%F")
+
+  def __days : Int = @days
+  def year : Int = Time.__civil(@days)[0]
+  def month : Int = Time.__civil(@days)[1]
+  def day : Int = Time.__civil(@days)[2]
+  def mon : Int = month
+  def mday : Int = day
+  # 0 is Sunday
+  def wday : Int = Time.__weekday(@days)
+  def yday : Int = Time.__year_day(@days)
+  # The ISO week, and the year it belongs to
+  def cweek : Int = Date.__week(@days)[1]
+  def cwyear : Int = Date.__week(@days)[0]
+  # 1 is Monday and 7 is Sunday
+  def cwday : Int = (wday + 6) % 7 + 1
+  def leap? : Bool = Date.leap?(year)
+
+  {% for name, i in %w[sunday monday tuesday wednesday thursday friday saturday] %}
+    def {{name.id}}? : Bool = wday == {{i}}
+  {% end %}
+
+  def +(days : Int) : Date = Date.__on(@days + days)
+  def -(days : Int) : Date = Date.__on(@days - days)
+  # The days between two dates
+  def -(other : Date) : Int = @days - other.__days
+  # Months later or earlier. 31 January and one month is the last day of February.
+  def >>(months : Int) : Date = Date.__on(Date.__add_months(@days, months))
+  def <<(months : Int) : Date = self >> -months
+
+  def next_day(n : Int = 1) : Date = self + n
+  def prev_day(n : Int = 1) : Date = self - n
+  def next_month(n : Int = 1) : Date = self >> n
+  def prev_month(n : Int = 1) : Date = self << n
+  def next_year(n : Int = 1) : Date = self >> n * 12
+  def prev_year(n : Int = 1) : Date = self << n * 12
+  def succ : Date = self + 1
+  def next : Date = self + 1
+
+  # Every day up to and including another one
+  def upto(last : Date, &)
+    @days.upto(last.__days) { |n| yield Date.__on(n) }
+  end
+
+  def downto(last : Date, &)
+    @days.downto(last.__days) { |n| yield Date.__on(n) }
+  end
+
+  def upto(last : Date) : Array(Date) = (@days..last.__days).map { |n| Date.__on(n) }
+
+  # The first of every month, for example: `date.step(last, months: 1) { |d| ... }`
+  def step(last : Date, days : Int = 0, months : Int = 0, &)
+    raise ArgumentError.new("a step needs a number of days or months above 0") if days < 0 || months < 0 || days + months == 0
+    i = 0
+    while (date = (self >> months * i) + days * i) <= last
+      yield date
+      i += 1
+    end
+  end
+
+  def <=>(other : Date) : Int = @days <=> other.__days
+  def ==(other : Date) : Bool = @days == other.__days
+  def hash : Int = @days.hash
+  def strftime(format : String = "%F") : String = Time.__format(@days * 86400, 0, 0, "", format)
+  def iso8601 : String = strftime("%F")
+  def to_s : String = strftime("%F")
+  def inspect : String = "#<Date: #{self}>"
+  def to_date : Date = self
+  # When the day starts on the clock of this computer
+  def to_time : Time = Time.new(year, month, day)
+end
+
+class Time
+  def to_date : Date = Date.__on(__day)
+end

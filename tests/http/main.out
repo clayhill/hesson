@@ -20,3 +20,5 @@ HTTP::TimeoutError: no answer within 0.3 seconds
 HTTP::Error: connection refused
 HTTP::Error: http: invalid uri character
 HTTP::Error: the answer is larger than 10 bytes
+[200, 200, 200]
+true

@@ -1,0 +1,26 @@
+# `require "open3"`: run a program and keep what it writes.
+#
+#     out, errors, status = Open3.capture3("git", "log", "-1", chdir: "app")
+#
+# One text goes to the shell. With arguments no shell is involved, so they can have any
+# characters. A program that does not exist raises an `IOError`.
+
+module Open3
+  # The output, and how it ended. Errors go to the errors of this program.
+  def self.capture2(command : String, *args : String, stdin_data : String? = nil, chdir : String? = nil, env = {} of String => String) : {String, Process::Status}
+    r = Process.__capture([command] + args.to_a, chdir, env, stdin_data, 0)
+    {r[0], Process::Status.new(r[2])}
+  end
+
+  # The output and errors in one text
+  def self.capture2e(command : String, *args : String, stdin_data : String? = nil, chdir : String? = nil, env = {} of String => String) : {String, Process::Status}
+    r = Process.__capture([command] + args.to_a, chdir, env, stdin_data, 2)
+    {r[0], Process::Status.new(r[2])}
+  end
+
+  # The output, the errors, and how it ended
+  def self.capture3(command : String, *args : String, stdin_data : String? = nil, chdir : String? = nil, env = {} of String => String) : {String, String, Process::Status}
+    r = Process.__capture([command] + args.to_a, chdir, env, stdin_data, 1)
+    {r[0], r[1], Process::Status.new(r[2])}
+  end
+end

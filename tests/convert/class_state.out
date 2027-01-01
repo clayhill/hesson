@@ -1,0 +1,15 @@
+Wrote class_state.hsn
+The code that runs has no errors.
+
+Nothing in this file calls App.name.
+Hesson checks a method when something calls it, or when you give its parameters types.
+
+What it prints:
+true
+["up demo"]
+3
+4
+["a", "b"]
+"q"
+a0
+b1

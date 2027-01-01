@@ -1,0 +1,15 @@
+# One call from Ruby to a Hesson method. `hsn build --ruby` writes the code that uses this.
+extern class Ruby__ = "rt::ruby::Call"
+  extern class Block = "rt::ruby::Block"
+    extern def call(args : A, spread : Bool) : T = "{&self}.call::<_, {ret}>({args}, {spread})"
+  end
+
+  extern def has?(i : Int) : Bool = "{&self}.has({i})"
+  extern def take(i : Int) : T = "{&self}.take::<{ret}>({i})"
+  extern def rest : T = "{&self}.rest::<<{ret} as rt::ruby::List>::Item>()"
+  extern def me : T = "{&self}.me::<{ret}>()"
+  extern def give(value : T) : Nil = "{&self}.give({value})"
+  extern def keep(value : T) : Nil = "{&self}.keep({value})"
+  extern def block? : Bool = "{&self}.has_block()"
+  extern def block : Ruby__::Block = "{&self}.block()"
+end

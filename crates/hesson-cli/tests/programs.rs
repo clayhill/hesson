@@ -25,6 +25,8 @@ fn output(c: &mut Command) -> (String, bool) {
 fn suite(dir: &str, succeeds: bool) {
     let mut files: Vec<PathBuf> = std::fs::read_dir(root().join(dir)).unwrap().map(|e| e.unwrap().path()).collect();
     files.retain(|p| p.extension().is_some_and(|e| e == "hsn"));
+    // Programs that need `sh`, a time zone by name or `/dev/null`
+    files.retain(|p| cfg!(unix) || !p.file_name().unwrap().to_string_lossy().starts_with("unix_"));
     files.sort();
     assert!(!files.is_empty());
     let next = AtomicUsize::new(0);
@@ -172,7 +174,7 @@ fn answer(mut c: std::net::TcpStream) {
         lines.read_exact(&mut body).unwrap();
         let mut words = first.split(' ');
         let (method, path) = (words.next().unwrap(), words.next().unwrap());
-        if path == "/slow" {
+        if path.starts_with("/slow") {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
         let status = match path {
@@ -214,10 +216,225 @@ fn formatting() {
     assert!(!output(hsn().args(["fmt", "--check"]).arg(&f)).1);
     assert!(output(hsn().arg("fmt").arg(&f)).1);
     assert_eq!(std::fs::read_to_string(&f).unwrap(), "def f(x)\n  if x\n    1\n  else\n    2\n  end\nend\n");
+    // Lines from Windows keep their ends, and strings do not get to see them
+    std::fs::write(&f, "if true\r\nputs \"a\r\nb\".size\r\nend\r\n").unwrap();
+    assert!(output(hsn().arg("fmt").arg(&f)).1);
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), "if true\r\n  puts \"a\r\nb\".size\r\nend\r\n");
+    assert_eq!(output(hsn().arg("run").arg(&f)), ("3\n".into(), true));
     // Formatting is stable, also for the core library
     assert!(output(hsn().args(["fmt", "--check"]).arg(&f)).1);
-    for f in ["prelude", "spec", "http", "json", "optparse", "regexp"] {
+    for f in ["prelude", "spec", "http", "json", "optparse", "regexp", "csv", "date", "fileutils", "logger", "open3"] {
         let (o, ok) = output(hsn().args(["fmt", "--check"]).arg(format!("crates/hesson-std/src/{f}.hsn")));
         assert!(ok, "{o}");
     }
+}
+
+/// Two extensions in one Ruby program, and a gem.
+/// Compares with a file, or writes it with `UPDATE=1`.
+fn same(file: &str, got: &str) {
+    let file = root().join(file);
+    if std::env::var_os("UPDATE").is_some() {
+        std::fs::write(&file, got).unwrap();
+    }
+    let want = std::fs::read_to_string(&file).unwrap_or_default();
+    assert!(want == got, "{} is not up to date; run `UPDATE=1 cargo test` and look at the changes", file.display());
+}
+
+/// The page on the website is the one of `hsn play`, with only the type checker.
+#[test]
+fn playground() {
+    let read = |f: &str| std::fs::read_to_string(root().join(f)).unwrap();
+    let examples: Vec<(&str, String)> = [
+        ("A bank", "bank"), ("Counting words", "wordcount"), ("Game of Life", "life"), ("A calculator", "calculator"),
+        ("An HTML builder", "html"), ("Units", "units"), ("A form", "form"), ("Database records", "orm"), ("A web framework", "web"),
+    ].map(|(title, f)| (title, read(&format!("examples/{f}.hsn")))).into();
+    let data = serde_json::json!({ "checker": true, "name": "website", "code": read("site/play.hsn"), "examples": examples });
+    let page = read("crates/hesson-cli/src/play.html");
+    let page = page.replace("{{title}}", "Hesson playground").replace(" nonce=\"{{nonce}}\"", "").replace("{{data}}", &data.to_string().replace('<', "\\u003c"));
+    same("site/play.html", &page);
+}
+
+#[test]
+fn doc() {
+    let tmp = root().join("target/test-doc");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let doc = |args: &[&str]| output(hsn().current_dir(&tmp).arg("doc").args(args));
+    // The page on the website
+    assert!(doc(&["--library"]).1);
+    same("site/library.html", &std::fs::read_to_string(tmp.join("library.html")).unwrap());
+    // A program. Only the part that is not the same for every page
+    let file = root().join("tests/doc/shop.hsn");
+    let (out, ok) = doc(&[file.to_str().unwrap(), "-o", "out/shop.html"]);
+    assert!(ok && out.ends_with("4 classes and modules, 10 methods\n"), "{out}");
+    let page = std::fs::read_to_string(tmp.join("out/shop.html")).unwrap();
+    same("tests/doc/shop.out", page.split("<main>").nth(1).unwrap().split("</main>").next().unwrap());
+    // It replaces its own page, and no other
+    assert!(doc(&[file.to_str().unwrap(), "-o", "out/shop.html"]).1);
+    std::fs::write(tmp.join("mine.html"), "mine").unwrap();
+    assert!(!doc(&[file.to_str().unwrap(), "-o", "mine.html"]).1);
+    // In the terminal
+    assert_eq!(doc(&["String#center"]), ("String#center(width : Int, with : String = \" \") : String\n".into(), true));
+    assert!(doc(&["Array#each_slice"]).0.starts_with("Enumerable#each_slice(size : Int, &)\n"));
+    assert!(doc(&["JSON.parse"]).0.contains("require \"json\""));
+    assert!(doc(&["Date"]).0.contains("Days without a time."));
+    let (out, ok) = doc(&["Array#sliec"]);
+    assert!(!ok && out.contains("nothing is called `Array#sliec`"), "{out}");
+}
+
+/// `hsn test`, with examples that fail on purpose.
+#[test]
+fn specs() {
+    let (out, ok) = output(hsn().args(["test", "tests/spec/errors_spec.hsn"]));
+    assert!(!ok, "{out}");
+    same("tests/spec/errors.out", &out);
+}
+
+/// Every session in tests/repl, each in a directory of its own.
+#[test]
+fn repl() {
+    std::thread::scope(|s| {
+        for name in ["values", "world", "classes"] {
+            s.spawn(move || {
+                let dir = root().join("target/test-repl").join(name);
+                let _ = std::fs::remove_dir_all(&dir);
+                std::fs::create_dir_all(&dir).unwrap();
+                let lines = std::fs::File::open(root().join(format!("tests/repl/{name}.txt"))).unwrap();
+                // In the order in which it is written
+                let out = std::fs::File::create(dir.join("../").join(format!("{name}.out"))).unwrap();
+                hsn().current_dir(&dir).arg("repl").stdin(lines).stderr(out.try_clone().unwrap()).stdout(out).status().unwrap();
+                same(&format!("tests/repl/{name}.out"), &std::fs::read_to_string(dir.join("../").join(format!("{name}.out"))).unwrap());
+            });
+        }
+    });
+}
+
+/// The samples of the tutorial print what it says under them, and its project works.
+#[test]
+fn tutorial() {
+    let tmp = root().join("target/test-tutorial");
+    let _ = std::fs::remove_dir_all(&tmp);
+    let text = std::fs::read_to_string(root().join("docs/TUTORIAL.md")).unwrap();
+    // Every block with its first line, and whether only empty lines are above it
+    let mut blocks: Vec<(String, String, bool)> = vec![];
+    let (mut inside, mut right_after) = (false, false);
+    for line in text.lines() {
+        match line.strip_prefix("```") {
+            Some(_) if inside => (inside, right_after) = (false, true),
+            Some(kind) => {
+                blocks.push((kind.into(), String::new(), right_after));
+                inside = true;
+            }
+            None if inside => blocks.last_mut().unwrap().1 += &format!("{line}\n"),
+            None => right_after &= line.is_empty(),
+        }
+    }
+    let project = tmp.join("spend");
+    for (kind, code, _) in &blocks {
+        if let Some((_, name)) = kind.split_once(" file=") {
+            std::fs::create_dir_all(project.join(name).parent().unwrap()).unwrap();
+            std::fs::write(project.join(name), code).unwrap();
+        }
+    }
+    std::fs::write(project.join("Hesson.toml"), "[package]\nname = \"spend\"\n").unwrap();
+    let samples: Vec<_> = blocks.windows(2).filter(|w| w[1].0 == "text" && w[1].2).collect();
+    assert!(samples.len() > 8, "{}", samples.len());
+    std::thread::scope(|s| {
+        for (i, w) in samples.iter().enumerate() {
+            let (tmp, project) = (&tmp, &project);
+            s.spawn(move || {
+                let got = if w[0].0 == "ruby" {
+                    let dir = tmp.join(i.to_string());
+                    std::fs::create_dir_all(&dir).unwrap();
+                    std::fs::write(dir.join("main.hsn"), &w[0].1).unwrap();
+                    output(hsn().current_dir(&dir).args(["run", "main.hsn"])).0
+                } else {
+                    output(hsn().current_dir(project).args(w[0].1.split_whitespace().skip(1))).0
+                };
+                assert_eq!(got.trim(), w[1].1.trim(), "sample {i}:\n{}", w[0].1);
+            });
+        }
+    });
+    let (out, ok) = output(hsn().current_dir(&project).arg("test"));
+    assert!(ok, "{out}");
+}
+
+/// Converts every Ruby program in `tests/convert`. What `hsn convert` says about it is in the
+/// `.out` file, and a program without remarks has to print the same as it does in Ruby.
+#[test]
+fn convert() {
+    let tmp = root().join("target/test-convert");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let ruby = Command::new("ruby").arg("-v").output().is_ok_and(|o| o.status.success());
+    let mut files: Vec<PathBuf> = std::fs::read_dir(root().join("tests/convert")).unwrap().map(|e| e.unwrap().path()).collect();
+    files.retain(|p| p.extension().is_some_and(|e| e == "rb"));
+    assert!(!files.is_empty());
+    std::thread::scope(|s| {
+        for f in &files {
+            let tmp = &tmp;
+            s.spawn(move || {
+                let name = f.file_stem().unwrap().to_str().unwrap();
+                let hesson = format!("{name}.hsn");
+                let (mut got, ok) = output(hsn().current_dir(tmp).arg("convert").arg(f).args(["-o", &hesson]));
+                assert!(ok, "{got}");
+                got = got.replace("lib\\helper", "lib/helper");
+                if !got.contains("your attention") {
+                    let (printed, ok) = output(hsn().current_dir(tmp).args(["run", &hesson]));
+                    assert!(ok, "{name}: {printed}");
+                    if ruby {
+                        assert_eq!(output(Command::new("ruby").arg(f)).0.replace("\r\n", "\n"), printed, "{name} in Ruby and in Hesson");
+                    }
+                    got += "\nWhat it prints:\n";
+                    got += &printed;
+                }
+                let want = f.with_extension("out");
+                if std::env::var_os("UPDATE").is_some() {
+                    std::fs::write(&want, &got).unwrap();
+                }
+                assert_eq!(std::fs::read_to_string(&want).unwrap_or_default(), got, "{name}");
+            });
+        }
+    });
+    // It never writes over a file
+    let (out, ok) = output(hsn().current_dir(&tmp).arg("convert").arg(root().join("tests/convert/bank.rb")).args(["-o", "bank.hsn"]));
+    assert!(!ok && out.contains("exists already"), "{out}");
+}
+
+#[test]
+#[cfg(unix)]
+fn ruby() {
+    if !Command::new("ruby").arg("-v").output().is_ok_and(|o| o.status.success()) {
+        assert!(std::env::var_os("CI").is_none(), "CI has to test with Ruby");
+        return eprintln!("skipped, because there is no Ruby here");
+    }
+    let tmp = root().join("target/test-ruby");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    for f in ["fast", "more"] {
+        let file = root().join(format!("tests/ruby/{f}.hsn"));
+        let (out, ok) = output(hsn().current_dir(&tmp).args(["build", "--ruby"]).arg(file));
+        assert!(ok, "{out}");
+        if f == "fast" {
+            assert!(out.ends_with("Left out:\n  Fast.helper: `x` has no type\n  Fast.untyped: `x` has no type\n"), "{out}");
+        } else {
+            assert!(out.ends_with("Left out:\n  More.made: the result is a Thread, which Ruby cannot use\n"), "{out}");
+        }
+    }
+    let o = Command::new("ruby").current_dir(&tmp).arg(root().join("tests/ruby/main.rb")).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
+    assert!(out.ends_with(" checks\n") && out.lines().count() == 1 && o.status.code() == Some(3), "{out}{}", o.status);
+
+    std::fs::create_dir_all(tmp.join("words/src")).unwrap();
+    let words = tmp.join("words");
+    std::fs::write(words.join("Hesson.toml"), "[package]\nname = \"word-tools\"\nversion = \"1.2.0\"\ndescription = \"Counts words, it's fast\"\n").unwrap();
+    std::fs::write(words.join("src/main.hsn"), "def count(text : String) = text.split.tally\n").unwrap();
+    let (out, ok) = output(hsn().current_dir(&words).arg("gem"));
+    assert!(ok && out.starts_with("Built word-tools-1.2.0-") && out.ends_with("Ruby can call WordTools.count\n"), "{out}");
+    let gem = out.lines().next().unwrap().trim_start_matches("Built ");
+    let home = tmp.join("gems");
+    let (out, ok) = output(Command::new("gem").current_dir(&words).env("GEM_HOME", &home).args(["install", "--local", "--no-document", gem]));
+    assert!(ok, "{out}");
+    let code = "require 'word-tools'; print WordTools.count('a b a').to_a.flatten.join(' ')";
+    assert_eq!(output(Command::new("ruby").current_dir(&tmp).env("GEM_HOME", &home).args(["-e", code])), ("a 2 b 1".into(), true));
 }

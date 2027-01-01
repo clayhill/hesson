@@ -1,0 +1,6 @@
+error: a parallel block cannot change `@count`
+ --> tests/errors/parallel_changes_field.hsn:7:33
+  |
+7 |     Parallel.each([1, 2]) { |x| @count += x }
+  |                                 ^^^^^^^^^^^ this would only change a copy
+  help: give the new value back as the result of the block, and combine the results after `Parallel.map`

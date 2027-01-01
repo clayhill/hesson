@@ -1,0 +1,17 @@
+=> #<Dog @name="Rex"> : Dog
+=> "Rex says woof" : String
+=> "Rex says nothing" : String
+error: undefined method `bark` for Dog
+ --> (6):1:3
+  |
+1 | d.bark
+  |   ^^^^
+note: `d` is set to a Dog here
+ --> (2):1:5
+  |
+1 | d = Dog.new("Rex")
+  |     ^^^^^^^^^^^^^^
+=> "{\"a\":[1,2]}" : String
+=> 0 : Int?
+Unhandled exception: invalid value for Integer(): "x" (ArgumentError)
+  at (9):1

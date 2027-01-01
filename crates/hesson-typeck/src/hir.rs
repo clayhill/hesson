@@ -280,6 +280,10 @@ pub struct Program {
     pub wrap_error: Option<InstId>,
     /// Formats an uncaught exception
     pub report: Option<InstId>,
+    /// Methods outside any class
+    pub funcs: HashMap<String, Vec<Rc<Def>>>,
+    /// This is an extension of Ruby, with this name
+    pub ruby: Option<String>,
     pub notes: Vec<crate::notes::Note>,
 }
 

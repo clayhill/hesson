@@ -53,3 +53,7 @@ end
 puts Regexp.escape("a.b"), "aXb".match?(Regexp.union(["X", "."]))
 puts "tel: 555".match(/(\d+)|(\w+)$/).not_nil!.captures.inspect
 puts ["b", "a"].map { |x| x =~ /a/ }.inspect
+
+# A group that can be missing is nil
+"1 + 2".scan(/(\d)|([^ ])/) { |number, sign| puts number ? "number #{number}" : "sign #{sign}" }
+p "ab b".scan(/(a)?b/), "a|b".scan(/([|b])/)

@@ -1,11 +1,12 @@
 //! Remembers what a program was built from, to start it at once when nothing has changed.
 use crate::project::Project;
-use hesson_syntax::SourceMap;
+use hesson_syntax::{canonical, SourceMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 fn file(pr: &Project, release: bool) -> PathBuf {
-    pr.dir.join(if release { "release.stamp" } else { "debug.stamp" })
+    let kind = if release { "release" } else { "debug" };
+    pr.dir.join(pr.triple.as_ref().map_or(format!("{kind}.stamp"), |t| format!("{kind}-{t}.stamp")))
 }
 
 fn hash(p: &Path) -> Option<String> {
@@ -44,7 +45,7 @@ pub fn save(pr: &Project, sm: &SourceMap, release: bool) {
     let write = || {
         let mut out = context()?;
         for f in sm.files.iter().filter(|f| !f.internal && f.expanded_from.is_none()) {
-            let p = Path::new(&f.name).canonicalize().ok()?;
+            let p = canonical(Path::new(&f.name)).ok()?;
             // What was compiled, which is not what the file holds if it was saved meanwhile
             let mut h = DefaultHasher::new();
             f.text.as_bytes().to_vec().hash(&mut h);

@@ -1,0 +1,26 @@
+1 + 2
+x = []
+x << 3
+x.map { |n| n * 2 }
+puts "hi"
+def greet(n)
+  "Hello, #{n}!"
+end
+name = "Ann"
+greet(name)
+nope
+a, b = 1, "two"
+def greet(n) = "Bye, #{n}"
+greet(name)
+if a == 1
+  puts "one"
+end
+[1,
+ 2].sum
+raise "no"
+def add(list) = list << 9
+add(x)
+x
+doc String#center
+exit
+puts "never"

@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use ExprKind as K;
 
-const PATHS: LocalId = 1 << 40;
+const PATHS: LocalId = 1 << (usize::BITS - 4);
 
 /// What the surrounding code does with a value.
 #[derive(Clone, Copy)]
@@ -572,6 +572,7 @@ impl Checker {
                     let want = annot.clone();
                     let mut h = self.ex(fx, e, want.as_ref().map_or(Want::Any, Want::Ty))?;
                     if let Some(t) = &annot {
+                        h = self.as_class(fx, h, Some(t))?;
                         h = self.coerce(h, t)?;
                     }
                     self.trace_default(fx, p.span, &h);
@@ -599,14 +600,16 @@ impl Checker {
                 out.push(self.set_ivar(fx, &p.name, h, p.span)?);
             }
         }
-        if let (Some(b), Some(Some(t))) = (d.block.as_ref().filter(|b| b.captured), args.get(d.params.len())) {
+        if let (Some(b), Some(Some(t))) = (d.block.as_ref().filter(|_| self.keeps_block(d)), args.get(d.params.len())) {
             let l = fx.add_local(&b.name, t.clone(), d.span);
             fx.locals[l].param = true;
             fx.flow.assigned.insert(l);
             params.push(l);
         }
         self.insts[id].params = params;
-        let void = matches!(self.shallow(&fx.ret), Ty::Nil);
+        // Without a written type, nil can come from an earlier attempt that did not get further
+        let open = d.ret.is_none() && (d.yields || d.block.is_some());
+        let void = !open && matches!(self.shallow(&fx.ret), Ty::Nil);
         let h = if self.shallow(&fx.ret) == Ty::Never {
             self.stmts(fx, &d.body, Want::Void)?
         } else {
@@ -648,7 +651,28 @@ impl Checker {
         let (ty, span) = (h.ty.clone(), h.span);
         // An unknown type must not become nil just because the place starts out as nil
         if matches!(self.shallow(&ty), Ty::Var(_)) && matches!(self.shallow(target), Ty::Nil | Ty::Opt(_)) {
-            self.known(&ty, span)?;
+            match self.known(&ty, span) {
+                // A block that never gives a value
+                Err(Stop::Stuck(_)) if self.force && matches!(h.kind, HKind::Yield(_)) => {
+                    self.unify(&ty, &Ty::Nil);
+                }
+                r => {
+                    r?;
+                }
+            }
+        }
+        // `yield if ready`: nil must not become the type of what the block gives, nor must
+        // the value of any other branch
+        if let (false, Ty::Var(v)) = (matches!(self.shallow(&ty), Ty::Var(_)), self.shallow(target)) {
+            let block = fx.inst.and_then(|i| self.insts[i].block.as_ref()).map(|b| b.1.clone());
+            if block.is_some_and(|b| matches!(self.shallow(&b), Ty::Var(w) if w == v)) {
+                match self.known(target, span) {
+                    Err(Stop::Stuck(_)) if self.force => {}
+                    r => {
+                        r?;
+                    }
+                }
+            }
         }
         let h = match self.try_coerce(h, target) {
             Ok(h) => return Ok(h),
@@ -1382,6 +1406,16 @@ impl Checker {
                 hx(HKind::Next(bx(h)), Ty::Never, sp)
             }
             K::Yield(args) => {
+                // A block that is kept is an ordinary variable
+                let kept = fx.def.as_ref().filter(|d| self.keeps_block(d)).and_then(|d| d.block.as_ref()).map(|b| b.name.clone());
+                if let Some(n) = kept.filter(|n| !n.is_empty() && !fx.lambdas.is_empty() && fx.find(n).is_some()) {
+                    let f = self.val(fx, &Expr::new(K::Ident(n), e.span))?;
+                    let mut out = vec![];
+                    for a in args {
+                        out.push(self.val(fx, a)?);
+                    }
+                    return self.call_proc(f, out, e.span);
+                }
                 let mut hs = vec![];
                 for a in args {
                     hs.push(self.val(fx, a)?);
@@ -2261,7 +2295,7 @@ impl Checker {
     fn block_given(&mut self, fx: &mut Fx, sp: Span) -> R<Cond> {
         let given = match (&fx.def, fx.inst) {
             (Some(d), Some(i)) => match &d.block {
-                Some(b) if b.captured => fx.find(&b.name).is_some_and(|l| self.shallow(&fx.locals[l].ty) != Ty::Nil),
+                Some(b) if fx.def.as_ref().is_some_and(|d| self.keeps_block(d)) => fx.find(&b.name).is_some_and(|l| self.shallow(&fx.locals[l].ty) != Ty::Nil),
                 _ => self.insts[i].block.is_some(),
             },
             _ => false,
@@ -2411,6 +2445,27 @@ impl Checker {
         Ok(hx(HKind::If(bx(c.h), bx(a), bx(b)), ty, sp))
     }
 
+    /// A value of unknown type may turn out to be nil itself, so next to nil it has to be known.
+    fn beside_nil(&mut self, a: &Ty, at: Span, b: &Ty, bt: Span) -> R<()> {
+        for (x, s, y) in [(a, at, b), (b, bt, a)] {
+            let (Ty::Var(v), Ty::Nil | Ty::Opt(_)) = (self.shallow(x), self.shallow(y)) else { continue };
+            // `a || nil` with the same unknown on both sides says nothing new
+            if matches!(self.shallow(y), Ty::Opt(t) if matches!(self.shallow(&t), Ty::Var(w) if w != v)) {
+                continue;
+            }
+            match self.known(x, s) {
+                // `try { raise "no" }`: a block that never gives a value
+                Err(Stop::Stuck(_)) if self.force => {
+                    self.unify(x, &Ty::Nil);
+                }
+                r => {
+                    r?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Give two alternative values one type.
     fn unite(&mut self, a: HExpr, b: HExpr, w: Want, sp: Span) -> R<(HExpr, HExpr, Ty)> {
         let never = |h: &HExpr| h.ty == Ty::Never;
@@ -2430,6 +2485,7 @@ impl Checker {
         let t = if ta.is(INT) && tb.is(FLOAT) && lit(&a) || tb.is(INT) && ta.is(FLOAT) && lit(&b) {
             Ty::float()
         } else {
+            self.beside_nil(&ta, a.span, &tb, b.span)?;
             match self.join_values(&ta, &tb)? {
                 Some(t) => t,
                 None => {
@@ -2888,8 +2944,10 @@ impl Checker {
         if void {
             ty = Ty::Nil;
         } else {
+            let at = else_.as_ref().unwrap_or(&value).span;
             for (_, a) in &arms {
                 let t = self.value_ty(&a.last().unwrap().ty);
+                self.beside_nil(&ty, at, &t, a.last().unwrap().span)?;
                 let base = self.value_ty(&ty);
                 ty = match self.join_values(&base, &t)? {
                     Some(t) => t,
@@ -3126,7 +3184,7 @@ impl Checker {
 
     /// Body of a block written as `&something`.
     fn forward(&mut self, fx: &mut Fx, f: &Expr, args: Vec<HExpr>, sp: Span) -> R<HExpr> {
-        let own = fx.def.as_ref().and_then(|d| d.block.clone()).filter(|b| !b.captured);
+        let own = fx.def.as_ref().filter(|d| !self.keeps_block(d)).and_then(|d| d.block.clone());
         match &f.kind {
             K::Yield(_) => return self.yield_(fx, args, sp),
             K::Ident(n) if own.as_ref().is_some_and(|b| b.name == *n) && fx.find(n).is_none() => return self.yield_(fx, args, sp),
@@ -3181,6 +3239,10 @@ impl Checker {
 
     pub fn yield_(&mut self, fx: &mut Fx, args: Vec<HExpr>, sp: Span) -> R<HExpr> {
         if !fx.lambdas.is_empty() {
+            // `Thread.new { block.call }`: then the method needs the block as a value
+            if fx.def.as_ref().is_some_and(|d| d.block.as_ref().is_some_and(|b| !b.name.is_empty()) && self.keep_blocks.insert(Rc::as_ptr(d))) {
+                return Err(Stop::Restart);
+            }
             return err(sp, "cannot yield from inside a proc, which may outlive the call");
         }
         let Some(id) = fx.inst.filter(|_| fx.def.is_some()) else {

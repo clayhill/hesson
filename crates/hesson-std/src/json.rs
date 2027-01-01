@@ -14,6 +14,17 @@ pub enum Json {
     Object(Hash<Str, Json>),
 }
 
+impl crate::parallel::Carry for Json {
+    fn carry(&self, m: &mut crate::parallel::Memo) -> Self {
+        match self {
+            Json::Str(s) => Json::Str(s.carry(m)),
+            Json::List(l) => Json::List(l.carry(m)),
+            Json::Object(o) => Json::Object(o.carry(m)),
+            simple => simple.clone(),
+        }
+    }
+}
+
 struct Read;
 
 impl<'de> Visitor<'de> for Read {

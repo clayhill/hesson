@@ -1,0 +1,2 @@
+def par(list, &block) = Parallel.map(list, &block)
+p par([1, 2]) { |x| x + 1 }

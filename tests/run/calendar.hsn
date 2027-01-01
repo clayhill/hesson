@@ -1,0 +1,39 @@
+require "date"
+
+# Checked against Ruby
+t = Time.utc(2026, 12, 31, 10, 5, 9.25)
+puts t, t.inspect, t.iso8601, t.iso8601(3), t.to_i, t.to_f, t.wday, t.yday, t.usec
+puts t.strftime("%A %-d %B %Y, %I:%M %p"), t.strftime("%j|%e|%k|%l|%L|%y|%G-W%V|%U|%s|%^a|%#p|%-m/%-d|%05d|%%")
+puts t + 86400, t - 0.75, (t + 60) - t, t.monday?, t.thursday?
+b = t.localtime("+05:30")
+puts b, b.zone.inspect, b.iso8601, b == t, b.utc.hour, b > t, [t + 1, t].min == t
+puts Time.new(2026, 7, 1, 12, 0, 0.0, "-03:00").utc, Time.at(0).utc, Time.at(-0.5).utc.inspect
+
+puts Time.parse("2026-12-31T10:15:30.5+01:00").utc.inspect
+puts Time.parse("Thu, 31 Dec 2026 10:15:30 GMT"), Time.parse("2026-12-31 10:15 pm UTC")
+puts Time.strptime("31/12/26 14:05 +0000", "%d/%m/%y %H:%M %z")
+["31/12/2026", "2026-02-30", "soon"].each do |text|
+  begin
+    Time.parse(text)
+  rescue e : ArgumentError
+    puts e.message
+  end
+end
+begin
+  Time.now.strftime("%Q")
+rescue e : ArgumentError
+  puts e.message
+end
+
+d = Date.new(2026, 1, 31)
+puts d, d.inspect, d + 1, d - 31, d >> 1, d << 2, d.next_year, d.next_month(13), d.cweek, d.cwyear, d.yday
+puts Date.new(2024, 2, -1), Date.new(2027, 1, 1) - d, d < Date.new(2026, 2, 1), Date.leap?(2100), Date.valid_date?(2026, 2, 29)
+puts Date.parse("Dec 31, 2026"), Date.strptime("03/04/2026", "%d/%m/%Y"), Date.commercial(2026, 53, 5), t.to_date
+d.step(Date.new(2026, 5, 31), months: 1) { |x| puts x }
+puts d.upto(d + 2).map { |x| x.strftime("%a") }.join(" "), d.to_time.to_date == d
+puts({d => "a"}[Date.new(2026, 1, 31)])
+begin
+  Date.new(2026, 2, 29)
+rescue e : Date::Error
+  puts e.message
+end
