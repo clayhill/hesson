@@ -6,6 +6,7 @@ mod cross;
 mod doc;
 mod gem;
 mod libs;
+mod packages;
 mod pattern;
 mod play;
 mod project;
@@ -31,7 +32,7 @@ Hesson, a Ruby-like language that compiles to Rust
 
 Usage: hsn <command> [options]
 
-  new <name>            create a project
+  new <name>            create a project; --lib for a package that others can use
   run [file] [args]     compile and run a file, or the current project
   build [file]          compile; -o <path> copies the program there,
                         --target <system> builds for another one: linux, linux-arm,
@@ -47,12 +48,19 @@ Usage: hsn <command> [options]
   doc <name>            explain a class or method, such as String#center
   play [file]           try out code in the browser; --port <n>, --no-open
   repl [file]           try out code in the terminal, line by line
+  add <crate>           use a crate from crates.io; --features <a,b>
+  add --git <address>   use Hesson code from git; --version, --branch, --tag, --rev
+  add --path <dir>      use Hesson code from another directory
+  remove <name>         stop using a crate or package
+  update [name]         take newer versions, and write them in Hesson.lock
+  packages              list what this project uses
   bind <crate>          show what a crate offers to Hesson
   lsp                   start the language server, for editors
   setup                 check that Rust is there, or install it
 
 Options for run, build and test:
-  --release             optimise the program";
+  --release             optimise the program
+  --locked              fail if Hesson.lock has to change, for CI";
 
 pub fn fail(msg: impl std::fmt::Display) -> ! {
     let (r, o) = if color() { ("\x1b[1;31m", "\x1b[0m") } else { ("", "") };
@@ -86,7 +94,7 @@ fn option(args: &mut Vec<String>, name: &str) -> Option<String> {
     let i = args.iter().position(|a| a == name)?;
     args.remove(i);
     if i >= args.len() {
-        fail(format!("`{name}` needs a path"));
+        fail(format!("`{name}` needs a value"));
     }
     Some(args.remove(i))
 }
@@ -109,6 +117,10 @@ fn real_main() {
     };
     let release = take("--release");
     let only_check = take("--check");
+    let as_lib = cmd == "new" && take("--lib");
+    if cmd != "fmt" && cmd != "play" && take("--locked") {
+        packages::LOCKED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
     let no_open = cmd == "play" && take("--no-open");
     let of_library = cmd == "doc" && take("--library");
     let ruby = cmd == "build" && take("--ruby");
@@ -122,6 +134,19 @@ fn real_main() {
         let n = (i < args.len()).then(|| args.remove(i));
         n.and_then(|n| n.parse().ok()).unwrap_or_else(|| fail("`--port` needs a number"))
     });
+    if cmd == "add" {
+        let mut get = |n: &str| option(&mut args, n);
+        let (git, path, version, features) = (get("--git"), get("--path"), get("--version"), get("--features"));
+        let pick = ["branch", "tag", "rev"].into_iter().find_map(|k| Some((k.to_string(), get(&format!("--{k}"))?)));
+        if let Some(a) = args.iter().find(|a| a.starts_with('-')) {
+            fail(format!("unknown option `{a}`"));
+        }
+        let (name, at) = match args.pop().map(|n| n.split_once('@').map_or((n.clone(), None), |(n, v)| (n.into(), Some(v.to_string())))) {
+            Some((n, v)) => (Some(n), v),
+            None => (None, None),
+        };
+        return packages::add(packages::Add { name, git, path, version: version.or(at), pick, features });
+    }
     if cmd != "run" || args.first().is_some_and(|a| a.starts_with('-')) {
         if let Some(a) = args.iter().find(|a| a.starts_with('-') && *a != "-o" && !(cmd == "repl" && *a == repl::STEP) && !(cmd.starts_with('-'))) {
             fail(format!("unknown option `{a}`"));
@@ -129,7 +154,7 @@ fn real_main() {
     }
     match cmd.as_str() {
         "new" => match args.first() {
-            Some(n) => project::create(n),
+            Some(n) => project::create(n, as_lib),
             None => fail("usage: hsn new <name>"),
         },
         "run" => {
@@ -140,7 +165,11 @@ fn real_main() {
                 fail(format!("`{}` is not a .hsn file", args[0]));
             }
             let file = is_file.then(|| args.remove(0));
+            let own = file.is_none();
             let entry = entry(file);
+            if own && !entry.ends_with("src/main.hsn") {
+                fail("this is a package for other projects, without a src/main.hsn to run; `hsn test` runs its specs");
+            }
             let bin = compile(&entry, release, None);
             launch(&bin, &args)
         }
@@ -190,6 +219,12 @@ fn real_main() {
             Some(n) => bind::show(n),
             None => fail("usage: hsn bind <crate>"),
         },
+        "remove" => match args.first() {
+            Some(n) => packages::remove(n),
+            None => fail("usage: hsn remove <name>"),
+        },
+        "update" => packages::update(args.first().map(|a| a.as_str())),
+        "packages" => packages::list(),
         "play" => {
             let file = args.pop().map(|f| entry(Some(f)));
             play::serve(file, port, !no_open)
@@ -225,10 +260,7 @@ fn entry(file: Option<String>) -> PathBuf {
     }
     match project::find_root(&std::env::current_dir().unwrap()) {
         Some(r) => {
-            let p = r.join("src/main.hsn");
-            if !p.is_file() {
-                fail(format!("{} does not exist", p.display()));
-            }
+            let p = project::main_file(&r).unwrap_or_else(|| fail(format!("{} does not exist", r.join("src/main.hsn").display())));
             // Short paths make better messages
             p.strip_prefix(std::env::current_dir().unwrap()).map(PathBuf::from).unwrap_or(p)
         }
@@ -257,6 +289,8 @@ struct Loader {
     seen: HashMap<PathBuf, u32>,
     /// Files that are open in an editor, as they are there
     texts: HashMap<PathBuf, String>,
+    /// The project that is being built, which may have packages with projects of their own
+    root: Option<PathBuf>,
     /// Which file each `require` loads
     requires: Vec<(Span, u32)>,
 }
@@ -278,6 +312,9 @@ impl Loader {
             Ok(t) => t,
             Err(e) => bad(&self.sm, format!("cannot read {}: {e}", path.display())),
         };
+        if from.is_none() && self.root.is_none() {
+            self.root = real.parent().and_then(project::find_root);
+        }
         let f = self.sm.add(&path.display().to_string(), &text, false, None);
         self.seen.insert(real, f);
         self.requires.extend(from.map(|s| (s, f)));
@@ -296,8 +333,12 @@ impl Loader {
     }
 
     fn require(&mut self, path: &Path, r: &str, at: Span) {
-        // `require "regex"` is a crate, `require "./regex"` a file
-        if let Some((root, name)) = bind::wanted(path, r) {
+        // `require "regex"` is a package or a crate, `require "./regex"` a file
+        if let Some(p) = packages::wanted(self.root.as_deref(), path, r) {
+            let p = p.unwrap_or_else(|why| stop(&Diag::new(at, why), &self.sm));
+            return self.load(&p, Some(at));
+        }
+        if let Some((root, name)) = bind::wanted(self.root.as_deref(), path, r) {
             let p = bind::file(&root, &name).unwrap_or_else(|why| stop(&Diag::new(at, why), &self.sm));
             return self.load(&p, Some(at));
         }
@@ -312,7 +353,7 @@ impl Loader {
             if !p.exists() {
                 let libs: Vec<&str> = LIBS.iter().map(|l| l.0).filter(|l| *l != "ruby").collect();
                 let d = Diag::new(at, format!("cannot find {}", p.display()));
-                let d = d.help(format!("if `{r}` is a crate, add it to [dependencies] in Hesson.toml; the libraries that come with Hesson are {}", libs.join(", ")));
+                let d = d.help(format!("if `{r}` is a crate, add it with `hsn add {r}`, and a package with `hsn add --git <address>`; the libraries that come with Hesson are {}", libs.join(", ")));
                 stop(&d, &self.sm);
             }
         }
@@ -397,7 +438,8 @@ fn walk(dir: &Path, want: &dyn Fn(&str) -> bool, out: &mut Vec<PathBuf>) {
     items.sort();
     for p in items {
         let name = p.file_name().unwrap().to_string_lossy().to_string();
-        if name.starts_with('.') || name == "target" {
+        // A package in this directory has files of its own
+        if name.starts_with('.') || name == "target" || p.join("Hesson.toml").is_file() {
             continue;
         }
         if p.is_dir() {

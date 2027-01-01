@@ -39,7 +39,7 @@ A line that fails is forgotten. If you define a method again, the earlier lines 
 one too, so a variable that was made with the old one changes along.";
 
 fn load(lines: &[String]) -> (Loader, Vec<Expr>, Vec<String>) {
-    let mut l = Loader::default();
+    let mut l = Loader { root: find_root(&std::env::current_dir().unwrap()), ..Loader::default() };
     for (name, text) in [("<prelude>", PRELUDE), ("<repl>", AROUND)] {
         let ast = l.internal(name, text);
         l.prelude.push(ast);
@@ -97,7 +97,7 @@ pub fn step() {
     });
     let project = match find_root(&std::env::current_dir().unwrap()) {
         Some(root) => Project::in_root(&root, name),
-        None => Project { name: name.into(), dir: cache().join("scripts").join(name), target: cache().join("target"), std: cache().join("hesson-std"), deps: toml::Table::new(), libs: vec![], triple: None, ruby: false },
+        None => Project { name: name.into(), dir: cache().join("scripts").join(name), target: cache().join("target"), std: cache().join("hesson-std"), deps: toml::Table::new(), libs: vec![], triple: None, ruby: false, root: None },
     };
     // The places whose values to show, with their types
     let places: Vec<&Expr> = match last.last() {

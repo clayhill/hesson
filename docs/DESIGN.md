@@ -199,6 +199,14 @@ each method. `cargo check` then rejects the ones that do not compile. The genera
 therefore try several types for a generic parameter without knowing Rust's trait rules.
 [BINDINGS.md](BINDINGS.md) has the details, including what keeps borrowed values safe.
 
+### One version of each package
+Classes are global and can be reopened, so two versions of a package would be mixed into
+one. `hsn` therefore searches for a set of versions that suits everyone, newest first, and
+goes back to an older one if the newest does not fit. What it finds is in `Hesson.lock`. A
+build first tries with the lock file alone, and only asks git if that fails. All packages
+share one Cargo project, so their crates are combined into one list of dependencies.
+[PACKAGES.md](PACKAGES.md) has the rules.
+
 ### Hand-written lexer and parser
 Ruby's grammar is context-sensitive (`foo -1` against `foo - 1`, newlines before
 `.`, `{` as block or hash). Parser combinators handle that badly.

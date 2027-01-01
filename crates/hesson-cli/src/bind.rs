@@ -2,7 +2,7 @@
 //!
 //! rustdoc can write a crate's API as JSON. Stable Rust does that only with
 //! `RUSTC_BOOTSTRAP`, so everything that depends on it stays in this file.
-use crate::project::{find_root, Project};
+use crate::project::{find_root, settings, Project};
 use crate::rustc::{manifest, write, write_runtime};
 use crate::{fail, setup, LIBS, PRELUDE, REGEXP};
 use hesson_bind::{generate, World};
@@ -19,11 +19,14 @@ fn lib(name: &str) -> String {
 }
 
 /// The project and the crate, if `require` names a dependency and not a file.
-pub fn wanted(from: &Path, name: &str) -> Option<(PathBuf, String)> {
+pub fn wanted(main: Option<&Path>, from: &Path, name: &str) -> Option<(PathBuf, String)> {
     if name.contains(['/', '.']) {
         return None;
     }
-    let root = find_root(std::path::absolute(from).ok()?.parent()?)?;
+    let owner = find_root(std::path::absolute(from).ok()?.parent()?)?;
+    // A package has to name its own crates, but the whole program shares them
+    settings(&owner).get("dependencies")?.as_table()?.keys().find(|k| lib(k) == lib(name))?;
+    let root = main.map_or(owner, PathBuf::from);
     let pr = project(&root);
     let key = pr.deps.keys().find(|k| lib(k) == lib(name))?.clone();
     Some((root, key))

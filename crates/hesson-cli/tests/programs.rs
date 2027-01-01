@@ -149,6 +149,102 @@ fn crates() {
     assert_eq!(run(), ("7\n".into(), true));
 }
 
+/// Packages from git and from a directory, and what Hesson.lock keeps.
+#[test]
+fn packages() {
+    let tmp = root().join("target/test-packages");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let git = |dir: &str, args: &[&str]| {
+        let mut c = Command::new("git");
+        c.current_dir(tmp.join(dir)).args(["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "init.defaultBranch=main"]);
+        let (o, ok) = output(c.args(args));
+        assert!(ok, "git {args:?}: {o}");
+    };
+    let write = |f: &str, text: &str| std::fs::write(tmp.join(f), text).unwrap();
+    let run = |dir: &str, args: &[&str]| {
+        let (o, ok) = output(hsn().env("HESSON_CACHE", tmp.join("cache")).current_dir(tmp.join(dir)).args(args));
+        (o.lines().filter(|l| !l.starts_with("Fetching ")).map(|l| format!("{l}\n")).collect::<String>(), ok)
+    };
+    let good = |dir: &str, args: &[&str]| {
+        let (o, ok) = run(dir, args);
+        assert!(ok, "{args:?}: {o}");
+        o
+    };
+    let bad = |dir: &str, args: &[&str], why: &str| {
+        let (o, ok) = run(dir, args);
+        assert!(!ok && o.contains(why), "{args:?}: {o}");
+    };
+    let app = |packages: &str| write("app/Hesson.toml", &format!("[package]\nname = \"app\"\n[packages]\n{packages}\n"));
+
+    good(".", &["new", "--lib", "colors"]);
+    assert!(good("colors", &["test"]).contains("1 example, 0 failures"));
+    bad("colors", &["run"], "this is a package for other projects");
+    git("colors", &["init", "-q"]);
+    let release = |v: &str| {
+        write("colors/Hesson.toml", &format!("[package]\nname = \"colors\"\nversion = \"{v}\"\n"));
+        write("colors/src/colors.hsn", &format!("module Colors\n  VERSION = \"{v}\"\nend\n"));
+        git("colors", &["add", "-A"]);
+        git("colors", &["commit", "-qm", v]);
+        git("colors", &["tag", &format!("v{v}")]);
+    };
+    for v in ["1.0.0", "1.1.0", "2.0.0"] {
+        release(v);
+    }
+
+    // A package that needs another one, and has more than one file
+    good(".", &["new", "--lib", "tables"]);
+    write("tables/Hesson.toml", "[package]\nname = \"tables\"\nversion = \"0.1.0\"\n[packages]\ncolors = { git = \"../colors\", version = \"1\" }\n");
+    write("tables/src/tables.hsn", "require \"colors\"\n\nmodule Tables\n  def self.colors = \"colors #{Colors::VERSION}\"\nend\n");
+    write("tables/src/wide.hsn", "module Tables\n  def self.wide = true\nend\n");
+
+    good(".", &["new", "app"]);
+    write("app/src/main.hsn", "require \"tables\"\nrequire \"tables/wide\"\nputs Tables.colors, Tables.wide\n");
+    bad("app", &["run"], "hsn add --git");
+    assert!(good("app", &["add", "--path", "../tables"]).contains("Added the package tables 0.1.0"));
+    assert_eq!(good("app", &["run", "--locked"]), "colors 1.1.0\ntrue\n");
+
+    // The lock file decides, until an update
+    release("1.2.0");
+    assert_eq!(good("app", &["run"]), "colors 1.1.0\ntrue\n");
+    assert_eq!(good("app", &["update"]), "colors 1.1.0 -> 1.2.0\n");
+    assert_eq!(good("app", &["run"]), "colors 1.2.0\ntrue\n");
+    assert_eq!(good("app", &["update"]), "Everything is as new as Hesson.toml allows\n");
+
+    // A change in a directory shows up at once
+    write("tables/src/wide.hsn", "module Tables\n  def self.wide = false\nend\n");
+    assert_eq!(good("app", &["run"]), "colors 1.2.0\nfalse\n");
+
+    // The project can ask for a version too, if it suits everyone
+    let path = "tables = { path = \"../tables\" }\n";
+    app(&format!("{path}colors = {{ git = \"../colors\", version = \"=1.0.0\" }}"));
+    bad("app", &["run", "--locked"], "`--locked` does not let me change it");
+    assert_eq!(good("app", &["run"]), "colors 1.0.0\nfalse\n");
+    app(&format!("{path}colors = {{ git = \"../colors\", version = \"2\" }}"));
+    bad("app", &["run"], "no version of `colors` suits everyone. With 2.0.0:\n  this project wants ^2\n  tables 0.1.0 wants ^1");
+
+    // Without the repository, a fresh copy of the project still works from the cache
+    app(path);
+    good("app", &["run"]);
+    std::fs::rename(tmp.join("colors"), tmp.join("away")).unwrap();
+    std::fs::remove_dir_all(tmp.join("app/.hesson")).unwrap();
+    assert_eq!(good("app", &["run", "--locked"]), "colors 1.0.0\nfalse\n");
+    std::fs::rename(tmp.join("away"), tmp.join("colors")).unwrap();
+
+    for (packages, why) in [
+        ("x = \"1.0\"", "say where the package `x` is"),
+        ("json = { path = \"y\" }", "comes with Hesson"),
+        ("x = { path = \"../colors\" }", "the package is called `colors` and not `x`"),
+        ("colors = { git = \"../colors\", version = \"9\" }", "the newest releases are 2.0.0, 1.2.0, 1.1.0, 1.0.0"),
+        ("colors = { git = \"../colors\", branch = \"nope\" }", "has no branch `nope`"),
+        ("colors = { git = \"--upload-pack=x\" }", "the address of the package `colors` is not valid"),
+        ("colors = { git = \"../colors\", branch = \"--x\" }", "is not valid"),
+    ] {
+        app(packages);
+        bad("app", &["packages"], why);
+    }
+}
+
 /// Answers with what it was asked: enough of HTTP to test the client without the internet.
 fn answer(mut c: std::net::TcpStream) {
     use std::io::{BufRead, BufReader, Read, Write};

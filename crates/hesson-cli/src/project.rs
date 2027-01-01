@@ -1,8 +1,9 @@
 //! Projects, `Hesson.toml` and build directories.
-use crate::fail;
+use crate::{fail, packages, rustc, setup};
 use hesson_syntax::canonical;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 pub struct Project {
     pub name: String,
@@ -19,6 +20,8 @@ pub struct Project {
     pub triple: Option<String>,
     /// An extension of Ruby
     pub ruby: bool,
+    /// Where `Hesson.toml` is
+    pub root: Option<PathBuf>,
 }
 
 pub fn find_root(from: &Path) -> Option<PathBuf> {
@@ -38,7 +41,7 @@ fn sanitize(n: &str) -> String {
     if s.starts_with(|c: char| c.is_ascii_alphabetic()) { s } else { format!("hsn_{s}") }
 }
 
-fn settings(root: &Path) -> toml::Table {
+pub fn settings(root: &Path) -> toml::Table {
     let file = root.join("Hesson.toml");
     let text = std::fs::read_to_string(&file).unwrap_or_else(|e| fail(format!("cannot read {}: {e}", file.display())));
     text.parse().unwrap_or_else(|e| fail(format!("{}: {e}", file.display())))
@@ -64,46 +67,58 @@ impl Project {
         };
         dir.join(if release { "release" } else { "debug" }).join(format!("{}{exe}", self.name))
     }
-    fn locks(&self) -> (PathBuf, PathBuf) {
-        // Cargo drops what a program does not use, so each set of libraries has its own file
-        let name = if self.libs.is_empty() { "Cargo.lock".into() } else { format!("Cargo-{}.lock", self.libs.join("-")) };
-        (self.std.with_file_name(name), self.dir.join("Cargo.lock"))
-    }
-    /// Bindings and programs of a project must agree on the versions of crates.
+    /// The same versions of crates for everything in a project, and as `Hesson.lock` has them.
     pub fn take_lock(&self) {
-        let (shared, own) = self.locks();
-        if !self.deps.is_empty() {
-            let from = if shared.is_file() { shared } else { self.std.with_file_name("Cargo.lock") };
-            if from.is_file() && std::fs::read(&from).ok() != std::fs::read(&own).ok() {
-                let _ = std::fs::copy(from, &own);
-            }
-        }
+        let own = self.dir.join("Cargo.lock");
+        let want = self.root.as_ref().filter(|_| !self.deps.is_empty()).map(|r| packages::locked_crates(r)).unwrap_or_default();
         // Built-in libraries start with the versions they were tested with
-        if !self.libs.is_empty() && !own.is_file() {
-            let _ = std::fs::write(own, include_str!("../../../Cargo.lock"));
+        let tested = if self.libs.is_empty() { vec![] } else { crates_in(include_str!("../../../Cargo.lock")) };
+        let have = std::fs::read_to_string(&own).ok();
+        let now = crates_in(have.as_deref().unwrap_or(""));
+        if want.iter().all(|w| now.contains(w)) && (have.is_some() || want.is_empty() && tested.is_empty()) {
+            return;
         }
+        let major = |t: &toml::Table| {
+            let text = |k: &str| t.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            (text("name"), text("version").split('.').scan(true, |zero, p| std::mem::replace(zero, *zero && p == "0").then(|| p.to_string())).collect::<Vec<_>>())
+        };
+        let mut all = want.clone();
+        all.extend(tested.into_iter().filter(|t| !want.iter().any(|w| major(w) == major(t))));
+        let text: String = all.iter().map(|t| format!("\n[[package]]\n{t}")).collect();
+        let _ = std::fs::write(own, format!("version = 4\n{text}"));
     }
     pub fn keep_lock(&self) {
-        let (shared, own) = self.locks();
-        if !self.deps.is_empty() && std::fs::read(&shared).ok() != std::fs::read(&own).ok() {
-            let _ = std::fs::copy(own, shared);
+        let Some(root) = &self.root else { return };
+        let text = std::fs::read_to_string(self.dir.join("Cargo.lock")).unwrap_or_default();
+        let Ok(t) = text.parse::<toml::Table>() else { return };
+        let all: Vec<&toml::Table> = t.get("package").and_then(|p| p.as_array()).into_iter().flatten().filter_map(|p| p.as_table()).collect();
+        let needs = |p: &toml::Table| -> Vec<String> {
+            p.get("dependencies").and_then(|d| d.as_array()).into_iter().flatten().filter_map(|d| d.as_str().map(String::from)).collect()
+        };
+        // What the crates of the project need. The libraries of Hesson are not part of that
+        let text = |p: &toml::Table, k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let mut todo = all.iter().find(|p| text(p, "name") == self.name && !p.contains_key("source")).map(|p| needs(p)).unwrap_or_default();
+        todo.retain(|d| d != "hesson-std");
+        let mut used = vec![false; all.len()];
+        while let Some(d) = todo.pop() {
+            // `name`, `name version` or `name version (source)`
+            let mut parts = d.split(' ');
+            let (name, version) = (parts.next().unwrap_or(""), parts.next());
+            for (i, p) in all.iter().enumerate() {
+                if text(p, "name") == name && version.is_none_or(|v| text(p, "version") == v) && !std::mem::replace(&mut used[i], true) {
+                    todo.extend(needs(p));
+                }
+            }
         }
+        // A crate on this computer has no fixed version
+        let list = all.iter().zip(used).filter(|(p, u)| *u && p.contains_key("source")).map(|(p, _)| (*p).clone()).collect();
+        packages::lock_crates(root, list);
     }
 
     pub fn in_root(root: &Path, name: &str) -> Project {
-        let mut deps = match settings(root).get("dependencies") {
-            None => toml::Table::new(),
-            Some(toml::Value::Table(d)) => d.clone(),
-            Some(_) => fail(format!("{}: `dependencies` must be a table", root.join("Hesson.toml").display())),
-        };
-        // Paths are relative to the project, not to the generated crate
-        for (_, d) in deps.iter_mut() {
-            if let Some(toml::Value::String(p)) = d.get_mut("path") {
-                *p = root.join(&*p).display().to_string();
-            }
-        }
+        let deps = packages::crates(root);
         let out = root.join(".hesson");
-        Project { name: name.into(), dir: out.join(name), target: out.join("target"), std: out.join("hesson-std"), deps, libs: vec![], triple: None, ruby: false }
+        Project { name: name.into(), dir: out.join(name), target: out.join("target"), std: out.join("hesson-std"), deps, libs: vec![], triple: None, ruby: false, root: Some(root.into()) }
     }
     pub fn of(entry: &Path) -> Project {
         let entry = canonical(entry).unwrap();
@@ -122,28 +137,78 @@ impl Project {
         let mut h = DefaultHasher::new();
         entry.hash(&mut h);
         let name = format!("{stem}_{:08x}", h.finish() as u32);
-        Project { dir: cache.join("scripts").join(&name), target: cache.join("target"), std: cache.join("hesson-std"), name, deps: toml::Table::new(), libs: vec![], triple: None, ruby: false }
+        Project { dir: cache.join("scripts").join(&name), target: cache.join("target"), std: cache.join("hesson-std"), name, deps: toml::Table::new(), libs: vec![], triple: None, ruby: false, root: None }
     }
 }
 
-pub fn create(name: &str) {
+fn crates_in(lock: &str) -> Vec<toml::Table> {
+    let t: toml::Table = lock.parse().unwrap_or_default();
+    t.get("package").and_then(|p| p.as_array()).into_iter().flatten().filter_map(|p| p.as_table()).filter(|p| p.contains_key("source")).cloned().collect()
+}
+
+/// The newest crates that Hesson.toml allows. Returns what changed.
+pub fn update_crates(root: &Path, name: Option<&str>) -> Vec<String> {
+    let pr = Project::in_root(root, "update");
+    let old = packages::locked_crates(root);
+    if pr.deps.is_empty() {
+        packages::lock_crates(root, vec![]);
+        return vec![];
+    }
+    setup::rust();
+    rustc::write_runtime(&pr);
+    rustc::write(&pr.dir.join("Cargo.toml"), &rustc::manifest(&pr));
+    rustc::write(&pr.dir.join("src/main.rs"), "fn main() {}\n");
+    pr.take_lock();
+    let mut c = Command::new("cargo");
+    c.args(["update", "--quiet", "--manifest-path"]).arg(pr.dir.join("Cargo.toml")).args(name);
+    match c.output() {
+        Ok(r) if r.status.success() => pr.keep_lock(),
+        Ok(r) => fail(String::from_utf8_lossy(&r.stderr).trim().trim_start_matches("error: ")),
+        Err(_) => fail("cannot run `cargo`; try `hsn setup`"),
+    }
+    let text = |t: &toml::Table, k: &str| t.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let new = packages::locked_crates(root);
+    let versions = |l: &[toml::Table], n: &str| l.iter().filter(|t| text(t, "name") == n).map(|t| text(t, "version")).collect::<Vec<_>>().join(", ");
+    let mut names: Vec<String> = new.iter().map(|t| text(t, "name")).collect();
+    names.dedup();
+    names.iter().filter_map(|n| {
+        let (a, b) = (versions(&old, n), versions(&new, n));
+        (!a.is_empty() && a != b).then(|| format!("{n} {a} -> {b}"))
+    }).collect()
+}
+
+/// The file that a project starts with: `src/main.hsn`, or `src/<name>.hsn` of a package.
+pub fn main_file(root: &Path) -> Option<PathBuf> {
+    let name = settings(root).get("package").and_then(|p| p.get("name")).and_then(|n| n.as_str()).map(|n| format!("src/{n}.hsn"));
+    std::iter::once("src/main.hsn".to_string()).chain(name).map(|f| root.join(f)).find(|f| f.is_file())
+}
+
+pub fn create(name: &str, lib: bool) {
     let dir = Path::new(name);
     if dir.exists() {
         fail(format!("`{name}` already exists"));
     }
     let pkg = sanitize(&dir.file_name().map_or("app".into(), |n| n.to_string_lossy()));
-    let files = [
-        ("Hesson.toml", format!("[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\n\n# Crates from crates.io; `require \"name\"` makes one available\n[dependencies]\n")),
-        (".gitignore", ".hesson/\ndoc/\n".into()),
-        ("src/greeter.hsn", "class Greeter\n  attr_reader :name\n\n  def initialize(@name : String)\n  end\n\n  def greeting\n    \"Hello, #{name}!\"\n  end\nend\n".into()),
-        ("src/main.hsn", "require \"./greeter\"\n\nputs Greeter.new(\"Hesson\").greeting\n".into()),
-        ("spec/greeter_spec.hsn", "require \"../src/greeter\"\n\ndescribe \"Greeter\" do\n  it \"greets by name\" do\n    expect(Greeter.new(\"Ada\").greeting).to eq(\"Hello, Ada!\")\n  end\nend\n".into()),
-    ];
+    let class: String = pkg.split(['_', '-']).map(|w| w.chars().enumerate().map(|(i, c)| if i == 0 { c.to_ascii_uppercase() } else { c }).collect::<String>()).collect();
+    if lib && !packages::good_name(&pkg) {
+        fail(format!("`{pkg}` cannot be the name of a package; use small letters, digits, `-` and `_`"));
+    }
+    let toml = format!("[package]\nname = \"{pkg}\"\nversion = \"0.1.0\"\n\n# Other Hesson code; `hsn add --git <address>` adds a line here\n[packages]\n\n# Crates from crates.io, which `hsn add <name>` adds\n[dependencies]\n");
+    let mut files = vec![("Hesson.toml".to_string(), toml), (".gitignore".into(), ".hesson/\ndoc/\n".into())];
+    let mut put = |f: &str, text: String| files.push((f.into(), text));
+    if lib {
+        put(&format!("src/{pkg}.hsn"), format!("# Everything is in a module, because other packages may have classes with the same names\nmodule {class}\n  class Greeter\n    attr_reader :name\n\n    def initialize(@name : String)\n    end\n\n    def greeting\n      \"Hello, #{{name}}!\"\n    end\n  end\nend\n"));
+        put(&format!("spec/{pkg}_spec.hsn"), format!("require \"../src/{pkg}\"\n\ndescribe \"{class}::Greeter\" do\n  it \"greets by name\" do\n    expect({class}::Greeter.new(\"Ada\").greeting).to eq(\"Hello, Ada!\")\n  end\nend\n"));
+    } else {
+        put("src/greeter.hsn", "class Greeter\n  attr_reader :name\n\n  def initialize(@name : String)\n  end\n\n  def greeting\n    \"Hello, #{name}!\"\n  end\nend\n".into());
+        put("src/main.hsn", "require \"./greeter\"\n\nputs Greeter.new(\"Hesson\").greeting\n".into());
+        put("spec/greeter_spec.hsn", "require \"../src/greeter\"\n\ndescribe \"Greeter\" do\n  it \"greets by name\" do\n    expect(Greeter.new(\"Ada\").greeting).to eq(\"Hello, Ada!\")\n  end\nend\n".into());
+    }
     for (f, text) in files {
         let p = dir.join(f);
         if let Err(e) = std::fs::create_dir_all(p.parent().unwrap()).and_then(|_| std::fs::write(&p, text)) {
             fail(format!("cannot write {}: {e}", p.display()));
         }
     }
-    println!("Created {name}\n\n  cd {name}\n  hsn run\n  hsn test");
+    println!("Created {name}\n\n  cd {name}\n{}  hsn test", if lib { "" } else { "  hsn run\n" });
 }

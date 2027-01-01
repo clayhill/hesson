@@ -1,4 +1,5 @@
 //! Remembers what a program was built from, to start it at once when nothing has changed.
+use crate::packages;
 use crate::project::Project;
 use hesson_syntax::{canonical, SourceMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -50,6 +51,10 @@ pub fn save(pr: &Project, sm: &SourceMap, release: bool) {
             let mut h = DefaultHasher::new();
             f.text.as_bytes().to_vec().hash(&mut h);
             out.push_str(&format!("\n{:016x} {}", h.finish(), p.display()));
+        }
+        let root = pr.root.as_ref();
+        for p in root.map(|r| packages::manifests(r)).unwrap_or_default().into_iter().chain(root.map(|r| r.join(packages::LOCK)).filter(|p| p.is_file())) {
+            out.push_str(&format!("\n{} {}", hash(&p)?, p.display()));
         }
         std::fs::write(file(pr, release), out).ok()
     };

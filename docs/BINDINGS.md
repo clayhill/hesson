@@ -18,6 +18,7 @@ query.query_map([30]) { |row| {row.get_string(0), row.get_int("age")} }.each do 
 end
 ```
 
+`hsn add rusqlite --features bundled` writes that line for you, with the newest version.
 `require "name"` looks for a dependency in `Hesson.toml`. Files start with `./` or `../`.
 `hsn bind name` prints everything a crate offers, and starts with a list of what was left
 out and why.

@@ -327,7 +327,7 @@ puts Parallel.map(1..4) { |n| n * n }.sum</code></pre>
 <p><code>Parallel</code> is for calculations. It runs the block on all cores, with copies of everything the block uses. If the block tries to change a variable outside it, the program doesn’t compile.</p>
 
 <h2 id="crates">Rust crates</h2>
-<p>For anything else there are Rust crates. Add one to <code>Hesson.toml</code> and require it. Hesson reads its API and makes the classes and methods.</p>
+<p>For anything else there are Rust crates. Add one with <code>hsn add regex</code> and require it. Hesson reads its API and makes the classes and methods.</p>
 <pre data-lang="hsn"><code>require "regex"
 
 dates = Regex.new("([0-9]{4})-([0-9]{2})")
@@ -336,6 +336,7 @@ found = dates.captures("released in 2026-12")
 puts "year #{found[1]&amp;.as_str}" if found</code></pre>
 <pre class="out"><code>year 2026</code></pre>
 <p><code>hsn bind regex</code> lists what you can call, and what was left out. Async functions are, for one. <a href="https://github.com/clayhill/hesson/blob/main/docs/BINDINGS.md">Using Rust crates</a> has the details, and also explains how to write a binding by hand.</p>
+<p>Hesson code can be shared too. <code>hsn add --git</code> adds a package from a git repository, and <code>Hesson.lock</code> remembers the exact version. <a href="https://github.com/clayhill/hesson/blob/main/docs/PACKAGES.md">Packages</a> explains how to make one.</p>
 
 <h2 id="safety">Memory safety</h2>
 <p>Hesson inherits this from Rust. These are four ordinary mistakes in C. The C compiler gave no warning, and each C program carried on with a wrong answer.</p>

@@ -371,6 +371,7 @@ Hesson nor Rust. With `--target windows` or `--target linux` you
 - The [README](../README.md#a-tour) has a tour of the language, with what is missing from it.
 - [The library](LIBRARY.md) covers files, JSON, HTTP, dates, threads and the rest.
 - [Using Rust crates](BINDINGS.md) shows how to add a library from crates.io.
+- [Packages](PACKAGES.md) is about sharing Hesson code between projects.
 - [Coming from Ruby](RUBY.md) is for you if you have Ruby code already.
 - The [examples](../examples) are complete programs, from a word counter to a small web
   framework.

@@ -653,7 +653,7 @@ pub fn run(what: Option<String>, out: Option<String>, of_library: bool) {
     let file = what.as_ref().filter(|w| w.ends_with(".hsn"));
     if let (Some(name), None) = (&what, file) {
         // The program's own classes first
-        let own = project::find_root(&std::env::current_dir().unwrap()).map(|r| r.join("src/main.hsn")).filter(|f| f.is_file());
+        let own = project::find_root(&std::env::current_dir().unwrap()).and_then(|r| project::main_file(&r));
         let own = own.map(|f| program(&f)).unwrap_or_default();
         if look_up(name, &own) {
             return;

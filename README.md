@@ -74,6 +74,8 @@ cargo install --git https://github.com/clayhill/hesson hesson-cli
 | `hsn test` | Run `*_spec.hsn` files |
 | `hsn fmt [--check]` | Fix indentation |
 | `hsn emit` | Show the generated Rust |
+| `hsn add regex`, `hsn add --git <address>` | Use a crate, or a [package](docs/PACKAGES.md) with Hesson code |
+| `hsn update [name]`, `hsn packages` | Take newer versions, or list the current ones |
 | `hsn bind regex` | Show what a crate offers |
 | `hsn convert app.rb` | Rewrite a [Ruby file](docs/RUBY.md) as far as possible |
 | `hsn build --ruby`, `hsn gem` | Make an extension or a gem that [Ruby](docs/RUBY.md#replacing-one-slow-part) can use |
@@ -168,11 +170,11 @@ so it can reject a call it doesn't know at compile time. For something bigger,
 
 ### Rust crates
 
-Add the crate to `Hesson.toml` and require it by name:
+`hsn add regex` adds the crate to `Hesson.toml`. Then require it by name:
 
 ```toml
 [dependencies]
-regex = "1"
+regex = "1.13"
 ```
 
 ```ruby
@@ -192,6 +194,19 @@ The names are the ones from the Rust documentation, with a few changes: `is_matc
 is raised as an exception.
 [docs/BINDINGS.md](docs/BINDINGS.md) explains the rest, including how to write a binding
 by hand when you need Rust that the generated ones don't cover.
+
+### Packages
+
+Hesson code can come from git or from another directory:
+
+```bash
+hsn add --git https://example.com/colors.git
+hsn add --path ../tables
+```
+
+`Hesson.lock` has the exact versions of packages and crates, and `hsn update` looks for newer
+ones. `hsn new --lib colors` starts a package. [docs/PACKAGES.md](docs/PACKAGES.md) has the
+rules for versions.
 
 ### JSON, HTTP and the command line
 

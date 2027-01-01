@@ -135,6 +135,9 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
     - A console that keeps the value of a slow calculation, which now runs again each time.
 14. **Packages.** Share Hesson code: dependencies from git or a path, a lock file,
     versions, and later a place to find packages.
+    *Done: [PACKAGES.md](PACKAGES.md) describes them.* Still open:
+    - A place to find packages. `hsn add` needs the address.
+    - Different versions of a package in one program. Classes are global, so there is one.
 15. **Memory without surprises.** Reference cycles leak today. Add weak references, then
     a way to find or collect cycles.
 16. **A real formatter**: `hsn fmt` corrects only indentation today.
