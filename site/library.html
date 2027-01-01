@@ -85,6 +85,7 @@ dd p:first-child { margin-top: 0; }
 <li><a href="#FileUtils">FileUtils</a></li>
 <li><a href="#Float">Float</a></li>
 <li><a href="#FloatRange">FloatRange</a></li>
+<li><a href="#GC">GC</a></li>
 <li><a href="#HTTP">HTTP</a></li>
 <li><a href="#HTTP::Agent">HTTP::Agent</a></li>
 <li><a href="#HTTP::Client">HTTP::Client</a></li>
@@ -138,6 +139,7 @@ dd p:first-child { margin-top: 0; }
 <li><a href="#ThreadError">ThreadError</a></li>
 <li><a href="#Time">Time</a></li>
 <li><a href="#TypeError">TypeError</a></li>
+<li><a href="#WeakRef">WeakRef</a></li>
 <li><a href="#ZeroDivisionError">ZeroDivisionError</a></li>
 </ul>
 </nav>
@@ -187,6 +189,10 @@ dd p:first-child { margin-top: 0; }
 <dt id=".property" data-name=".property"><code>property(*decls)</code></dt>
 <dd>
 <p><code>getter</code> with an <code>attr_writer</code></p>
+</dd>
+<dt id=".weak_property" data-name=".weak_property"><code>weak_property(*decls)</code></dt>
+<dd>
+<p><code>weak_property parent : Node</code> is a property that does not keep its object alive. It is nil when nothing else uses the object any more.</p>
 </dd>
 <dt id=".record" data-name=".record"><code>record(name, *fields)</code></dt>
 <dd>
@@ -1054,6 +1060,33 @@ dd p:first-child { margin-top: 0; }
 <dt id="FloatRange#===" data-name="floatrange#==="><code>===(x) : <a href="#Bool">Bool</a></code></dt>
 <dt id="FloatRange#to_s" data-name="floatrange#to_s"><code>to_s : <a href="#String">String</a></code></dt>
 <dt id="FloatRange#inspect" data-name="floatrange#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+</dl>
+</section>
+<section>
+<h2 id="GC">module GC</h2>
+<p>An object is freed as soon as nothing refers to it. This is about the rest: objects that refer to each other in a circle. They are looked for now and then, when there are many new ones.</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="GC.start" data-name="gc.start"><code><a href="#GC">GC</a>.start : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>Frees unused circles of objects now, and returns how many objects that were.</p>
+</dd>
+<dt id="GC.disable" data-name="gc.disable"><code><a href="#GC">GC</a>.disable : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>No more searching, except with <code>GC.start</code>. Returns whether it was off already.</p>
+</dd>
+<dt id="GC.enable" data-name="gc.enable"><code><a href="#GC">GC</a>.enable : <a href="#Bool">Bool</a></code></dt>
+<dd>
+<p>Returns whether it was off.</p>
+</dd>
+<dt id="GC.count" data-name="gc.count"><code><a href="#GC">GC</a>.count : <a href="#Int">Int</a></code></dt>
+<dd>
+<p>How often there was a search</p>
+</dd>
+<dt id="GC.stat" data-name="gc.stat"><code><a href="#GC">GC</a>.stat : <a href="#Hash">Hash</a>(<a href="#Symbol">Symbol</a>, <a href="#Int">Int</a>)</code></dt>
+<dd>
+<p><code>objects</code> are those that could be part of a circle, and <code>freed</code> is how many were.</p>
+</dd>
 </dl>
 </section>
 <section>
@@ -2327,6 +2360,25 @@ worker.join</code></pre>
 <section>
 <h2 id="TypeError">class TypeError &lt; <a href="#StandardError">StandardError</a></h2>
 <p class="above">More methods in <a href="#StandardError">StandardError</a></p>
+</section>
+<section>
+<h2 id="WeakRef">class WeakRef(T)</h2>
+<p>A reference that does not keep its object alive. <code>value</code> is nil once nothing else uses the object any more.</p>
+<h3>Class methods</h3>
+<dl>
+<dt id="WeakRef.new" data-name="weakref.new"><code><a href="#WeakRef">WeakRef</a>.new(object : T)</code></dt>
+</dl>
+<h3>Methods</h3>
+<dl>
+<dt id="WeakRef#value" data-name="weakref#value"><code>value : T?</code></dt>
+<dd>
+<p>The object, or nil if it is gone</p>
+</dd>
+<dt id="WeakRef#alive?" data-name="weakref#alive?"><code>alive? : <a href="#Bool">Bool</a></code></dt>
+<dt id="WeakRef#weakref_alive?" data-name="weakref#weakref_alive?"><code>weakref_alive? : <a href="#Bool">Bool</a></code></dt>
+<dt id="WeakRef#inspect" data-name="weakref#inspect"><code>inspect : <a href="#String">String</a></code></dt>
+<dt id="WeakRef#to_s" data-name="weakref#to_s"><code>to_s : <a href="#String">String</a></code></dt>
+</dl>
 </section>
 <section>
 <h2 id="ZeroDivisionError">class ZeroDivisionError &lt; <a href="#StandardError">StandardError</a></h2>

@@ -201,6 +201,8 @@ worker.join
 puts Parallel.map([1, 2, 3]) { |n| n * n }.sum
 ```
 
+Memory needs no attention: objects are freed when nothing uses them, also when they refer to each other in a circle. `WeakRef.new(object).value` is nil once the object is gone.
+
 ## Calling Rust
 
 `hsn add regex` adds a crate under `[dependencies]` in `Hesson.toml`. Then require it by name. Hesson generates the classes and methods:

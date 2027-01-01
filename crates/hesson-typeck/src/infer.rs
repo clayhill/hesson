@@ -1755,7 +1755,7 @@ impl Checker {
     /// Bind a value to a temporary.
     pub fn copy(&mut self, fx: &mut Fx, h: HExpr) -> (Option<HExpr>, HExpr) {
         let sp = h.span;
-        let l = fx.new_local("t", h.ty.clone(), sp);
+        let l = fx.new_local("%t", h.ty.clone(), sp);
         fx.flow.assigned.insert(l);
         let r = fx.read(l, sp);
         (Some(hx(HKind::SetLocal(l, bx(h)), Ty::Nil, sp)), r)
@@ -1767,7 +1767,7 @@ impl Checker {
             return (None, h);
         }
         let sp = h.span;
-        let l = fx.new_local("t", self.value_ty(&h.ty), sp);
+        let l = fx.new_local("%t", self.value_ty(&h.ty), sp);
         fx.flow.assigned.insert(l);
         fx.locals[l].read_nested = true;
         let v = hx(HKind::Local(l), fx.locals[l].ty.clone(), sp);
@@ -1919,7 +1919,7 @@ impl Checker {
                     }
                     let h = s.val(fx, e)?;
                     let n = format!("__{}_{}", e.span.lo, e.span.hi);
-                    let l = fx.new_local("t", s.value_ty(&h.ty), e.span);
+                    let l = fx.new_local("%t", s.value_ty(&h.ty), e.span);
                     fx.flow.assigned.insert(l);
                     fx.scopes.last_mut().unwrap().vars.insert(n.clone(), l);
                     pre.push(hx(HKind::SetLocal(l, bx(h)), Ty::Nil, e.span));

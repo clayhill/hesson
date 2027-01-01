@@ -1,0 +1,33 @@
+without blocks: true
+with blocks: true
+left: 0
+1 before, 1 now
+2 before, 2 now
+false
+832040
+110
+10
+false
+false
+4501500
+12497500
+10000
+true
+false
+true
+true
+true
+10000
+true
+top
+nil
+"leaf"
+leaf
+nil
+"text"
+[1]
+#<WeakRef>
+nil
+#<WeakRef: gone>
+false
+true

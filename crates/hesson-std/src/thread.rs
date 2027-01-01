@@ -180,6 +180,7 @@ pub(crate) struct World {
     making: Waiters,
     pub files: RefCell<Vec<std::rc::Weak<crate::file::Handle>>>,
     pub seed: Cell<u64>,
+    pub heap: crate::heap::Heap,
     /// Ruby has threads of its own, which may call this program and wake any other. So nobody
     /// can tell that all threads are stuck
     guest: bool,
@@ -211,6 +212,7 @@ impl World {
             making: Waiters::new(),
             files: RefCell::new(vec![]),
             seed: Cell::new(crate::num::new_seed()),
+            heap: crate::heap::Heap::new(),
             guest,
             parent,
         }
@@ -321,6 +323,7 @@ pub(crate) fn separate<T>(parent: &'static World, f: impl FnOnce() -> T) -> T {
     crate::flush_files();
     forget();
     clear();
+    let _ = attempt(crate::heap::collect);
     WORLD.with(|w| w.set(None));
     drop(unsafe { Box::from_raw(mine) });
     resume(r)

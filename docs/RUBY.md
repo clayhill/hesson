@@ -162,6 +162,8 @@ commands = {
 puts commands["sub"].call(5, 3)
 ```
 
+`GC.start`, `GC.disable`, `GC.stat` and `WeakRef` do exist; see [Memory](LIBRARY.md#memory).
+
 ### Global variables
 
 Use a class variable, or pass the value along:

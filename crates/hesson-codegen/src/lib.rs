@@ -8,6 +8,7 @@ mod names;
 
 use expr::BodyGen;
 use hesson_syntax::ast::Def;
+use hesson_typeck::cycles::{Cycles, WEAK};
 use hesson_typeck::hir::*;
 use names::{ident, Names};
 use hesson_syntax::Span;
@@ -77,6 +78,10 @@ pub(crate) struct Gen<'a> {
     /// Does the program use `Parallel`? Then classes get code to copy their objects
     pub parallel: bool,
     carried: HashSet<Ty>,
+    /// Which classes and blocks can be part of a circle of references
+    pub cycles: Cycles,
+    /// Types with code for weak references
+    faded: HashSet<Ty>,
     /// Types with code to pass them to Ruby
     passed: HashSet<Ty>,
 }
@@ -134,6 +139,8 @@ fn write(p: &Program, modules: Vec<String>) -> Vec<Piece> {
         global_ids: HashSet::new(),
         parallel: p.uses_parallel(),
         carried: HashSet::new(),
+        cycles: Cycles::of(p),
+        faded: HashSet::new(),
         passed: HashSet::new(),
     };
     let main = &p.insts[p.main];
@@ -396,6 +403,10 @@ impl Gen<'_> {
                 ARRAY => format!("rt::Array<{}>", self.ty(&a[0])),
                 HASH => format!("rt::Hash<{}, {}>", self.ty(&a[0]), self.ty(&a[1])),
                 c if self.p.classes[c].name == "Self__" => self.ty(&a[0]),
+                c if self.p.classes[c].name == WEAK => {
+                    self.fade(&a[0]);
+                    format!("rt::Weak<{}>", self.ty(&a[0]))
+                }
                 c => match &self.p.classes[c].extern_ {
                     Some(e) => e.clone(),
                     None if self.p.is_poly(c) => self.enum_(c, a),
@@ -452,6 +463,21 @@ impl Gen<'_> {
             let v = if matches!(t, Ty::Opt(_)) { "new(None)" } else if *t == Ty::Nil { "new(())" } else { "unset()" };
             init.push_str(&format!("{n}: {kind}::{v},\n"));
         }
+        let mut node = String::new();
+        let mut new = format!("{name}(Rc::new({name}Data {{\n{init}}}))");
+        if let Some(ring) = self.cycles.object(c, args) {
+            let (mut trace, mut clear) = (String::new(), String::new());
+            for (n, t) in &ivars {
+                if let Some(s) = self.tracer(t, ring) {
+                    let n = ident(n);
+                    trace.push_str(&format!("self.{n}.trace(t, |x, t| {{\n{s}\n}});\n"));
+                    clear.push_str(&format!("self.{n}.clear();\n"));
+                }
+            }
+            fields.push_str(&format!("{public}heap__: rt::heap::Link,\n"));
+            new = format!("let new = Rc::new({name}Data {{\n{init}heap__: rt::heap::Link::new(),\n}});\nrt::heap::add(&new);\n{name}(new)");
+            node = format!("\nimpl rt::heap::Node for {name}Data {{\nfn link(&self) -> &rt::heap::Link {{\n&self.heap__\n}}\n\nfn trace(&self, t: &mut rt::heap::Trace) {{\n{trace}}}\n\nfn clear(&self) {{\n{clear}}}\n}}\n");
+        }
         let key = self.p.keys.iter().find(|k| k.0 == c && k.1 == args).map(|k| (k.2, k.3));
         let compare = match key {
             None => format!("rt::reference!({name}, {name}Data);"),
@@ -465,7 +491,7 @@ impl Gen<'_> {
             }
         };
         self.types_out[slot].1 = format!(
-            "#[derive(Clone)]\npub struct {name}({public}Rc<{name}Data>);\n\npub struct {name}Data {{\n{fields}}}\n\n{compare}\n\nimpl {name} {{\n{public}fn alloc() -> {name} {{\n{name}(Rc::new({name}Data {{\n{init}}}))\n}}\n}}\n"
+            "#[derive(Clone)]\npub struct {name}({public}Rc<{name}Data>);\n\npub struct {name}Data {{\n{fields}}}\n\n{compare}\n\nimpl {name} {{\n{public}fn alloc() -> {name} {{\n{new}\n}}\n}}\n{node}"
         );
         path
     }
@@ -521,6 +547,82 @@ impl Gen<'_> {
             self.types_out[slot].1 += &format!("impl rt::ToScalar for {name} {{ fn scalar(&self) -> rt::Scalar {{ match self {{ {arms}}} }} }}\n");
         }
         (path, variants)
+    }
+
+    /// Code that shows every reference from `x` to something in the same circle of types, if
+    /// there can be any.
+    pub fn tracer(&mut self, t: &Ty, ring: usize) -> Option<String> {
+        if !self.cycles.leads(self.p, t, ring) {
+            return None;
+        }
+        let arms = |path: &str, arms: Vec<(String, String)>| {
+            let arms: String = arms.iter().map(|(v, s)| format!("{path}::{v}(x) => {{\n{s}\n}}\n")).collect();
+            format!("match x {{\n{arms}_ => {{}}\n}}")
+        };
+        Some(match t {
+            Ty::Opt(t) => format!("if let Some(x) = x {{\n{}\n}}", self.tracer(t, ring)?),
+            Ty::Tuple(v) => {
+                let parts: Vec<String> = v.iter().enumerate().filter_map(|(i, t)| Some(format!("{{\nlet x = &x.{i};\n{}\n}}", self.tracer(t, ring)?))).collect();
+                parts.join("\n")
+            }
+            Ty::Union(v) => {
+                let (path, names) = self.union(v);
+                let all = v.iter().zip(names).filter_map(|(t, n)| Some((n, self.tracer(t, ring)?))).collect();
+                arms(&path, all)
+            }
+            Ty::Proc(..) => "t.block(x);".into(),
+            Ty::Con(ARRAY, a) => format!("x.trace(t, |x, t| {{\n{}\n}});", self.tracer(&a[0], ring).unwrap_or_default()),
+            Ty::Con(HASH, a) => {
+                let (k, v) = (self.tracer(&a[0], ring).unwrap_or_default(), self.tracer(&a[1], ring).unwrap_or_default());
+                let b = Ty::Proc(vec![t.clone(), a[0].clone()], Box::new(a[1].clone()));
+                let b = if self.cycles.block(self.p, &b) == Some(ring) { "t.block(x)" } else { "()" };
+                format!("x.trace(t, |x, t| {{\n{k}\n}}, |x, t| {{\n{v}\n}}, |t, x| {b});")
+            }
+            Ty::Con(c, a) if self.p.classes[*c].name == "Self__" => return self.tracer(&a[0], ring),
+            Ty::Con(c, a) if self.p.is_poly(*c) => {
+                let path = self.enum_(*c, a);
+                let mut all = vec![];
+                for d in self.p.concrete(*c).into_iter().filter(|d| self.is_struct(*d)).collect::<Vec<_>>() {
+                    let a = if self.p.classes[d].params.len() == a.len() { a.clone() } else { vec![] };
+                    if let Some(s) = self.tracer(&Ty::Exact(d, a), ring) {
+                        all.push((self.variant(d), s));
+                    }
+                }
+                arms(&path, all)
+            }
+            _ => "t.object(&x.heap__);".into(),
+        })
+    }
+
+    /// Makes sure that there can be weak references to values of this type.
+    fn fade(&mut self, t: &Ty) {
+        if !self.faded.insert(t.clone()) {
+            return;
+        }
+        let (path, options, m) = match t {
+            Ty::Union(v) => {
+                v.iter().for_each(|t| self.fade(t));
+                let (path, names) = self.union(v);
+                let options: Vec<(String, String)> = v.iter().map(|t| self.ty(t)).zip(names).collect();
+                (path, options, self.module(Span::default(), &v.iter().collect::<Vec<_>>()))
+            }
+            Ty::Con(c, a) if *c >= EXCEPTION && self.p.is_poly(*c) => {
+                let path = self.enum_(*c, a);
+                let mut options = vec![];
+                for d in self.p.concrete(*c).into_iter().filter(|d| self.is_struct(*d)).collect::<Vec<_>>() {
+                    let a = if self.p.classes[d].params.len() == a.len() { a.clone() } else { vec![] };
+                    options.push((self.object(d, &a), self.variant(d)));
+                }
+                (path, options, self.module(self.p.classes[*c].span, &a.iter().collect::<Vec<_>>()))
+            }
+            _ => return,
+        };
+        let name = bare(&path);
+        let weak = self.type_names.pick(&format!("{name}Weak"));
+        let list: String = options.iter().map(|(t, v)| format!("{v}(<{t} as rt::heap::Fade>::Weak),\n")).collect();
+        let fade: String = options.iter().map(|(_, v)| format!("{name}::{v}(x) => {weak}::{v}(rt::heap::Fade::fade(x)),\n")).collect();
+        let back: String = options.iter().map(|(_, v)| format!("{weak}::{v}(x) => {name}::{v}(rt::heap::Fade::back(x)?),\n")).collect();
+        self.fns.push((m, format!("#[derive(Clone)]\npub enum {weak} {{\n{list}}}\n\nimpl rt::heap::Fade for {name} {{\ntype Weak = {weak};\n\nfn fade(&self) -> {weak} {{\nmatch self {{\n{fade}}}\n}}\n\nfn back(w: &{weak}) -> Option<Self> {{\nSome(match w {{\n{back}}})\n}}\n}}\n")));
     }
 
     /// Makes sure that values of this type can be copied for `Parallel`.

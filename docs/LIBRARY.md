@@ -2,8 +2,8 @@
 
 All of this comes with `hsn`, so there is nothing to add to `Hesson.toml`, and it also works
 in a single file. Texts, lists, numbers, regular expressions, files, programs, times and
-[threads](#threads) are always there. This guide shows the main parts. For a list of every class and method, run
-`hsn doc --library`, or ask for one with `hsn doc Array` or `hsn doc String#center`.
+[threads](#threads) are always there, and [memory](#memory) takes care of itself. This guide
+shows the main parts. For a list of every class and method, run `hsn doc --library`, or ask for one with `hsn doc Array` or `hsn doc String#center`.
 
 Some libraries need a `require`:
 
@@ -352,6 +352,59 @@ method that changes a constant or a class variable, only the copy changes. Files
 stored blocks and objects from crates cannot be copied, so the block can't use them.
 
 [CONCURRENCY.md](CONCURRENCY.md) explains the choices behind this and what copying costs.
+
+## Memory
+
+An object is freed as soon as nothing uses it any more. Objects that refer to each other, such
+as a parent and its children, are found by a search that runs when there are many new ones.
+You don't have to do anything for either.
+
+`GC.start` searches now, and returns how many objects it freed. `GC.disable` and `GC.enable`
+turn the automatic search off and on, for a part of the program that cannot wait. `GC.stat` has
+numbers:
+
+```ruby
+p GC.stat   # {count: 0, objects: 0, freed: 0}
+```
+
+`objects` only counts those that could be part of a circle.
+
+A `WeakRef` refers to an object without keeping it. That is useful for a cache, or to see
+whether something is still in use:
+
+```ruby
+list = [1, 2]
+ref = WeakRef.new(list)
+p ref.value    # [1, 2]
+list = [3]
+p ref.value    # nil
+```
+
+`value` is nil once the object is gone. `weak_property` makes an instance variable like that,
+with a reader and a writer:
+
+```ruby
+class Page
+  weak_property site : Site
+end
+
+class Site
+  attr_reader :pages
+  def initialize
+    @pages = [] of Page
+  end
+  def <<(page : Page)
+    page.site = self
+    @pages << page
+  end
+end
+
+site = Site.new
+site << Page.new
+p site.pages[0].site.nil?   # false
+```
+
+Objects from a crate cannot be in a `WeakRef`, and a circle that goes through one is not found.
 
 ## Your own crates
 

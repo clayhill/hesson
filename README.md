@@ -315,8 +315,6 @@ explains how to convert a Ruby file, and how to call Hesson code from a Ruby pro
 - Nested targets such as `(a, b), c = ...`, and lazy enumerators
 - An HTTP server
 - Syntax colouring and a VS Code extension
-- Cleaning up reference cycles. Objects that refer to each other in a circle are never
-  freed.
 - A full formatter. `hsn fmt` only fixes indentation.
 
 The [roadmap](docs/ROADMAP.md) says what comes next.

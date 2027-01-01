@@ -274,7 +274,7 @@ pub fn check(input: Input) -> Result<Program, Failure> {
     match c.run(input.prelude, input.user) {
         Ok(main) => {
             let p = c.finish(main);
-            match p.check_parallel() {
+            match p.check_parallel().and_then(|_| p.check_weak()) {
                 Ok(()) => Ok(p),
                 Err(diag) => Err(Failure { diag, sm: p.sm, notes: p.notes }),
             }

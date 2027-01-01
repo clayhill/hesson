@@ -351,7 +351,7 @@ puts "year #{found[1]&amp;.as_str}" if found</code></pre>
 </tbody>
 </table>
 </div>
-<p class="note">C results are from Apple clang with <code>-Wall -O1</code>. Yours may differ. <code>unsafe</code> code in a Rust crate can still go wrong, and objects that refer to each other in a circle are never freed.</p>
+<p class="note">C results are from Apple clang with <code>-Wall -O1</code>. Yours may differ. <code>unsafe</code> code in a Rust crate can still go wrong.</p>
 
 <h2 id="speed">Speed</h2>
 <p>Hesson is slower than Rust and usually much faster than Python. Counting words is the exception, because Python does most of that in C.</p>
@@ -396,7 +396,6 @@ hsn run</code></pre>
 <li>Async crates, such as those built on tokio</li>
 <li>An HTTP server</li>
 <li>Syntax colouring in editors, and an extension for VS Code</li>
-<li>Freeing objects that refer to each other in a circle</li>
 </ul>
 <p>The <a href="https://github.com/clayhill/hesson/blob/main/docs/ROADMAP.md">roadmap</a> has the order in which these are planned. A few things will always differ from Ruby. <code>list[9]</code> raises if there is no such item, strings can’t be changed in place, and integers are 64-bit. The README has <a href="https://github.com/clayhill/hesson/blob/main/README.md#differences-from-ruby">the full list</a>.</p>
 <p>Found a bug? <a href="https://github.com/clayhill/hesson/issues">Please report it.</a></p>

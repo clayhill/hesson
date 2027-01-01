@@ -1,0 +1,247 @@
+# Objects in a circle are freed once nobody uses them, and no others.
+class Item
+  attr_reader :id
+  attr_accessor :next_one, :pair, :either
+  @next_one : Item?
+  @pair : {Int, Item}?
+  @either : (Item | Group | String)?
+
+  def initialize(@id : Int)
+    @list = [] of Item
+    @named = {} of String => Item
+    @by_item = {} of Item => Int
+    @blocks = [] of (-> Int)
+    @shared = [] of Array(Item)
+  end
+
+  # Ways to refer to another one
+  def refer(o : Item, how : Int) : Nil
+    case how
+    when 0 then @next_one = o
+    when 1 then @pair = {1, o}
+    when 2 then @either = o
+    when 3 then @list << o
+    when 4 then @named["k#{o.id % 3}"] = o
+    when 5 then @by_item[o] = 1
+    when 6 then @blocks << -> { o.id + id }
+    when 7
+      # One list that two objects have
+      both = [o]
+      @shared << both
+      o.take(both)
+    when 8 then @either = Group.new(o)
+    else
+      n = 0
+      @blocks << -> { n += 1; o.refer(o, 3) if n < 0; n }
+    end
+    nil
+  end
+
+  def take(l : Array(Item))
+    @shared << l
+  end
+
+  def drop(how : Int) : Nil
+    case how
+    when 0 then @next_one = nil
+    when 1 then @pair = nil
+    when 2 then @either = "none"
+    when 3 then @list.clear
+    when 4 then @named = {} of String => Item
+    when 5 then @by_item.clear
+    when 6 then @blocks.clear
+    else @shared.clear
+    end
+    nil
+  end
+
+  # Everything this leads to, without what only a block knows
+  def near : Array(Item)
+    out = @list + @named.values + @by_item.keys + @shared.flatten
+    if n = @next_one
+      out << n
+    end
+    if q = @pair
+      out << q[1]
+    end
+    case e = @either
+    when Item then out << e
+    when Group then out << e.item
+    end
+    out
+  end
+
+  def call : Int = @blocks.sum { |b| b.call }
+end
+
+class Group
+  attr_accessor :item
+  def initialize(@item : Item)
+  end
+end
+
+def reach(roots : Array(Item)) : Hash(Int, Bool)
+  seen = {} of Int => Bool
+  todo = roots.dup
+  while i = todo.pop?
+    next if seen.key?(i.id)
+    seen[i.id] = true
+    i.near.each { |n| todo << n }
+  end
+  seen
+end
+
+# The same numbers each time
+class Dice
+  def initialize(@last : Int); end
+  def rand(n : Int) : Int
+    @last = (@last * 1103515245 + 12345) % 2147483648
+    @last / 65536 % n
+  end
+end
+
+def run(seed : Int, ways : Array(Int), exact : Bool) : Bool
+  dice = Dice.new(seed)
+  roots = [] of Item
+  weak = [] of WeakRef(Item)
+  4000.times do |i|
+    item = Item.new(i)
+    weak << WeakRef.new(item)
+    roots << item if roots.size < 20
+    a = roots[dice.rand(roots.size)]
+    a.refer(item, ways[dice.rand(ways.size)])
+    item.refer(roots[dice.rand(roots.size)], ways[dice.rand(ways.size)])
+    roots[dice.rand(roots.size)] = item if dice.rand(3) == 0
+    roots[dice.rand(roots.size)].drop(dice.rand(8))
+  end
+  GC.start
+  alive = {} of Int => Bool
+  weak.each do |w|
+    if item = w.value
+      alive[item.id] = true
+      item.call
+    end
+  end
+  used = reach(roots)
+  used.all? { |id, _| alive.key?(id) } && (!exact || used.size == alive.size) && used.size < 4000
+end
+
+puts "without blocks: #{(1..10).all? { |n| run(n, [0, 1, 2, 3, 4, 5, 7, 8], true) }}"
+# What only a block refers to is in use too, but `reach` cannot see it
+puts "with blocks: #{(1..10).all? { |n| run(n, [0, 3, 6, 8, 9], false) }}"
+GC.start
+puts "left: #{GC.stat[:objects]}"
+
+# Blocks that are stored in what they use
+class Button
+  def initialize
+    @handlers = [] of (Int -> Nil)
+    @clicks = 0
+  end
+  def on_click(&block : Int -> Nil)
+    @handlers << block
+  end
+  def click
+    @handlers.each { |h| h.call(@clicks) }
+  end
+  def count = @clicks
+  def count_clicks
+    on_click { |n| @clicks = n + 1 }
+  end
+end
+
+def button
+  b = Button.new
+  b.count_clicks
+  b.on_click { |n| puts "#{n} before, #{b.count} now" }
+  b.click
+  b.click
+  WeakRef.new(b)
+end
+b = button
+GC.start
+puts b.alive?
+
+# A hash whose block uses the hash, and a block that calls itself
+def memo
+  h = Hash(Int, Int).new { |hash, n| n < 2 ? n : hash[n - 1] + hash[n - 2] }
+  twice = Hash(Int, Int).new { |_, n| h[n] * 2 }
+  f = ->(n : Int) { 0 }
+  f = ->(n : Int) { n == 0 ? 0 : n + f.call(n - 1) }
+  puts h[30], twice[10], f.call(4)
+  {WeakRef.new(h), WeakRef.new(f)}
+end
+m = memo
+GC.start
+puts m[0].alive?, m[1].alive?
+
+# Threads share the objects, and workers of Parallel have their own
+class Link
+  attr_accessor :other
+  @other : Link?
+  getter n : Int
+  def initialize(@n); end
+end
+def ring(n : Int) : Link
+  a = Link.new(n)
+  b = Link.new(n + 1)
+  a.other = b
+  b.other = a
+  a
+end
+queue = Queue(Link).new
+maker = Thread.new { 3000.times { |i| queue << ring(i) }; queue.close }
+sum = 0
+queue.each { |l| sum += l.other.not_nil!.n }
+maker.join
+puts sum
+queue = Queue(Link).new
+before = GC.stat[:objects]
+rings = Parallel.map(0...5000) { |i| ring(i).other.not_nil! }
+puts rings.sum { |r| r.other.not_nil!.n }
+puts GC.stat[:objects] - before
+rings.clear
+GC.start
+puts GC.stat[:objects] - before <= 0
+
+# Off and on
+GC.start
+freed = GC.stat[:freed]
+puts GC.disable, GC.disable
+5000.times { |i| ring(i) }
+puts GC.stat[:freed] == freed, GC.enable
+puts GC.start, GC.count > 20
+
+# Weak references
+class Tree
+  attr_reader :kids, :name
+  weak_property parent : Tree
+  def initialize(@name : String)
+    @kids = [] of Tree
+  end
+  def <<(t : Tree)
+    @kids << t
+    t.parent = self
+    self
+  end
+end
+def leaf
+  top = Tree.new("top") << Tree.new("leaf")
+  puts top.kids[0].parent&.name
+  top.kids[0]
+end
+l = leaf
+p l.parent, l.name
+l.parent = l
+puts l.parent&.name
+l.parent = nil
+p l.parent
+
+text = WeakRef.new("text")
+list = [1]
+w = WeakRef.new(list)
+p text.value, w.value, w
+list = [2]
+p w.value, w, w.weakref_alive?
+mixed = WeakRef.new(ARGV.empty? ? l : "x")
+puts mixed.value.is_a?(Tree)

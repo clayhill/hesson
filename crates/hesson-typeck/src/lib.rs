@@ -3,6 +3,7 @@
 //! [`check`] takes parsed files and returns a [`hir::Program`]: every reachable
 //! method, instantiated for the concrete types it is called with.
 mod calls;
+pub mod cycles;
 pub mod hir;
 mod infer;
 pub mod notes;

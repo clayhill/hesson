@@ -1,0 +1,6 @@
+error: a WeakRef cannot hold a tuple
+ --> tests/errors/weak.hsn:4:1
+  |
+4 | WeakRef.new({1, "one"})
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+  help: it is for objects, lists, hashes and stored blocks

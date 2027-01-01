@@ -11,6 +11,7 @@ mod error;
 mod file;
 mod foreign;
 mod hash;
+pub mod heap;
 mod io;
 mod num;
 pub mod parallel;
@@ -37,6 +38,7 @@ pub use error::*;
 pub use file::*;
 pub use foreign::*;
 pub use hash::Hash;
+pub use heap::Weak;
 pub use io::*;
 pub use num::*;
 pub use string::*;
@@ -163,6 +165,15 @@ macro_rules! reference {
             }
         }
         impl Eq for $name {}
+        impl $crate::heap::Fade for $name {
+            type Weak = std::rc::Weak<$data>;
+            fn fade(&self) -> Self::Weak {
+                std::rc::Rc::downgrade(&self.0)
+            }
+            fn back(w: &Self::Weak) -> Option<Self> {
+                w.upgrade().map($name)
+            }
+        }
         impl std::hash::Hash for $name {
             fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
                 let $h = self;

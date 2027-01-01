@@ -1,5 +1,6 @@
 //! `Parallel`: work on copies, on all processor cores at once.
 use crate::error::{attempt, Caught, Failure};
+use crate::heap::{export, Exported};
 use crate::thread::{separate, waiting, world, Moved};
 use crate::{error, Array, Hash, Range, Str, Sym};
 use std::any::Any;
@@ -158,6 +159,9 @@ fn batch(items: usize, workers: usize) -> usize {
 /// The first item that failed, with its exception or the status it wanted to exit with
 type First = (usize, Moved<Result<Failure, i32>>);
 
+/// The results from some item on, with the objects in them
+type Batch<B> = (usize, Moved<(Vec<B>, Vec<Exported>)>);
+
 #[track_caller]
 pub fn map<A: Carry + Clone + 'static, B: Carry + Clone + 'static>(items: &Array<A>, workers: i64, block: Block<A, B>) -> Array<B> {
     let id = Rc::as_ptr(&block) as *const () as usize;
@@ -181,7 +185,7 @@ pub fn map<A: Carry + Clone + 'static, B: Carry + Clone + 'static>(items: &Array
     let next = AtomicUsize::new(0);
     // The first item that failed. Items before it still run, so the outcome is always the same
     let limit = AtomicUsize::new(items.len());
-    let done: Mutex<Vec<(usize, Moved<Vec<B>>)>> = Mutex::new(vec![]);
+    let done: Mutex<Vec<Batch<B>>> = Mutex::new(vec![]);
     let failure: Mutex<Option<First>> = Mutex::new(None);
     here.share();
     // SAFETY: workers only use these two with the turn of `here`, in `during`
@@ -213,17 +217,24 @@ pub fn map<A: Carry + Clone + 'static, B: Carry + Clone + 'static>(items: &Array
                     Err(e) => return failed(from, e),
                 };
                 let mut out = Vec::with_capacity(args.len());
+                let mut new = vec![];
                 for (i, a) in args.into_iter().enumerate() {
                     if from + i >= limit.load(Ordering::Relaxed) {
                         return;
                     }
                     // The result may share objects with this worker, so another copy goes back
-                    match attempt(|| block(a).carry(&mut Memo::default())) {
-                        Ok(v) => out.push(v),
+                    match attempt(|| {
+                        let v = block(a);
+                        export(|| v.carry(&mut Memo::default()))
+                    }) {
+                        Ok((v, n)) => {
+                            out.push(v);
+                            new.push(n);
+                        }
                         Err(e) => return failed(from + i, e),
                     }
                 }
-                done.lock().unwrap_or_else(PoisonError::into_inner).push((from, Moved(out)));
+                done.lock().unwrap_or_else(PoisonError::into_inner).push((from, Moved((out, new))));
             }
         })
     };
@@ -246,5 +257,9 @@ pub fn map<A: Carry + Clone + 'static, B: Carry + Clone + 'static>(items: &Array
     }
     let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
     done.sort_by_key(|d| d.0);
-    Array::from(done.into_iter().flat_map(|d| d.1.get()).collect::<Vec<_>>())
+    Array::from(done.into_iter().flat_map(|d| {
+        let (out, new) = d.1.get();
+        new.into_iter().for_each(Exported::arrive);
+        out
+    }).collect::<Vec<_>>())
 }

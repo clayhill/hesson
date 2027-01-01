@@ -1,0 +1,4 @@
+# Only what can go away can have a weak reference
+ok = WeakRef.new([1])
+puts ok.value
+WeakRef.new({1, "one"})

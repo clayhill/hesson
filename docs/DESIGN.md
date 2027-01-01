@@ -130,7 +130,28 @@ object would not give that guarantee.
 
 `Rc`, not `Arc<Mutex<_>>`: atomic reference counts would slow down all code, up to
 twice in our tests. Threads take turns instead; see [CONCURRENCY.md](CONCURRENCY.md).
-Reference cycles leak.
+
+### A search for circles, only where they can exist
+Reference counts free an object as soon as nothing uses it, but not objects that refer to
+each other in a circle. For those, the runtime keeps a list of objects and now and then counts
+the references between them. An object with more references than that is in use from
+elsewhere, by a variable for example, and so is everything it leads to. The others are freed.
+A reference that the search does not know about counts as use from elsewhere, so a mistake
+there can keep garbage but never frees something that is in use.
+
+The checker knows all types, and that keeps the list short ([cycles.rs](../crates/hesson-typeck/src/cycles.rs)).
+An object is only in it if:
+
+- its type can lead back to itself, through variables, lists, hashes and stored blocks, and
+- one of those references can be made after the object. A new object can only refer to older
+  ones, so a tree that never changes after `initialize` has no circles.
+
+The others cost nothing extra. A listed object costs about 20 ns more, which includes its share of
+the searches: the next one comes when the number of objects has doubled. A program that does
+nothing but make 4.5 million tree nodes takes 0.16 s instead of 0.08 s. Each worker of `Parallel` has
+a list of its own.
+
+Objects that come from a crate are not searched. A circle through one of those stays.
 
 Strings are immutable, as in Crystal. Use `+` or interpolation.
 

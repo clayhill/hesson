@@ -52,6 +52,19 @@ macro property(*decls)
   {% end %}
 end
 
+# `weak_property parent : Node` is a property that does not keep its object alive. It is nil
+# when nothing else uses the object any more.
+macro weak_property(*decls)
+  {% for d in decls %}
+    @{{d.name}} : WeakRef({{d.type}})?
+    def {{d.name}} : {{d.type}}? = @{{d.name}}&.value
+    def {{d.name}}=(value : {{d.type}}?) : {{d.type}}?
+      @{{d.name}} = value ? WeakRef.new(value) : nil
+      value
+    end
+  {% end %}
+end
+
 # `record Point, x : Int, y : Int = 0` is a small class with value equality
 macro record(name, *fields)
   class {{name}}
@@ -130,6 +143,13 @@ class Self__(T)
 end
 
 extern def __as_self(x : T) : Self__(T) = "{x}"
+
+# The compiler knows this class too: a reference that does not keep its object alive.
+class Weak__(T)
+end
+
+extern def __weak(x : T) : Weak__(T) = "rt::Weak::new(&{x})"
+extern def __strong(w : Weak__(T)) : T? = "{&w}.get()"
 
 class Object
   def tap(&)
@@ -2227,6 +2247,43 @@ class Time
     fraction = @nsec == 0 ? "" : "." + strftime("%N").__trim_zeros
     strftime("%F %T") + fraction + (utc? ? " UTC" : strftime(" %z"))
   end
+end
+
+# A reference that does not keep its object alive. `value` is nil once nothing else uses the
+# object any more.
+class WeakRef(T)
+  def initialize(object : T)
+    @ref = __weak(object)
+  end
+
+  # The object, or nil if it is gone
+  def value : T? = __strong(@ref)
+  def alive? : Bool = !value.nil?
+  def weakref_alive? : Bool = alive?
+  def inspect : String = alive? ? "#<WeakRef>" : "#<WeakRef: gone>"
+  def to_s : String = inspect
+end
+
+# An object is freed as soon as nothing refers to it. This is about the rest: objects that
+# refer to each other in a circle. They are looked for now and then, when there are many new ones.
+module GC
+  # Frees unused circles of objects now, and returns how many objects that were.
+  extern def self.start : Int = "rt::heap::collect()"
+
+  # No more searching, except with `GC.start`. Returns whether it was off already.
+  def self.disable : Bool = __off(true)
+
+  # Returns whether it was off.
+  def self.enable : Bool = __off(false)
+  extern def self.__off(off : Bool) : Bool = "rt::heap::turn_off({off})"
+
+  # How often there was a search
+  extern def self.count : Int = "rt::heap::runs()"
+
+  # `objects` are those that could be part of a circle, and `freed` is how many were.
+  def self.stat : Hash(Symbol, Int) = {count: count, objects: __objects, freed: __freed}
+  extern def self.__objects : Int = "rt::heap::listed()"
+  extern def self.__freed : Int = "rt::heap::freed()"
 end
 
 # Threads share all objects and take turns. One gives up its turn when it waits: for the

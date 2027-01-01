@@ -189,6 +189,41 @@ impl<K: std::hash::Hash, V> std::hash::Hash for Hash<K, V> {
     }
 }
 
+/// For `heap`: what there is to look at, and weak references
+impl<K, V> Hash<K, V> {
+    pub(crate) fn address(&self) -> (usize, usize) {
+        (Rc::as_ptr(&self.0) as *const () as usize, Rc::strong_count(&self.0))
+    }
+    /// Every reference in it. False if it is being changed.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn look(&self, f: &mut dyn FnMut(Option<&K>, Option<&V>, Option<&Block<K, V>>)) -> bool {
+        let Ok(d) = self.0.data.try_borrow() else { return false };
+        d.index.keys().for_each(|k| f(Some(k), None, None));
+        d.entries.iter().flatten().for_each(|(k, v)| f(Some(k), Some(v), None));
+        match &self.0.default {
+            Some(Default::Value(v)) => f(None, Some(v), None),
+            Some(Default::Block(b)) => f(None, None, Some(b)),
+            None => {}
+        }
+        true
+    }
+}
+pub struct WeakHash<K, V>(std::rc::Weak<Inner<K, V>>);
+impl<K, V> Clone for WeakHash<K, V> {
+    fn clone(&self) -> Self {
+        WeakHash(self.0.clone())
+    }
+}
+impl<K, V> crate::heap::Fade for Hash<K, V> {
+    type Weak = WeakHash<K, V>;
+    fn fade(&self) -> Self::Weak {
+        WeakHash(Rc::downgrade(&self.0))
+    }
+    fn back(w: &Self::Weak) -> Option<Self> {
+        w.0.upgrade().map(Hash)
+    }
+}
+
 pub struct HashIter<K, V> {
     h: Hash<K, V>,
     i: usize,

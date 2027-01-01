@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// A shared, growable list.
-pub struct Array<T>(Rc<RefCell<Vec<T>>>);
+pub struct Array<T>(pub(crate) Rc<RefCell<Vec<T>>>);
 
 impl<T> Clone for Array<T> {
     #[inline]

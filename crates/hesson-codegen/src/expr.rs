@@ -143,7 +143,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
     }
     fn name(&mut self, l: LocalId) -> String {
         if self.names[l].is_none() {
-            let mut base = ident(&self.body.locals[l].name);
+            let mut base = ident(self.body.locals[l].name.trim_start_matches('%'));
             if self.g.fn_bases.contains(&base) {
                 base.push_str("_v");
             }
@@ -190,13 +190,39 @@ impl<'g, 'a> BodyGen<'g, 'a> {
     // ---- statements ----
 
     /// Code that runs `e` for its effects only.
+    /// Is this a few steps that share variables which the program does not know about, and
+    /// that declare no others?
+    fn own_variables(&self, e: &HExpr) -> bool {
+        fn look(b: &BodyGen, e: &HExpr, own: &mut bool, other: &mut bool) {
+            match &e.kind {
+                HKind::Block(v) => v.iter().for_each(|e| look(b, e, own, other)),
+                HKind::SetLocal(l, _) if b.local(*l).name == "%t" && !b.local(*l).hoisted && !b.copy_of(*l) => *own = true,
+                HKind::SetLocal(l, _) if b.local(*l).name == "%t" => {}
+                HKind::SetLocal(..) => *other = true,
+                _ => {}
+            }
+        }
+        let (mut own, mut other) = (false, false);
+        if matches!(e.kind, HKind::Block(_)) {
+            look(self, e, &mut own, &mut other);
+        }
+        own && !other
+    }
+    fn copy_of(&self, l: LocalId) -> bool {
+        self.g.copy(&self.local(l).ty)
+    }
+
     pub fn void(&mut self, e: &HExpr) -> String {
         match &e.kind {
             HKind::Nil | HKind::Bool(_) | HKind::Int(_) | HKind::Float(_) | HKind::Str(_) | HKind::Sym(_) | HKind::Local(_) | HKind::SelfRef => String::new(),
             HKind::Narrow(a, true) | HKind::Some(a) | HKind::Upcast(a) => self.void(a),
             HKind::Block(v) => {
-                let v: Vec<String> = v.iter().map(|e| self.void(e)).filter(|s| !s.is_empty()).collect();
-                v.join("\n")
+                let all: Vec<String> = v.iter().map(|e| {
+                    let s = self.void(e);
+                    // `p a, b` keeps its values in variables of its own, and only until it is done
+                    if v.len() > 1 && self.own_variables(e) { braces(&s) } else { s }
+                }).filter(|s| !s.is_empty()).collect();
+                all.join("\n")
             }
             HKind::If(c, a, b) => {
                 let c = self.val(c);
@@ -372,6 +398,12 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             }
             HKind::New(id, args, block) => {
                 let t = self.g.target(id.unwrap());
+                if matches!(&e.ty, Ty::Con(c, _) if self.g.p.classes[*c].name == "WeakRef") {
+                    // A variable keeps its object, also if this is the last time it is used
+                    args.iter().flatten().for_each(|x| x.walk(&mut |x| if let HKind::Local(l) = &x.kind {
+                        *self.reads.entry(*l).or_default() += 1;
+                    }));
+                }
                 let mut a: Vec<String> = args.iter().flatten().map(|x| self.typed(x)).collect();
                 let head = format!("{}::{}", t.owner.unwrap(), t.ctor.unwrap());
                 self.with_block(block, |_, b| {
@@ -890,11 +922,18 @@ impl<'g, 'a> BodyGen<'g, 'a> {
     fn lambda(&mut self, b: &HBlock, captures: &[LocalId], uses_self: bool, portable: Option<&Ty>) -> String {
         let mut copies = String::new();
         let mut pre = String::new();
+        // Variables that can lead back to this block go where the search for circles finds them
+        let ring = self.g.cycles.block(self.g.p, &Ty::Proc(b.ptys.clone(), Box::new(b.ret.clone()))).filter(|_| portable.is_none());
+        let mut held: Vec<(String, String)> = vec![];
         let old = (self.me.clone(), self.me_ty.clone());
         if let (true, Some((n, _))) = (uses_self, &old.0) {
             pre.push_str(&format!("let this = {n}.clone();\n"));
             copies.push_str("let this = rt::parallel::Carry::carry(&this, m);\n");
             self.me = Some(("this".into(), false));
+            let t = self.me_ty.clone().or_else(|| self.body.self_ty(self.g.p));
+            if let Some(s) = t.zip(ring).and_then(|(t, r)| self.g.tracer(&t, r)) {
+                held.push(("this".into(), s));
+            }
         }
         for l in captures {
             let v = self.local(*l);
@@ -902,6 +941,16 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             if v.boxed || (v.slot && v.hoisted && !v.init_nil) || !self.g.copy(&v.ty) {
                 pre.push_str(&format!("let {n} = {n}.clone();\n"));
                 copies.push_str(&format!("let {n} = rt::parallel::Carry::carry(&{n}, m);\n"));
+                if let Some(r) = ring.filter(|_| v.boxed || !v.slot) {
+                    let s = if !v.boxed {
+                        self.g.tracer(&v.ty, r)
+                    } else if self.g.cycles.shared(self.g.p, &v.ty, r) {
+                        Some(format!("x.trace(t, |x, t| {{\n{}\n}});", self.g.tracer(&v.ty, r).unwrap_or_default()))
+                    } else {
+                        None
+                    };
+                    held.extend(s.map(|s| (n.clone(), s)));
+                }
                 if portable.is_some() {
                     let t = self.local(*l).ty.clone();
                     self.g.carry(&t);
@@ -918,7 +967,13 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         self.frames = frames;
         (self.me, self.me_ty) = old;
         let arrow = if ret == "()" { String::new() } else { format!(" -> {ret}") };
-        let f = format!("Rc::new(move |{}|{arrow} {}) as {ty}", ps.join(", "), braces(&body));
+        let names: String = held.iter().map(|(n, _)| format!("{n}, ")).collect();
+        let body = if held.is_empty() { body } else { format!("let ({names}) = held.get();\n{body}") };
+        let mut f = format!("Rc::new(move |{}|{arrow} {}) as {ty}", ps.join(", "), braces(&body));
+        if !held.is_empty() {
+            let look: Vec<String> = held.iter().enumerate().map(|(i, (_, s))| format!("{{\nlet x = &x.{i};\n{s}\n}}")).collect();
+            f = format!("rt::heap::block(({names}), |x, t| {{\n{}\n}}, move |held| {f})", look.join("\n"));
+        }
         if let Some(of) = portable {
             b.ptys.iter().chain([&b.ret, of]).for_each(|t| self.g.carry(t));
             let gone: Vec<&str> = ps.iter().map(|_| "_").collect();

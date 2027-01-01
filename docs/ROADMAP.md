@@ -140,6 +140,12 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
     - Different versions of a package in one program. Classes are global, so there is one.
 15. **Memory without surprises.** Reference cycles leak today. Add weak references, then
     a way to find or collect cycles.
+    *Done: circles are found and freed while the program runs, as
+    [DESIGN.md](DESIGN.md#a-search-for-circles-only-where-they-can-exist) describes, and there
+    are `WeakRef`, `weak_property` and `GC`.* Still open:
+    - A circle through an object from a crate, such as a callback that the crate keeps.
+    - The search starts after a number of new objects, whatever their size. A few objects with
+      very large lists can wait long for it; `GC.start` helps.
 16. **A real formatter**: `hsn fmt` corrects only indentation today.
 17. **Debugging and profiling**: stack traces with `.hsn` lines, a debugger that steps
     through Hesson code, and profiles that show Hesson method names.
