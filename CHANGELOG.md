@@ -3,9 +3,9 @@
 What changed in each version of Hesson. [STABILITY.md](docs/STABILITY.md) explains what the numbers
 mean.
 
-## Not released yet
+## 0.1.0 (2027-01-02)
 
-This will be 0.1.0, the first version.
+The first version.
 
 - The language: Ruby's syntax with types that the compiler finds by itself, nil checks, unions,
   generics, blocks, exceptions and macros. [REFERENCE.md](docs/REFERENCE.md) describes it.

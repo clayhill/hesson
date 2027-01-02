@@ -70,15 +70,18 @@ moment and with later ones. A newer Hesson can ask for a newer Rust.
 
 ## Making a release
 
-1. Run `python3 scripts/compat.py`, and describe what it finds in the changelog.
+1. Run `python3 scripts/compat.py`, and describe what it finds in the changelog. Changes since the
+   last release go in a section "Not released yet" at the top of it.
 2. Change `version` in `Cargo.toml` and run `cargo build`, which changes `Cargo.lock`.
-3. In `CHANGELOG.md`, give the section "Not released yet" the version and the date.
-4. Empty `tests/changed.txt`, commit, and push the tag:
+3. In `CHANGELOG.md`, replace "Not released yet" by the version and the date, such as
+   `## 0.1.0 (2027-01-02)`.
+4. Empty `tests/changed.txt`, commit and push. Wait for CI.
+5. Start the release workflow by hand on GitHub. It builds `hsn` for all systems and
+   installs the results with the scripts on the website, but publishes nothing.
+6. Push the tag:
 
 ```bash
-git tag v0.1.0 && git push origin main v0.1.0
+git tag v0.1.0 && git push origin v0.1.0
 ```
 
-The release workflow builds `hsn` for all systems and publishes it with the text from the
-changelog. To see whether everything builds first, start that workflow by hand on GitHub; it then
-publishes nothing.
+The same workflow then does it all again, and publishes the files with the text from the changelog.

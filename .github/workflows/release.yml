@@ -1,11 +1,10 @@
 # Builds hsn for every system when a tag such as v0.1.0 is pushed, and publishes the files that
-# site/install.sh and site/install.ps1 download.
+# site/install.sh and site/install.ps1 download. Started by hand, it does all but publishing.
 name: Release
 
 on:
   push:
     tags: ["v*"]
-  # Only builds, to see whether that works
   workflow_dispatch:
 
 permissions:
@@ -30,13 +29,12 @@ jobs:
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v5
-      - name: Check that the tag is the version
-        if: github.ref_type == 'tag'
+      - name: Check the version
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          test "$TAG" = "v$version" || { echo "the tag is $TAG but Cargo.toml says $version"; exit 1; }
+          test -z "$TAG" || test "$TAG" = "v$version" || { echo "the tag is $TAG but Cargo.toml says $version"; exit 1; }
           grep -q "^## $version (" CHANGELOG.md || { echo "CHANGELOG.md has no section for $version with a date"; exit 1; }
       - name: Install Rust
         run: |
@@ -72,27 +70,104 @@ jobs:
           path: out/*
           if-no-files-found: error
 
-  publish:
+  # Everything that will be published, in one place
+  gather:
     needs: build
-    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
           path: files
           merge-multiple: true
+      - name: Checksums and notes
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          awk -v start="## $version (" 'index($0, "## ") == 1 { on = index($0, start) == 1; next } on' CHANGELOG.md \
+            | sed "s#](docs/#](https://github.com/$REPO/blob/v$version/docs/#g" > files/notes.md
+          test -s files/notes.md
+          cd files
+          test "$(ls hsn-* | wc -l)" = 5
+          sha256sum hsn-* > SHA256SUMS
+          cat SHA256SUMS notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: files/*
+
+  # Installs these files with the scripts on the website, from a server that looks like GitHub
+  try:
+    needs: gather
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      HESSON_RELEASES: http://127.0.0.1:8123/releases
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: release
+          path: web/releases/latest/download
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cp site/install.sh site/install.ps1 web/
+      - name: Install and use it
+        if: runner.os != 'Windows'
+        run: |
+          python3 -m http.server 8123 --bind 127.0.0.1 --directory web > /dev/null 2>&1 &
+          for i in 1 2 3 4 5 6 7 8 9 10; do curl -fs http://127.0.0.1:8123/install.sh > /dev/null && break; sleep 1; done
+          curl -fsSL http://127.0.0.1:8123/install.sh | sh
+          export PATH="$HOME/.hesson/bin:$PATH"
+          cd "$RUNNER_TEMP" && hsn new demo && cd demo
+          test "$(hsn run)" = "Hello, Hesson!"
+          hsn test
+          hsn build --release
+      # The PowerShell that every Windows has
+      - name: Install and use it on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $server = Start-Process python -ArgumentList '-m','http.server','8123','--bind','127.0.0.1','--directory','web' -PassThru -WindowStyle Hidden
+          Start-Sleep 5
+          irm http://127.0.0.1:8123/install.ps1 | iex
+          cd $env:RUNNER_TEMP
+          hsn new demo
+          cd demo
+          $said = hsn run
+          if ($said -ne 'Hello, Hesson!') { throw "it said: $said" }
+          hsn test
+          if ($LASTEXITCODE) { exit 1 }
+          hsn build --release
+          if ($LASTEXITCODE) { exit 1 }
+          Stop-Process $server
+
+  publish:
+    needs: [gather, try]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: release
+          path: files
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          awk -v start="## ${TAG#v} (" 'index($0, "## ") == 1 { on = index($0, start) == 1; next } on' CHANGELOG.md > notes.md
           cd files
-          sha256sum hsn-* > SHA256SUMS
-          cat SHA256SUMS
-          gh release create "$TAG" --title "Hesson $TAG" --notes-file ../notes.md --verify-tag hsn-* SHA256SUMS
+          gh release create "$TAG" --title "Hesson $TAG" --notes-file notes.md --verify-tag hsn-* SHA256SUMS
