@@ -1,7 +1,7 @@
 => #<File two.txt> : File
 => ["line\n", "one\ntwo\n"] : Array(String)
 => true : Bool?
-=> "line\nmore\n" : String
+=> ["line", "more"] : Array(String)
 a number
 the same
 a time

@@ -5,7 +5,7 @@ f.puts "two"
 f.close
 [File.read("log.txt"), File.read("two.txt")]
 system("echo more >> log.txt")
-File.read("log.txt")
+File.read("log.txt").split
 r = rand(1_000_000_000); puts "a number"
 s = r; puts "the same"
 t = Time.now; puts "a time"

@@ -382,7 +382,6 @@ fn formatting() {
     assert_eq!(std::fs::read_to_string(&f).unwrap(), "x = 1\n");
 }
 
-/// Two extensions in one Ruby program, and a gem.
 /// Compares with a file, or writes it with `UPDATE=1`.
 fn same(file: &str, got: &str) {
     let file = root().join(file);
@@ -390,6 +389,9 @@ fn same(file: &str, got: &str) {
         std::fs::write(&file, got).unwrap();
     }
     let want = std::fs::read_to_string(&file).unwrap_or_default();
+    if want != got && got.len() < 5000 {
+        println!("--- expected\n{want}--- got\n{got}");
+    }
     assert!(want == got, "{} is not up to date; run `UPDATE=1 cargo test` and look at the changes", file.display());
 }
 
@@ -554,6 +556,7 @@ fn convert() {
     assert!(!ok && out.contains("exists already"), "{out}");
 }
 
+/// Two extensions in one Ruby program, and a gem.
 #[test]
 #[cfg(unix)]
 fn ruby() {
