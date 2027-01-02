@@ -287,6 +287,8 @@ pub struct Program {
     /// This is an extension of Ruby, with this name
     pub ruby: Option<String>,
     pub notes: Vec<crate::notes::Note>,
+    /// Made for `hsn debug`
+    pub debug: bool,
 }
 
 impl Program {

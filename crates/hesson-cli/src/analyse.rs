@@ -6,7 +6,7 @@ use crate::project::Project;
 use crate::report::{at, note, problem};
 use crate::{color, load, rustc};
 use hesson_syntax::{canonical, Diag, SourceMap, Span};
-use hesson_typeck::{check, Failure, Input, Probe};
+use hesson_typeck::{check, Failure, Input, Probe, Watch};
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -68,7 +68,7 @@ pub fn run() {
         let l = load(&entry, if spec { std::slice::from_ref(&entry) } else { &[] }, texts.clone());
         let real = canonical(&entry).ok();
         let file = l.sm.files.iter().position(|f| !f.internal && canonical(Path::new(&f.name)).ok() == real).map(|i| i as u32);
-        (Input { sm: l.sm, prelude: l.prelude, user: l.user, notes: probe.is_none(), probe: probe.and_then(|sure| Some(Probe { file: file?, sure })) }, l.requires)
+        (Input { sm: l.sm, prelude: l.prelude, user: l.user, notes: probe.is_none(), probe: probe.and_then(|sure| Some(Probe { what: Watch::Values(file?), sure })) }, l.requires)
     };
     let (first, requires) = input(None);
     let (p, error) = match check(first) {

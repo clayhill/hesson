@@ -135,6 +135,9 @@ def String(x) : String = x.to_s
 # The lines that led to this method being called
 extern def caller : Array(String) = "rt::stack::calls()"
 
+# Stops at the next statement when the program runs in `hsn debug`, and does nothing otherwise
+extern def debugger : Nil = "rt::debug::debugger()"
+
 def __assert(ok, text : String)
   raise AssertionError.new("assertion failed: #{text}") unless ok
 end
@@ -2319,6 +2322,7 @@ end
 #     pages = urls.map { |url| Thread.new { HTTP.get(url).body } }.map { |t| t.value }
 class Thread(T)
   extern class Job__ = "rt::thread::Job"
+    def inspect : String = "..."
     extern def self.start(work : -> Nil) : Thread::Job__ = "rt::thread::Job::start({work})"
     extern def done? : Bool = "{&self}.is_done()"
     extern def failed? : Bool = "{&self}.has_failed()"
@@ -2329,6 +2333,7 @@ class Thread(T)
 
   # Threads that wait for something that another thread does
   extern class Waiters__ = "rt::thread::Waiters"
+    def inspect : String = "..."
     extern def self.new : Thread::Waiters__ = "rt::thread::Waiters::new()"
     extern def wait(seconds : Float?) : Bool = "{&self}.wait({seconds})"
     extern def wake : Nil = "{&self}.wake()"
@@ -2580,4 +2585,6 @@ class ConditionVariable
     @waiting.wake_all
     self
   end
+
+  def inspect : String = "#<ConditionVariable>"
 end

@@ -12,4 +12,4 @@ mod program;
 mod trace;
 mod unify;
 
-pub use program::{check, Failure, Input, Probe};
+pub use program::{check, Failure, Input, Probe, Watch};

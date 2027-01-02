@@ -1,0 +1,98 @@
+At tests/debug/steps.hsn:19
+  18 |
+> 19 | a = Account.new("Ann", 5)
+  20 | twice do |n|
+There are no variables here
+At tests/debug/steps.hsn:20
+  19 | a = Account.new("Ann", 5)
+> 20 | twice do |n|
+  21 |   m = n * 10
+At tests/debug/steps.hsn:21
+  20 | twice do |n|
+> 21 |   m = n * 10
+  22 |   a.deposit(m)
+a = #<Account @balance=5 @owner="Ann" @log=[]>
+n = 1
+a = #<Account @balance=5 @owner="Ann" @log=[]>
+n = 1
+At tests/debug/steps.hsn:22
+  21 |   m = n * 10
+> 22 |   a.deposit(m)
+  23 | end
+At tests/debug/steps.hsn:21
+  20 | twice do |n|
+> 21 |   m = n * 10
+  22 |   a.deposit(m)
+At tests/debug/steps.hsn:22
+  21 |   m = n * 10
+> 22 |   a.deposit(m)
+  23 | end
+At tests/debug/steps.hsn:24
+  23 | end
+> 24 | [3, 4].each do |x|
+  25 |   a.deposit(x)
+At tests/debug/steps.hsn:25
+  24 | [3, 4].each do |x|
+> 25 |   a.deposit(x)
+  26 | end
+  at tests/debug/steps.hsn:25
+At tests/debug/steps.hsn:7 in Account#deposit
+  6 |   def deposit(amount)
+> 7 |     raise ArgumentError.new("no") unless amount.positive?
+  8 |     @balance += amount
+amount = 3
+@balance = 35
+@owner = "Ann"
+@log = ["in 10", "in 20"]
+35
+I don't know `whatever`; `h` shows what there is
+At tests/debug/steps.hsn:25
+  24 | [3, 4].each do |x|
+> 25 |   a.deposit(x)
+  26 | end
+#<Account @balance=38 @owner="Ann" @log=["in 10", "in 20", "in 3"]>
+It will stop at tests/debug/steps.hsn:7
+Did you mean Account#deposit?
+It will stop at tests/debug/steps.hsn:28
+1  tests/debug/steps.hsn:7
+2  tests/debug/steps.hsn:28
+Breakpoint at tests/debug/steps.hsn:7 in Account#deposit
+  6 |   def deposit(amount)
+> 7 |     raise ArgumentError.new("no") unless amount.positive?
+  8 |     @balance += amount
+It no longer stops at tests/debug/steps.hsn:7
+Breakpoint at tests/debug/steps.hsn:28
+  27 | total = [1, 2].map do |x|
+> 28 |   y = x + a.balance
+  29 |   y * 2
+  22 |   a.deposit(m)
+  23 | end
+  24 | [3, 4].each do |x|
+  25 |   a.deposit(x)
+  26 | end
+  27 | total = [1, 2].map do |x|
+> 28 |   y = x + a.balance
+  29 |   y * 2
+  30 | end
+  31 | debugger
+  32 | puts total.inspect
+  33 | a.deposit(-1)
+Breakpoint at tests/debug/steps.hsn:28
+  27 | total = [1, 2].map do |x|
+> 28 |   y = x + a.balance
+  29 |   y * 2
+There is no variable `y` here; `v` shows all of them
+It no longer stops at tests/debug/steps.hsn:28
+At tests/debug/steps.hsn:32
+  31 | debugger
+> 32 | puts total.inspect
+  33 | a.deposit(-1)
+[86, 88]
+At tests/debug/steps.hsn:33
+  32 | puts total.inspect
+> 33 | a.deposit(-1)
+---
+Unhandled exception: no (ArgumentError)
+  at tests/debug/steps.hsn:7 in Account#deposit
+  at tests/debug/steps.hsn:33
+The program ended with code 1

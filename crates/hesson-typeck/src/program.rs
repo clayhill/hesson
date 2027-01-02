@@ -40,16 +40,25 @@ pub struct Input {
     pub user: Vec<Vec<Expr>>,
     /// Keep the type of every expression
     pub notes: bool,
-    /// Report the values of the statements in this file while the program runs
+    /// Add code to the program that tells what it is doing
     pub probe: Option<Probe>,
 }
 
 #[derive(Clone, Copy)]
 pub struct Probe {
-    pub file: u32,
+    pub what: Watch,
     /// Leave out values whose type is not completely known at that point. Asking for them
     /// makes the checker guess earlier, and in rare programs it then guesses wrong.
     pub sure: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Watch {
+    /// The values of the statements in this file
+    Values(u32),
+    /// Every statement can stop, and show the variables. Without `outer`, a block that is passed
+    /// on shows only its own: `Parallel` does not allow every use of the others
+    Lines { outer: bool },
 }
 
 /// Why a program cannot be compiled, and what is known about it anyway.
@@ -449,6 +458,7 @@ impl Checker {
             wrap_error: self.wrap_error,
             keep_trace: self.keep_trace,
             report: self.report,
+            debug: self.probe.is_some_and(|p| matches!(p.what, Watch::Lines { .. })),
             funcs: self.funcs,
             ruby: None,
             notes,

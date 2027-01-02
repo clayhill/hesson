@@ -1,0 +1,33 @@
+class Account
+  attr_reader :balance
+  def initialize(@owner : String, @balance = 0)
+    @log = [] of String
+  end
+  def deposit(amount)
+    raise ArgumentError.new("no") unless amount.positive?
+    @balance += amount
+    @log << "in #{amount}"
+    self
+  end
+end
+
+def twice
+  yield 1
+  yield 2
+end
+
+a = Account.new("Ann", 5)
+twice do |n|
+  m = n * 10
+  a.deposit(m)
+end
+[3, 4].each do |x|
+  a.deposit(x)
+end
+total = [1, 2].map do |x|
+  y = x + a.balance
+  y * 2
+end
+debugger
+puts total.inspect
+a.deposit(-1)

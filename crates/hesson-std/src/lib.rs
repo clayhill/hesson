@@ -26,6 +26,7 @@ pub mod json;
 mod pattern;
 #[cfg(feature = "regex")]
 pub mod re;
+pub mod debug;
 pub mod stack;
 mod string;
 #[cfg(feature = "ruby")]
@@ -209,6 +210,12 @@ pub fn inspect_enter(id: usize) -> bool {
         }
         fresh
     })
+}
+pub(crate) fn inspecting() -> Vec<usize> {
+    INSPECTING.with(|v| v.borrow().clone())
+}
+pub(crate) fn set_inspecting(all: Vec<usize>) {
+    INSPECTING.with(|v| *v.borrow_mut() = all);
 }
 pub fn inspect_leave() {
     INSPECTING.with(|v| v.borrow_mut().pop());

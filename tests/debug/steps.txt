@@ -1,0 +1,31 @@
+v
+n
+n
+v
+
+n
+n
+n
+n
+n
+w
+s
+v
+balance
+whatever
+fin
+p a
+b Account#deposit
+b deposit
+b 28
+b
+c
+d 1
+c
+l
+c
+p y
+d
+c
+n
+n

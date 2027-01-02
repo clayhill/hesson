@@ -357,6 +357,23 @@ something. `hesson-web` is the checker compiled to WebAssembly. It loads the lib
 file, and gives the same answer as `hsn play` gives for a program that it does not run. A test
 writes `site/play.html` and `site/library.html`, and the website workflow builds the checker.
 
+## `hsn debug`
+
+A debugger such as `lldb` sees the Rust program: variables with other names, objects behind
+counters and cells, and library code between two lines of Hesson. So `hsn debug` does not use
+one. It builds the program with a check before every statement, which asks whether there is a
+breakpoint on that line or somebody is stepping. If so, the program calls `inspect` on the
+variables and sends the text to `hsn`, over a connection on the same computer that only opens
+with a key. This works the same on every system, and shows values as `p` does.
+
+The checker adds these statements while it infers types, because `inspect` is an ordinary
+method that has to be compiled for each type. A block keeps the number of the method call that
+it was written in. That is how "next" knows that the block of `map` belongs to the method, and
+a method that `map` calls does not.
+
+A loop of 30 million rounds with two statements takes 0.6 seconds this way, and 0.2 seconds in
+an ordinary debug build.
+
 ## `hsn repl`
 
 A new line can change the type of a variable from an earlier one: `x = []` is a list of

@@ -74,3 +74,4 @@ end
 Thread.pass
 lock.synchronize { ready = true; changed.signal }
 p waiter.value
+p ConditionVariable.new, Mutex.new

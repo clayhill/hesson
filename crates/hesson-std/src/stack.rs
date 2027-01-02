@@ -56,6 +56,8 @@ pub struct At {
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct Place {
+    /// The number of the file
+    pub number: u32,
     pub file: &'static str,
     pub line: u32,
     /// `Account#pay` or `block in Account#pay`, or nothing for the code outside of methods
@@ -90,7 +92,7 @@ impl At {
             // A call of the library on this line is part of it
             match all.iter().position(|p| p.file == file && p.line == line) {
                 Some(i) => drop(all.drain(..i)),
-                None => all.insert(0, Place { file, line, name: name.into() }),
+                None => all.insert(0, Place { number: f, file, line, name: name.into() }),
             }
         }
         all
@@ -183,7 +185,7 @@ pub(crate) fn follow(text: &str, files: &[&'static str], tables: Lines) -> Vec<P
                 if let (Some((_, c)), Some(true)) = (&mut now, part) {
                     *c = closure;
                 } else {
-                    done(now.replace((Place { file: files[f as usize], line, name: if name == NONE { String::new() } else { name.into() } }, closure)));
+                    done(now.replace((Place { number: f, file: files[f as usize], line, name: if name == NONE { String::new() } else { name.into() } }, closure)));
                 }
                 part = None;
             }

@@ -9,7 +9,7 @@ use hesson_syntax::ast::{Expr, ExprKind as K};
 use hesson_syntax::{parser, Diag, SourceMap};
 use hesson_typeck::hir::{Program, Ty};
 use hesson_typeck::notes::Kind;
-use hesson_typeck::{check, Input, Probe};
+use hesson_typeck::{check, Input, Probe, Watch};
 use rustyline::completion::{Completer, Pair};
 use rustyline::error::ReadlineError;
 use rustyline::history::DefaultHistory;
@@ -75,7 +75,7 @@ pub fn step() {
     let input = |sure: Option<bool>| {
         let (l, last, locals) = load(&lines);
         let file = last.first().map(|e| e.span.file);
-        let probe = sure.and_then(|sure| Some(Probe { file: file?, sure }));
+        let probe = sure.and_then(|sure| Some(Probe { what: Watch::Values(file?), sure }));
         (Input { sm: l.sm, prelude: l.prelude, user: l.user, notes: true, probe }, last, locals)
     };
     // Showing the value must never be the reason that a line does not compile

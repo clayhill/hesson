@@ -124,6 +124,8 @@ pub struct Fx {
     pub retries: Vec<Retries>,
     /// The next expression is a statement, so it may declare variables in place
     stmt: bool,
+    /// Where `hsn debug` could stop last
+    pub line: Option<(u32, usize)>,
     /// The `if` whose missing branch comes next
     gap: Span,
     /// Block calls of the previous attempt, and of this one
@@ -193,6 +195,7 @@ impl Checker {
             exc: vec![],
             retries: vec![],
             stmt: false,
+            line: None,
             gap: Span::default(),
             old_sites: HashMap::new(),
             sites: HashMap::new(),
@@ -735,6 +738,7 @@ impl Checker {
         let mut out = vec![];
         let mut run = |s: &mut Self, fx: &mut Fx| -> R<()> {
             for (i, e) in init.iter().enumerate() {
+                out.extend(s.stop(fx, e.span)?);
                 fx.stmt = true;
                 match s.ex(fx, e, Want::Void) {
                     Err(Stop::Stuck(d)) => {
@@ -751,13 +755,16 @@ impl Checker {
                     return Ok(());
                 }
             }
+            out.extend(s.stop(fx, last.span)?);
             fx.stmt = true;
             let h = s.ex(fx, last, w)?;
             s.note_statement(fx, last, &h);
             out.push(s.probe(fx, last, h)?);
             Ok(())
         };
+        let line = fx.line;
         let r = run(self, fx);
+        fx.line = line;
         fx.path.pop();
         r?;
         if out.len() == 1 {

@@ -27,6 +27,21 @@ pub struct Piece {
     pub methods: Vec<(u32, String)>,
 }
 
+/// What a method is called in a stack trace.
+pub fn label(p: &Program, i: &Inst) -> String {
+    if i.def.as_ref().is_none_or(|d| p.sm.file(p.sm.origin(d.span).file).internal) {
+        return NONE.into();
+    }
+    let owner = i.owner.or(match &i.self_ty {
+        Some(Ty::Con(c, _) | Ty::Exact(c, _)) => Some(*c),
+        _ => None,
+    });
+    match owner.filter(|c| *c != OBJECT) {
+        Some(c) => format!("{}{}{}", p.classes[c].name, if i.on_self { "." } else { "#" }, i.name),
+        None => i.name.clone(),
+    }
+}
+
 /// The name in the tables of a function that is not a method of the program
 const NONE: &str = "-";
 
@@ -156,9 +171,12 @@ fn write(p: &Program, modules: Vec<String>) -> Vec<Piece> {
     }
     let report = p.report.map(|i| (g.target(i).name, g.ty(&Ty::Con(EXCEPTION, vec![]))));
     let mut start = String::new();
+    if p.debug {
+        start.push_str("rt::debug::start();\n");
+    }
     if let (true, Some((_, t))) = (g.parallel, &report) {
         g.carry(&Ty::Con(EXCEPTION, vec![]));
-        start = format!("rt::parallel::exceptions(|e, m| e.downcast_ref::<{t}>().map(|e| Box::new(rt::parallel::Carry::carry(e, m)) as Box<dyn std::any::Any>));\n");
+        start += &format!("rt::parallel::exceptions(|e, m| e.downcast_ref::<{t}>().map(|e| Box::new(rt::parallel::Carry::carry(e, m)) as Box<dyn std::any::Any>));\n");
     }
     if p.ruby.is_some() {
         for b in p.insts.iter().filter(|i| i.name.starts_with("__ruby_")).filter_map(|i| i.body.as_ref()) {
@@ -272,21 +290,6 @@ impl Gen<'_> {
         format!("{base}_{:06x}", h.finish() & 0xff_ffff)
     }
 
-    /// What a method is called in a stack trace.
-    fn label(&self, i: &Inst) -> String {
-        if i.def.as_ref().is_none_or(|d| self.p.sm.file(self.p.sm.origin(d.span).file).internal) {
-            return NONE.into();
-        }
-        let owner = i.owner.or(match &i.self_ty {
-            Some(Ty::Con(c, _) | Ty::Exact(c, _)) => Some(*c),
-            _ => None,
-        });
-        match owner.filter(|c| *c != OBJECT) {
-            Some(c) => format!("{}{}{}", self.p.classes[c].name, if i.on_self { "." } else { "#" }, i.name),
-            None => i.name.clone(),
-        }
-    }
-
     fn inst_module(&self, i: &Inst) -> Module {
         let ts: Vec<&Ty> = i.self_ty.iter().chain(i.args.iter().flatten()).chain(i.block.iter().flat_map(|(p, r)| p.iter().flatten().chain([r]))).chain([&i.ret]).collect();
         self.module(i.def.as_ref().map_or(Span::default(), |d| d.span), &ts)
@@ -382,7 +385,7 @@ impl Gen<'_> {
             attrs.push_str("#[inline]\n");
         }
         let arrow = if ret == "()" { String::new() } else { format!(" -> {ret}") };
-        let label = method(&self.label(i));
+        let label = method(&label(self.p, i));
         let mut f = format!("{label}{attrs}pub fn {}({}){arrow} {{\n{text}\n}}\n", bare(&t.name), params.join(", "));
         if let (Some(c), Some(o)) = (&t.ctor, &t.owner) {
             // Strip `mut` and `&self` from the signature for the constructor

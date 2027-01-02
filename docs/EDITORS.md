@@ -59,3 +59,36 @@ language-servers = ["hesson"]
 ```
 
 `Space k` shows the type, and `gd` goes to the definition. `:format` formats the file.
+
+## Debugging
+
+`hsn debug --dap` speaks the Debug Adapter Protocol, so editors can use
+[the debugger](DEBUGGING.md#the-debugger) too. It takes `program`, `args`, `cwd` and
+`stopOnEntry`. The program cannot read from the keyboard then; for that, use `hsn debug` in a
+terminal.
+
+Neovim, with the [nvim-dap](https://github.com/mfussenegger/nvim-dap) plugin:
+
+```lua
+local dap = require("dap")
+dap.adapters.hesson = { type = "executable", command = "hsn", args = { "debug", "--dap" } }
+dap.configurations.hesson = {
+  { type = "hesson", request = "launch", name = "Debug this file", program = "${file}" },
+}
+```
+
+Helix, below the `[[language]]` part from above:
+
+```toml
+[language.debugger]
+name = "hsn"
+transport = "stdio"
+command = "hsn"
+args = ["debug", "--dap"]
+
+[[language.debugger.templates]]
+name = "file"
+request = "launch"
+completion = [{ name = "file", completion = "filename" }]
+args = { program = "{0}" }
+```

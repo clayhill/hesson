@@ -114,7 +114,13 @@ impl<'g, 'a> BodyGen<'g, 'a> {
 
     pub fn main(mut self) -> String {
         let s = self.void(&self.body.expr);
-        self.hoist(0, s)
+        let s = self.hoist(0, s);
+        self.entered(s)
+    }
+
+    /// The call that `rt::debug::stop` needs to know, for a body where it can stop.
+    fn entered(&self, s: String) -> String {
+        if self.g.p.debug && s.contains("frame__") { format!("let call__ = rt::debug::enter();\nlet frame__ = call__.0;\n{s}") } else { s }
     }
 
     pub fn function(mut self, ret: &Ty) -> String {
@@ -123,7 +129,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         let s = self.hoist(0, s);
         let mut lines = std::mem::take(&mut self.rebind);
         lines.push(s);
-        lines.join("\n")
+        self.entered(lines.join("\n"))
     }
 
     /// Declare a parameter; returns `name: Type` and the plain name.

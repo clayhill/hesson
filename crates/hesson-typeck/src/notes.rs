@@ -2,7 +2,7 @@
 //! defined. Editors and `hsn play` show this.
 use crate::hir::*;
 use crate::infer::Fx;
-use crate::program::{Checker, State, R};
+use crate::program::{Probe, Watch, Checker, State, R};
 use hesson_syntax::ast::{Def, Expr, ExprKind as K};
 use hesson_syntax::Span;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -302,7 +302,7 @@ impl Checker {
 
     /// For `hsn play`: also report the value of a statement when it runs.
     pub fn probe(&mut self, fx: &mut Fx, e: &Expr, h: HExpr) -> R<HExpr> {
-        if self.probe.is_none_or(|p| p.file != e.span.file) || fx.flow.dead {
+        if self.probe.is_none_or(|p| p.what != Watch::Values(e.span.file)) || fx.flow.dead {
             return Ok(h);
         }
         if let K::MultiAssign(ts, _) = &e.kind {
@@ -346,6 +346,49 @@ impl Checker {
         }
         let ty = out.last().unwrap().ty.clone();
         Ok(HExpr { kind: HKind::Block(out), ty, span: sp })
+    }
+
+    /// For `hsn debug`: code that can stop before the statement at `sp` and show the variables.
+    pub fn stop(&mut self, fx: &mut Fx, sp: Span) -> R<Option<HExpr>> {
+        let Some(Probe { what: Watch::Lines { outer }, .. }) = self.probe else { return Ok(None) };
+        let at = self.sm.origin(sp);
+        if fx.flow.dead || self.sm.file(at.file).internal || at.lo == at.hi {
+            return Ok(None);
+        }
+        let here = (at.file, self.sm.line_col(at).0);
+        if fx.line.replace(here) == Some(here) {
+            return Ok(None);
+        }
+        let hx = |kind, ty| HExpr { kind, ty, span: sp };
+        let ext = |tpl: String, args, ty| hx(HKind::Extern { tpl, args, block: None, user: false, item: None }, ty);
+        let mut names: Vec<(LocalId, String)> = vec![];
+        for s in fx.scopes.iter().rev().filter(|s| outer || s.cdepth == fx.cdepth) {
+            for (n, l) in &s.vars {
+                if fx.flow.assigned.contains(l) && !n.starts_with(['%', '_']) && !names.iter().any(|x| x.1 == *n) {
+                    names.push((*l, n.clone()));
+                }
+            }
+        }
+        names.sort();
+        let mut shown: Vec<Expr> = names.into_iter().map(|(_, n)| Expr { kind: K::Ident(n), span: sp }).collect();
+        if let (Some(Ty::Con(c, _) | Ty::Exact(c, _)), false) = (fx.self_ty.clone(), fx.on_self || !outer && fx.cdepth > 0) {
+            shown.extend(self.ivar_names(c).into_iter().filter(|n| !n.contains("__")).map(|n| Expr { kind: K::IVar(n), span: sp }));
+        }
+        let mut out = vec![];
+        for e in shown {
+            let (K::Ident(name) | K::IVar(name)) = &e.kind else { continue };
+            if self.target(fx, &e).is_none_or(|t| matches!(self.shallow(&t), Ty::Void | Ty::Never | Ty::Var(_) | Ty::Meta(_) | Ty::Proc(..)) || self.probe.is_some_and(|p| p.sure) && self.has_vars(&t)) {
+                continue;
+            }
+            let name = ("name".to_string(), hx(HKind::Str(if let K::IVar(n) = &e.kind { format!("@{}", n.trim_start_matches('@')) } else { name.clone() }), Ty::str()));
+            let v = self.val(fx, &e)?;
+            let text = if self.shallow(&v.ty) == Ty::Nil { hx(HKind::Str("nil".into()), Ty::str()) } else { self.make_str(fx, v, true)? };
+            out.push(ext("rt::debug::show({name}, || {text})".into(), vec![name, ("text".into(), text)], Ty::Nil));
+        }
+        out.push(ext("rt::debug::pause()".into(), vec![], Ty::Nil));
+        out.push(hx(HKind::Nil, Ty::Nil));
+        let stop = ext(format!("rt::debug::stop(frame__, {}, {})", here.0, here.1), vec![], Ty::bool());
+        Ok(Some(hx(HKind::If(Box::new(stop), Box::new(hx(HKind::Block(out), Ty::Nil)), Box::new(hx(HKind::Nil, Ty::Nil))), Ty::Nil)))
     }
 
     /// Code that reports `value` for the statement at `sp`.

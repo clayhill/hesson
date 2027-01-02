@@ -3,6 +3,7 @@ mod analyse;
 mod bind;
 mod convert;
 mod cross;
+mod debug;
 mod doc;
 mod gem;
 mod libs;
@@ -40,6 +41,7 @@ Usage: hsn <command> [options]
                         without line numbers; --ruby builds an extension that
                         Ruby can load
   gem [file]            the same extension, packed as a gem
+  debug [file] [args]   run it step by step; --dap is for editors
   check [file]          only report type errors
   test [files]          run *_spec.hsn files
   fmt [files]           format files or directories; --check only reports
@@ -113,7 +115,7 @@ fn real_main() {
     let cmd = args.remove(0);
     // Options after the file name belong to the program that is run
     let mut take = |flag: &str| {
-        let end = if cmd == "run" { args.iter().position(|a| !a.starts_with('-')).unwrap_or(args.len()) } else { args.len() };
+        let end = if cmd == "run" || cmd == "debug" { args.iter().position(|a| !a.starts_with('-')).unwrap_or(args.len()) } else { args.len() };
         args[..end].iter().position(|a| a == flag).map(|i| args.remove(i)).is_some()
     };
     let release = take("--release");
@@ -121,6 +123,9 @@ fn real_main() {
     let as_lib = cmd == "new" && take("--lib");
     if cmd != "fmt" && cmd != "play" && take("--locked") {
         packages::LOCKED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    if cmd == "debug" && take("--dap") {
+        debug::serve();
     }
     let no_open = cmd == "play" && take("--no-open");
     let of_library = cmd == "doc" && take("--library");
@@ -149,7 +154,7 @@ fn real_main() {
         };
         return packages::add(packages::Add { name, git, path, version: version.or(at), pick, features });
     }
-    if cmd != "run" || args.first().is_some_and(|a| a.starts_with('-')) {
+    if cmd != "run" && cmd != "debug" || args.first().is_some_and(|a| a.starts_with('-')) {
         if let Some(a) = args.iter().find(|a| a.starts_with('-') && *a != "-o" && !(cmd == "fmt" && *a == "-") && !(cmd == "repl" && *a == repl::STEP) && !(cmd.starts_with('-'))) {
             fail(format!("unknown option `{a}`"));
         }
@@ -159,7 +164,7 @@ fn real_main() {
             Some(n) => project::create(n, as_lib),
             None => fail("usage: hsn new <name>"),
         },
-        "run" => {
+        "run" | "debug" => {
             let is_file = args.first().is_some_and(|a| a.ends_with(".hsn"));
             // In a project it is an argument of the program
             let project = project::find_root(&std::env::current_dir().unwrap()).is_some();
@@ -171,6 +176,9 @@ fn real_main() {
             let entry = entry(file);
             if own && !entry.ends_with("src/main.hsn") {
                 fail("this is a package for other projects, without a src/main.hsn to run; `hsn test` runs its specs");
+            }
+            if cmd == "debug" {
+                debug::run(&entry, &args);
             }
             let bin = compile(Project::of(&entry), &entry, release, false);
             launch(&bin, &args)

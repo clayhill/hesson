@@ -57,3 +57,54 @@ things are different:
 Raising and rescuing an exception takes 30 to 100 µs, and about a third of that is for the
 backtrace. It is fine for errors, but in a loop that runs a million times, use `to_i?`, `fetch`
 with a default, or another method that does not raise.
+
+## The debugger
+
+`hsn debug` runs a program step by step:
+
+```
+$ hsn debug stock.hsn
+At stock.hsn:17
+  16 |
+> 17 | order(Stock.new, %w[pen ink])
+(debug) b Stock#take
+It will stop at stock.hsn:7
+(debug) c
+Breakpoint at stock.hsn:7 in Stock#take
+  6 |   def take(name)
+> 7 |     @items[name] -= 1
+  8 |   end
+(debug) v
+name = "pen"
+@items = {"pen" => 2}
+```
+
+| Command | What it does |
+| --- | --- |
+| `s` | go to the next statement, also in a method that is called |
+| `n` | go to the next statement in this method, or in a block that belongs to it |
+| `fin` | go on until this method returns |
+| `c` | go on until a breakpoint |
+| `b 12`, `b shop.hsn:12`, `b Shop#add` | set a breakpoint; `b` lists them and `d 1` removes the first |
+| `v` | show all variables, and `p name` or just `name` shows one |
+| `w` | show the calls that led here |
+| `l` | show more of the code |
+| `q` | stop the program |
+
+Enter does the last command again. What comes after the file name goes to the program, as with
+`hsn run`.
+
+You can also write `debugger` in the program. It stops at the statement after it, and does
+nothing when the program does not run in the debugger.
+
+Neovim and Helix can set breakpoints and step through the program in their own windows;
+[EDITORS.md](EDITORS.md#debugging) has the settings.
+
+What it cannot do:
+
+- Work out an expression such as `items.size * 2`, or stop only when a condition is true.
+  `debugger if items.size > 3` in the program does the latter.
+- Show the variables of a method further up in the calls.
+- Stop where an exception is raised. Put a breakpoint on the line that the stack trace gives.
+- Stop in a method that nothing calls, because Hesson leaves it out.
+- Debug a Ruby extension, or an optimised program.
