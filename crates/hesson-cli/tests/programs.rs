@@ -90,7 +90,7 @@ fn project() {
     }
     // Each file is a Rust module, and an exception still names the right line
     std::fs::write(demo.join("src/greeter.hsn"), greeter.replace("    \"Hello", "    raise \"no name\" if name.size > 3\n    \"Hello")).unwrap();
-    assert_eq!(run(), ("Unhandled exception: no name (RuntimeError)\n  at src/greeter.hsn:8\n".into(), false));
+    assert_eq!(run(), ("Unhandled exception: no name (RuntimeError)\n  at src/greeter.hsn:8 in Greeter#greeting\n  at src/main.hsn:3\n".into(), false));
     std::fs::write(demo.join("src/greeter.hsn"), &greeter).unwrap();
 
     // A local crate as a dependency, with a path relative to the project

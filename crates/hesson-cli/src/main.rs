@@ -36,8 +36,9 @@ Usage: hsn <command> [options]
   run [file] [args]     compile and run a file, or the current project
   build [file]          compile; -o <path> copies the program there,
                         --target <system> builds for another one: linux, linux-arm,
-                        windows, mac or mac-intel; --ruby builds an extension
-                        that Ruby can load
+                        windows, mac or mac-intel; --strip makes a smaller file
+                        without line numbers; --ruby builds an extension that
+                        Ruby can load
   gem [file]            the same extension, packed as a gem
   check [file]          only report type errors
   test [files]          run *_spec.hsn files
@@ -124,6 +125,7 @@ fn real_main() {
     let no_open = cmd == "play" && take("--no-open");
     let of_library = cmd == "doc" && take("--library");
     let ruby = cmd == "build" && take("--ruby");
+    let strip = cmd == "build" && take("--strip");
     let target = args.iter().position(|a| matches!(cmd.as_str(), "build" | "gem") && (a == "--target" || a.starts_with("--target="))).map(|i| {
         let a = args.remove(i);
         let name = a.strip_prefix("--target=").map(String::from).or_else(|| (i < args.len()).then(|| args.remove(i)));
@@ -170,7 +172,7 @@ fn real_main() {
             if own && !entry.ends_with("src/main.hsn") {
                 fail("this is a package for other projects, without a src/main.hsn to run; `hsn test` runs its specs");
             }
-            let bin = compile(&entry, release, None);
+            let bin = compile(Project::of(&entry), &entry, release, false);
             launch(&bin, &args)
         }
         "build" => {
@@ -183,7 +185,10 @@ fn real_main() {
                 println!("Built {to}");
                 return offer.show();
             }
-            let bin = compile(&entry, release, target);
+            if strip && !release {
+                fail("`--strip` goes with `--release`");
+            }
+            let bin = compile(Project { triple: target, ..Project::of(&entry) }, &entry, release, strip);
             match out {
                 Some(o) => {
                     if let Err(e) = std::fs::copy(&bin, &o) {
@@ -243,7 +248,10 @@ fn real_main() {
         "version" | "--version" | "-V" => println!("hsn {}", env!("CARGO_PKG_VERSION")),
         // `hsn file.hsn` is short for `hsn run file.hsn`
         f if f.ends_with(".hsn") => {
-            let bin = compile(&entry(Some(cmd)), release, None);
+            let bin = {
+                let entry = entry(Some(cmd));
+                compile(Project::of(&entry), &entry, release, false)
+            };
             launch(&bin, &args)
         }
         c => fail(format!("unknown command `{c}`; run `hsn help`")),
@@ -421,13 +429,13 @@ fn analyse(entry: &Path, specs: &[PathBuf]) -> Program {
     }
 }
 
-fn compile(entry: &Path, release: bool, target: Option<String>) -> PathBuf {
-    let pr = Project { triple: target, ..Project::of(entry) };
+fn compile(pr: Project, entry: &Path, release: bool, strip: bool) -> PathBuf {
+    let pr = if strip { pr.stripped() } else { pr };
     if let Some(bin) = stamp::fresh(&pr, release) {
         return bin;
     }
     let p = analyse(entry, &[]);
-    let bin = rustc::build(Project { triple: pr.triple.clone(), ..Project::of(entry) }, &p, release);
+    let bin = rustc::build(pr.clone(), &p, release);
     stamp::save(&pr, &p.sm, release);
     bin
 }

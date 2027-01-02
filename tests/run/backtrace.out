@@ -1,0 +1,16 @@
+tests/run/backtrace.hsn:8:in `Shop::Order#check': bad 4 (RuntimeError)
+	from tests/run/backtrace.hsn:5:in `Shop::Order#initialize'
+	from tests/run/backtrace.hsn:11:in `Shop::Order.build'
+	from tests/run/backtrace.hsn:24:in `block in guarded'
+	from tests/run/backtrace.hsn:18:in `twice'
+	from tests/run/backtrace.hsn:23:in `guarded'
+	from tests/run/backtrace.hsn:44
+["tests/run/backtrace.hsn:8:in `Shop::Order#check'", "tests/run/backtrace.hsn:5:in `Shop::Order#initialize'", "tests/run/backtrace.hsn:11:in `Shop::Order.build'", "tests/run/backtrace.hsn:24:in `block in guarded'", "tests/run/backtrace.hsn:18:in `twice'", "tests/run/backtrace.hsn:23:in `guarded'", "tests/run/backtrace.hsn:44"]
+nil
+tests/run/backtrace.hsn:35:in `block in finder': index 7 is outside an array of size 2 (IndexError)
+	from tests/run/backtrace.hsn:32:in `finder'
+	from tests/run/backtrace.hsn:51
+tests/run/backtrace.hsn:56:in `block in lam': divided by 0 (ZeroDivisionError)
+	from tests/run/backtrace.hsn:59
+["tests/run/backtrace.hsn:64"]
+tests/run/backtrace.hsn:67: the result does not fit in 64 bits (OverflowError)

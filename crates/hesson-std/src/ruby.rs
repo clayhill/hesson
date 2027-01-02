@@ -8,7 +8,8 @@
 //! Nearly every function of Ruby may let another thread have the GVL for a while. So a thread
 //! can have the turn and wait for the GVL, and for that reason nobody may do the opposite:
 //! [`take_turn`] gives up the GVL if it has to wait.
-use crate::error::{attempt, error, resume, Failure, Lines, Report};
+use crate::error::{attempt, error, resume, Failure, Report};
+use crate::stack::Lines;
 use crate::thread::{adopt, guest, Moved, Sleeper, World};
 use crate::{Array, Hash, Range, Str, Sym};
 use std::any::Any;
@@ -969,17 +970,19 @@ fn end(r: std::thread::Result<Value>, method: Option<&Method>) -> End {
     }
 }
 
-/// The exception as a Ruby one, with the line in the Hesson file at the top of its backtrace.
+/// The exception as a Ruby one, with the lines in the Hesson files at the top of its backtrace.
 fn exception(f: &Failure) -> Value {
     let (class, message, at) = f.parts();
     let class = TABLE.with_it(|t| t.classes.get(&class).copied()).unwrap_or_else(|| known_error(&class));
     protect(|| unsafe {
         let s = text(&message);
         let e = rb_funcallv(class, id("new"), 1, &s);
-        if let Some((file, line)) = at {
+        if !at.is_empty() {
             let list = rb_make_backtrace();
-            let first = text(&format!("{file}:{line}"));
-            rb_funcallv(list, id("unshift"), 1, &first);
+            for line in at.iter().rev() {
+                let line = text(line);
+                rb_funcallv(list, id("unshift"), 1, &line);
+            }
             rb_funcallv(e, id("set_backtrace"), 1, &list);
         }
         e

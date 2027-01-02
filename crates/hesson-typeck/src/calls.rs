@@ -404,7 +404,8 @@ impl Checker {
         if self.wrap_error.is_some() {
             return Ok(());
         }
-        for (name, args) in [("__wrap_error", vec![Ty::str(), Ty::str()]), ("__report", vec![Ty::Con(EXCEPTION, vec![])])] {
+        let trace = self.classes.iter().position(|c| c.name == "Trace__").unwrap();
+        for (name, args) in [("__keep_trace", vec![Ty::Con(EXCEPTION, vec![]), Ty::Con(trace, vec![])]), ("__wrap_error", vec![Ty::str(), Ty::str()]), ("__report", vec![Ty::Con(EXCEPTION, vec![])])] {
             let d = self.funcs[name][0].clone();
             let mut tenv = HashMap::new();
             let ret = self.resolve_type(d.ret.as_ref().unwrap(), "", &mut tenv, false)?;
@@ -420,7 +421,11 @@ impl Checker {
                 body: None,
                 def: Some(d),
             }, HashMap::new(), String::new(), Span::default());
-            if name == "__report" { self.report = Some(id) } else { self.wrap_error = Some(id) }
+            match name {
+                "__report" => self.report = Some(id),
+                "__wrap_error" => self.wrap_error = Some(id),
+                _ => self.keep_trace = Some(id),
+            }
             self.infer_inst(id)?;
         }
         Ok(())

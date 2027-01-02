@@ -1,34 +1,12 @@
 //! Exceptions are Rust unwinds that carry a Hesson object.
+use crate::stack::{self, At, Lines};
 use crate::Str;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe, Location};
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::OnceLock;
 
 type Payload = Box<dyn Any + Send>;
-
-/// Per generated file, by its name without `.rs`: a line, and the file and line it came from.
-pub type Lines = &'static [(&'static str, &'static [(u32, u32, u32)])];
-
-/// A place in the generated code.
-#[derive(Clone, Copy)]
-pub struct At(&'static str, u32);
-
-impl At {
-    #[track_caller]
-    fn caller() -> At {
-        let l = Location::caller();
-        At(l.file(), l.line())
-    }
-
-    fn source(self, files: &[&'static str], lines: Lines) -> Option<(&'static str, u32)> {
-        let name = self.0.rsplit(['/', '\\']).next()?.strip_suffix(".rs")?;
-        let lines = lines.iter().find(|l| l.0 == name)?.1;
-        let (_, f, l) = *lines.get(lines.partition_point(|l| l.0 <= self.1).checked_sub(1)?)?;
-        // Library code has line 0
-        (l > 0).then(|| (files[f as usize], l))
-    }
-}
 
 struct Raised {
     value: Box<dyn Any>,
@@ -57,16 +35,16 @@ enum What {
 impl Failure {
     pub fn again(&self) -> Failure {
         Failure(match &self.0 {
-            What::Raised(r) => What::Raised(Raised { value: (r.copy)(&*r.value), ..*r }),
-            What::Native(n) => What::Native(Native { msg: n.msg.clone(), ..*n }),
+            What::Raised(r) => What::Raised(Raised { value: (r.copy)(&*r.value), copy: r.copy, at: r.at.clone() }),
+            What::Native(n) => What::Native(Native { kind: n.kind, msg: n.msg.clone(), at: n.at.clone() }),
         })
     }
     /// A copy that shares no objects with this one
     pub fn separate(self) -> Failure {
         match &self.0 {
             What::Raised(r) => match crate::parallel::exception(&*r.value) {
-                Some(value) => Failure(What::Raised(Raised { value, ..*r })),
-                None => Failure(What::Native(Native { kind: "RuntimeError", msg: describe(&self), at: r.at })),
+                Some(value) => Failure(What::Raised(Raised { value, copy: r.copy, at: r.at.clone() })),
+                None => Failure(What::Native(Native { kind: "RuntimeError", msg: text(&self), at: r.at.clone() })),
             },
             What::Native(_) => self,
         }
@@ -80,7 +58,7 @@ impl Failure {
 }
 
 pub(crate) type Report = fn(&dyn Any) -> Option<String>;
-static PROGRAM: OnceLock<(&'static [&'static str], Lines, Report)> = OnceLock::new();
+static REPORT: OnceLock<Report> = OnceLock::new();
 
 #[cfg(feature = "ruby")]
 pub(crate) fn caught(p: Payload) -> Caught {
@@ -95,15 +73,10 @@ impl Failure {
             What::Raised(_) => "",
         }
     }
-    /// Class, message, and the file and line
-    pub fn parts(&self) -> (String, String, Option<(&'static str, u32)>) {
-        let text = describe(self);
-        let (at, first) = match &self.0 {
-            What::Raised(r) => (r.at, text),
-            What::Native(n) => (n.at, format!("{} ({})", n.msg, n.kind)),
-        };
-        let at = PROGRAM.get().and_then(|p| at.source(p.0, p.1));
-        let first = at.and_then(|(f, l)| first.strip_suffix(&format!("\n  at {f}:{l}")).map(String::from)).unwrap_or(first);
+    /// Class, message, and the lines that led to it
+    pub fn parts(&self) -> (String, String, Vec<String>) {
+        let first = text(self);
+        let at = place(self).places().iter().map(stack::Place::ruby).collect();
         match first.strip_suffix(')').and_then(|t| t.rsplit_once('(')) {
             Some((m, class)) => (class.into(), m.trim_end().into(), at),
             None => ("StandardError".into(), first, at),
@@ -111,20 +84,26 @@ impl Failure {
     }
 }
 
-/// The message and class of an exception, and where it was raised.
-pub(crate) fn describe(f: &Failure) -> String {
-    let program = PROGRAM.get();
-    let (text, at) = match &f.0 {
+/// The message and class of an exception.
+fn text(f: &Failure) -> String {
+    match &f.0 {
         What::Raised(r) => {
-            let text = catch_unwind(AssertUnwindSafe(|| program?.2(&*r.value)));
-            (text.ok().flatten().unwrap_or_else(|| "exception".into()), r.at)
+            let text = catch_unwind(AssertUnwindSafe(|| REPORT.get()?(&*r.value)));
+            text.ok().flatten().unwrap_or_else(|| "exception".into())
         }
-        What::Native(n) => (format!("{} ({})", n.msg, n.kind), n.at),
-    };
-    match program.and_then(|p| at.source(p.0, p.1)) {
-        Some((file, line)) => format!("{text}\n  at {file}:{line}"),
-        None => text,
+        What::Native(n) => format!("{} ({})", n.msg, n.kind),
     }
+}
+fn place(f: &Failure) -> &At {
+    match &f.0 {
+        What::Raised(r) => &r.at,
+        What::Native(n) => &n.at,
+    }
+}
+
+/// The message and class of an exception, and the calls that led to it.
+pub(crate) fn describe(f: &Failure) -> String {
+    text(f) + &place(f).show()
 }
 
 /// `break` or `return` leaving a closure.
@@ -137,7 +116,7 @@ pub const BREAK: u8 = 0;
 pub const RETURN: u8 = 1;
 
 thread_local! {
-    static LAST_PANIC: RefCell<(String, At)> = const { RefCell::new((String::new(), At("", 0))) };
+    static LAST_PANIC: RefCell<(String, At)> = const { RefCell::new((String::new(), At::NOWHERE)) };
     /// A block can run on another thread than the one it comes from, so these never repeat
     static NEXT_ID: Cell<u64> = Cell::new((crate::thread::id() as u64) << 40);
 }
@@ -224,7 +203,7 @@ impl Caught {
             Ok(r) => What::Raised(*r),
             Err(p) => What::Native(match p.downcast::<Native>() {
                 Ok(n) => *n,
-                Err(p) if p.is::<Leaving>() => Native { kind: "ThreadError", msg: "`break` and `return` cannot leave a thread".into(), at: At("", 0) },
+                Err(p) if p.is::<Leaving>() => Native { kind: "ThreadError", msg: "`break` and `return` cannot leave a thread".into(), at: At::NOWHERE },
                 Err(p) => {
                     let (kind, msg, at) = panic_text(&p);
                     Native { kind, msg, at }
@@ -237,7 +216,7 @@ impl Caught {
     pub fn exception<E: 'static>(self, wrap: impl FnOnce(Str, Str) -> E) -> (E, At) {
         let p = match self.0.downcast::<Raised>() {
             Ok(r) => {
-                let at = r.at;
+                let at = r.at.clone();
                 match r.value.downcast::<E>() {
                     Ok(e) => return (*e, at),
                     Err(_) => unreachable!("only exceptions are raised"),
@@ -246,7 +225,7 @@ impl Caught {
             Err(p) => p,
         };
         let (kind, msg, at) = match p.downcast_ref::<Native>() {
-            Some(n) => (n.kind, n.msg.clone(), n.at),
+            Some(n) => (n.kind, n.msg.clone(), n.at.clone()),
             None => panic_text(&p),
         };
         (wrap(Str::from(kind), Str::from(msg)), at)
@@ -289,9 +268,10 @@ impl Escape {
 pub(crate) struct Exit(pub i32);
 
 pub(crate) fn prepare(files: &'static [&'static str], lines: Lines, report: Report) {
-    let _ = PROGRAM.set((files, lines, report));
+    let _ = stack::SOURCE.set((files, lines));
+    let _ = REPORT.set(report);
     std::panic::set_hook(Box::new(|info| {
-        let at = info.location().map_or(At("", 0), |l| At(l.file(), l.line()));
+        let at = info.location().map_or(At::NOWHERE, At::new);
         LAST_PANIC.with(|l| *l.borrow_mut() = (info.payload_as_str().unwrap_or("panic").to_string(), at));
     }));
 }
@@ -301,6 +281,7 @@ pub fn run(main: fn(), files: &'static [&'static str], lines: Lines, report: Rep
     prepare(files, lines, report);
     // Recursive code needs far more stack than the default 8 MB; it is only reserved, not used
     let t = std::thread::Builder::new().stack_size(1 << 30).spawn(move || {
+        stack::begin();
         crate::thread::id();
         let r = attempt(main);
         crate::thread::end();

@@ -4,7 +4,7 @@ use crate::hir::*;
 use hesson_syntax::{Diag, Span};
 
 /// Rust types behind library classes that hold data. They implement `Carry` in the runtime.
-const DATA: &[&str] = &["rt::json::Json", "rt::re::Regexp"];
+const DATA: &[&str] = &["rt::json::Json", "rt::re::Regexp", "rt::At"];
 
 /// Methods that change a list, hash or other collection. Most of the others end in `!` or `=`.
 const CHANGES: &[&str] = &["<<", "push", "append", "unshift", "prepend", "insert", "[]=", "store", "add", "delete", "delete_at", "delete_if", "clear", "concat", "pop", "shift", "update"];

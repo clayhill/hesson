@@ -3,15 +3,32 @@ use hesson_syntax::{SourceMap, Span};
 
 const OPEN: char = '\u{E000}';
 const CLOSE: char = '\u{E001}';
+const NAME: char = '\u{E002}';
+
+/// Text that gives the name of the method that starts on this line.
+pub fn method(name: &str) -> String {
+    format!("{NAME}{name}{CLOSE}")
+}
+
+/// Generated code, and where it came from
+#[derive(Default)]
+pub struct Laid {
+    pub rust: String,
+    /// Rust line, file and source line
+    pub lines: Vec<(u32, u32, u32)>,
+    /// Rust line and name
+    pub methods: Vec<(u32, String)>,
+}
 
 /// Text that records where the following code came from.
 pub fn mark(s: Span) -> String {
     format!("{OPEN}{}:{}{CLOSE}", s.file, s.lo)
 }
 
-pub fn layout(src: &str, sm: &SourceMap) -> (String, Vec<(u32, u32, u32)>) {
+pub fn layout(src: &str, sm: &SourceMap) -> Laid {
     let mut out = String::with_capacity(src.len() * 2);
     let mut lines: Vec<(u32, u32, u32)> = vec![];
+    let mut methods: Vec<(u32, String)> = vec![];
     let mut depth = 0i32;
     let mut n = 0u32;
     let mut blank = true;
@@ -20,6 +37,12 @@ pub fn layout(src: &str, sm: &SourceMap) -> (String, Vec<(u32, u32, u32)>) {
         let mut text = String::new();
         let mut pos = None;
         let mut rest = line;
+        if let Some((name, r)) = rest.strip_prefix(NAME).and_then(|r| r.split_once(CLOSE)) {
+            if methods.last().is_none_or(|m| m.1 != name) {
+                methods.push((n + 1, name.into()));
+            }
+            rest = r;
+        }
         while let Some(i) = rest.find(OPEN) {
             text.push_str(&rest[..i]);
             let j = rest.find(CLOSE).unwrap();
@@ -54,7 +77,7 @@ pub fn layout(src: &str, sm: &SourceMap) -> (String, Vec<(u32, u32, u32)>) {
         out.push('\n');
         depth = (depth + delta).max(0);
     }
-    (out, lines)
+    Laid { rust: out, lines, methods }
 }
 
 /// Net bracket nesting of a line, and how many brackets it closes first.

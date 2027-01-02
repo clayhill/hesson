@@ -564,7 +564,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                 if let HKind::Local(l) = v.kind {
                     if self.local(l).name == "__exc" {
                         let n = self.name(l);
-                        return format!("rt::raise_at({n}.clone(), {n}_line)");
+                        return format!("rt::raise_at({n}.clone(), {n}_line.clone())");
                     }
                 }
                 format!("rt::raise({})", self.val(v))
@@ -809,6 +809,14 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         (ps, pre)
     }
 
+    /// The body of a block in braces. If it is on other lines than the call, then also in Rust,
+    /// because a Rust line stands for one line of the program.
+    fn lines(&self, b: &HBlock, body: &str) -> String {
+        let line = |s| self.g.p.sm.line_col(self.g.p.sm.origin(s)).0;
+        let first = if let HKind::Block(v) = &b.body.kind { v.first().map_or(b.span, |e| e.span) } else { b.body.span };
+        if body.is_empty() || line(first) == line(b.span) { braces(body) } else { format!("{{\n{body}\n}}") }
+    }
+
     /// Give the body of a block its own `self`, if it has one. Returns the one around it.
     fn enter_self(&mut self, b: &HBlock) -> (Option<(String, bool)>, Option<Ty>) {
         let old = (self.me.clone(), self.me_ty.clone());
@@ -851,7 +859,8 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         let body = pre + &self.hoist(b.scope, body);
         let Some(Frame::Closure { returns, breaks, .. }) = self.frames.pop() else { unreachable!() };
         let arrow = if ret == "()" { String::new() } else { format!(" -> {ret}") };
-        let s = call(self, Some(format!("|{}|{arrow} {}", ps.join(", "), braces(&body))));
+        let code = self.lines(b, &body);
+        let s = call(self, Some(format!("|{}|{arrow} {code}", ps.join(", "))));
         if !returns && !breaks {
             return s;
         }
@@ -969,7 +978,8 @@ impl<'g, 'a> BodyGen<'g, 'a> {
         let arrow = if ret == "()" { String::new() } else { format!(" -> {ret}") };
         let names: String = held.iter().map(|(n, _)| format!("{n}, ")).collect();
         let body = if held.is_empty() { body } else { format!("let ({names}) = held.get();\n{body}") };
-        let mut f = format!("Rc::new(move |{}|{arrow} {}) as {ty}", ps.join(", "), braces(&body));
+        let code = self.lines(b, &body);
+        let mut f = format!("Rc::new(move |{}|{arrow} {code}) as {ty}", ps.join(", "));
         if !held.is_empty() {
             let look: Vec<String> = held.iter().enumerate().map(|(i, (_, s))| format!("{{\nlet x = &x.{i};\n{s}\n}}")).collect();
             f = format!("rt::heap::block(({names}), |x, t| {{\n{}\n}}, move |held| {f})", look.join("\n"));
@@ -1125,6 +1135,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
             s.declared.insert(*exc);
             let et = s.g.ty(&Ty::Con(EXCEPTION, vec![]));
             let wrap = s.g.target(s.g.p.wrap_error.unwrap()).name;
+            let keep = s.g.target(s.g.p.keep_trace.unwrap()).name;
             let h = run(s, h);
             let arms = match arms {
                 None => format!("Ok(v) => {{\n{ok}\n}}\n"),
@@ -1132,7 +1143,7 @@ impl<'g, 'a> BodyGen<'g, 'a> {
                     if p.contains("Value") { format!("Ok(rt::Flow::Value(v)) => {{\n{ok}\n}}\n") } else if p == "_" { "Ok(_) => unreachable!(),\n".into() } else { format!("Ok({p}) => {x},\n") }
                 }).collect(),
             };
-            format!("match {head} {{\n{arms}Err(caught{caught}) => {{\nlet ({n}, {n}_line) = caught{caught}.exception::<{et}>({wrap});\n{h}\n}}\n}}")
+            format!("match {head} {{\n{arms}Err(caught{caught}) => {{\nlet ({n}, {n}_line) = caught{caught}.exception::<{et}>({wrap});\n{keep}({n}.clone(), {n}_line.clone());\n{h}\n}}\n}}")
         };
         let rescued = |s: &mut Self| -> String {
             if !retry {

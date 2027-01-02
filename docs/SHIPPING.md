@@ -7,7 +7,13 @@ Hesson nor Rust.
 hsn build --release -o count count.hsn
 ```
 
-A small program is around 340 kB on a Mac.
+A small program is around 550 kB on a Mac and 1.4 MB for Linux. A good part of that is the
+names and line numbers for [stack traces](DEBUGGING.md#in-a-program-you-give-away). Without
+them it is 400 and 530 kB:
+
+```bash
+hsn build --release --strip -o count count.hsn
+```
 
 ## Other systems
 

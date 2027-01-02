@@ -1,0 +1,71 @@
+module Shop
+  class Order
+    LIMIT = 3
+    def initialize(n)
+      check(n)
+    end
+    def check(n)
+      raise "bad #{n}" if n > LIMIT
+    end
+    def self.build(n)
+      new(n)
+    end
+  end
+end
+
+def twice
+  yield 1
+  yield 2
+end
+
+def guarded(n)
+  begin
+    twice do |x|
+      Shop::Order.build(x + n)
+    end
+  ensure
+    print ""
+  end
+end
+
+def finder(list)
+  list.map do |x|
+    begin
+      [1, 2].each { |y| return y if y * x > 100 }
+      list[x]
+    rescue KeyError
+      0
+    end
+  end
+  3
+end
+
+begin
+  guarded(2)
+rescue => e
+  puts e.full_message
+  puts e.backtrace.inspect
+end
+puts RuntimeError.new("x").backtrace.inspect
+begin
+  finder([1, 7])
+rescue => e
+  puts e.full_message
+end
+def lam
+  ->(x : Int) { 10 / x }
+end
+begin
+  lam.call(0)
+rescue => e
+  puts e.full_message
+end
+def who = caller
+puts who.inspect
+[3].each_with_index do |x, i|
+  begin
+    9223372036854775807 + x
+  rescue => e
+    puts e.full_message
+  end
+end

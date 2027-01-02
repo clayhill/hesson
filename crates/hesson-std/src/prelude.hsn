@@ -132,6 +132,9 @@ def Float(text : String) : Float = text.strip.to_f? || raise ArgumentError.new("
 def Float(x) : Float = x.to_f
 def String(x) : String = x.to_s
 
+# The lines that led to this method being called
+extern def caller : Array(String) = "rt::stack::calls()"
+
 def __assert(ok, text : String)
   raise AssertionError.new("assertion failed: #{text}") unless ok
 end
@@ -1725,8 +1728,13 @@ end
 
 # ---- exceptions ----
 
+extern class Trace__ = "rt::At"
+  extern def lines : Array(String) = "{&self}.list()"
+end
+
 class Exception
   @message : String
+  @trace__ : Trace__?
 
   def initialize(message : String = "")
     @message = message
@@ -1736,8 +1744,26 @@ class Exception
     @message.empty? ? self.class.name : @message
   end
 
+  # The lines that led to this exception, or nil if it was not raised yet
+  def backtrace : Array(String)? = @trace__&.lines
+
+  # The message with the class and the backtrace, as an uncaught exception shows it
+  def full_message : String
+    lines = backtrace || [] of String
+    head = "#{message} (#{self.class})"
+    lines.empty? ? head : "#{lines.first}: #{head}#{lines.drop(1).map { |l| "\n\tfrom #{l}" }.join}"
+  end
+
+  def __trace=(trace : Trace__)
+    @trace__ = trace
+  end
+
   def to_s : String = message
   def inspect : String = "#<#{self.class}: #{message}>"
+end
+
+def __keep_trace(e : Exception, trace : Trace__) : Nil
+  e.__trace = trace
 end
 
 class StandardError < Exception

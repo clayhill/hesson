@@ -645,6 +645,7 @@ impl Job {
         // SAFETY: the thread only opens it when it has the turn, and keeps the turn until it is gone
         let load = Moved((work, job.clone(), w));
         let t = std::thread::Builder::new().stack_size(STACK).spawn(move || {
+            crate::stack::begin();
             let (work, job, w) = load.get_with_turn();
             WORLD.with(|x| x.set(Some(w)));
             ID.with(|i| i.set(new_id()));

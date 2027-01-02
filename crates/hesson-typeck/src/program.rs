@@ -203,6 +203,7 @@ pub struct Checker {
     pub rebinds: bool,
     pub depth: usize,
     pub wrap_error: Option<InstId>,
+    pub keep_trace: Option<InstId>,
     pub report: Option<InstId>,
 }
 
@@ -269,6 +270,7 @@ pub fn check(input: Input) -> Result<Program, Failure> {
         rebinds: false,
         depth: 0,
         wrap_error: None,
+        keep_trace: None,
         report: None,
     };
     match c.run(input.prelude, input.user) {
@@ -377,6 +379,7 @@ impl Checker {
         self.force = false;
         self.depth = 0;
         self.wrap_error = None;
+        self.keep_trace = None;
         self.report = None;
         for i in 0..self.global_defs.len() {
             let ty = match self.global_over.get(&Slot::Global(i)).cloned() {
@@ -444,6 +447,7 @@ impl Checker {
             main,
             objects,
             wrap_error: self.wrap_error,
+            keep_trace: self.keep_trace,
             report: self.report,
             funcs: self.funcs,
             ruby: None,

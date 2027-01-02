@@ -73,7 +73,7 @@ same StandardError, Fast::TooLong.superclass
 begin
   Fast.check("abc")
 rescue => e
-  same [true, true], [e.backtrace[0].end_with?("fast.hsn:20"), e.backtrace[1].include?("main.rb")]
+  same [true, true], [e.backtrace[0].include?("fast.hsn:20:in"), e.backtrace.find { |l| !l.include?("fast.hsn") }.include?("main.rb")]
 end
 
 # Blocks

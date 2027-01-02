@@ -167,6 +167,20 @@ returning `Result` from everything that can raise, would infect almost every
 function, because indexing and division can raise. The normal path costs nothing.
 Integer overflow raises instead of wrapping, in release builds too.
 
+### Stack traces come from Rust
+`raise` keeps a `std::backtrace::Backtrace`. Rust knows the file and line of every call in it,
+also of calls that the optimiser inlined, as long as the program has line tables. The generated
+program has two tables of its own: from Rust lines to `.hsn` lines, and from the line where a
+Rust function starts to the name of the method. So nothing is counted while the program runs
+normally, and looking up the lines happens only when somebody asks for them.
+
+A block and a `begin` are both closures in Rust. A frame of `rt::catch` or `rt::attempt` between
+a closure and the function around it means that it was a `begin`, and then both are one line of
+the trace.
+
+Following the stack takes time for every call on it, so with more than 2 MB of stack in use only
+the line of the `raise` is kept.
+
 ### Blocks
 Blocks given to `each`, `times`, `upto`, `loop` and similar become Rust loops.
 Other blocks become non-escaping closures. `next`, `break` and `return` have Ruby

@@ -1,0 +1,7 @@
+Unhandled exception: key not found: "ink" (KeyError)
+  at tests/errors/trace.hsn:6 in Stock#take
+  at tests/errors/trace.hsn:12 in block in order
+  at tests/errors/trace.hsn:11 in order
+  at tests/errors/trace.hsn:17 in down
+  at tests/errors/trace.hsn:18 in down (3 times)
+  at tests/errors/trace.hsn:21

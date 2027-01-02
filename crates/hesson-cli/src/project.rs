@@ -5,6 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[derive(Clone)]
 pub struct Project {
     pub name: String,
     /// Generated Cargo project
@@ -18,6 +19,8 @@ pub struct Project {
     pub libs: Vec<&'static str>,
     /// Another system to build for
     pub triple: Option<String>,
+    /// Leave out the line numbers, for the smallest file
+    pub strip: bool,
     /// An extension of Ruby
     pub ruby: bool,
     /// Where `Hesson.toml` is
@@ -55,6 +58,12 @@ pub fn package(entry: &Path) -> Option<(PathBuf, toml::Table)> {
 }
 
 impl Project {
+    /// In a place of its own, because cargo gives the program the same name.
+    pub fn stripped(mut self) -> Project {
+        self.strip = true;
+        self.target.push("strip");
+        self
+    }
     pub fn binary(&self, release: bool) -> PathBuf {
         if self.ruby {
             let (pre, post) = (std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
@@ -118,7 +127,7 @@ impl Project {
     pub fn in_root(root: &Path, name: &str) -> Project {
         let deps = packages::crates(root);
         let out = root.join(".hesson");
-        Project { name: name.into(), dir: out.join(name), target: out.join("target"), std: out.join("hesson-std"), deps, libs: vec![], triple: None, ruby: false, root: Some(root.into()) }
+        Project { name: name.into(), dir: out.join(name), target: out.join("target"), std: out.join("hesson-std"), deps, libs: vec![], triple: None, strip: false, ruby: false, root: Some(root.into()) }
     }
     pub fn of(entry: &Path) -> Project {
         let entry = canonical(entry).unwrap();
@@ -137,7 +146,7 @@ impl Project {
         let mut h = DefaultHasher::new();
         entry.hash(&mut h);
         let name = format!("{stem}_{:08x}", h.finish() as u32);
-        Project { dir: cache.join("scripts").join(&name), target: cache.join("target"), std: cache.join("hesson-std"), name, deps: toml::Table::new(), libs: vec![], triple: None, ruby: false, root: None }
+        Project { dir: cache.join("scripts").join(&name), target: cache.join("target"), std: cache.join("hesson-std"), name, deps: toml::Table::new(), libs: vec![], triple: None, strip: false, ruby: false, root: None }
     }
 }
 

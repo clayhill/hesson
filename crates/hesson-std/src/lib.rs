@@ -26,6 +26,7 @@ pub mod json;
 mod pattern;
 #[cfg(feature = "regex")]
 pub mod re;
+pub mod stack;
 mod string;
 #[cfg(feature = "ruby")]
 pub mod ruby;
@@ -41,6 +42,7 @@ pub use hash::Hash;
 pub use heap::Weak;
 pub use io::*;
 pub use num::*;
+pub use stack::{At, Lines};
 pub use string::*;
 pub use thread::{waiting, waiting_with, Slot};
 

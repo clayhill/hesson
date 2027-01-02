@@ -212,6 +212,10 @@ dd p:first-child { margin-top: 0; }
 <dt id="#Float" data-name="#float"><code><a href="#Float">Float</a>(text : <a href="#String">String</a>) : <a href="#Float">Float</a></code></dt>
 <dt data-name="#float"><code><a href="#Float">Float</a>(x) : <a href="#Float">Float</a></code></dt>
 <dt id="#String" data-name="#string"><code><a href="#String">String</a>(x) : <a href="#String">String</a></code></dt>
+<dt id="#caller" data-name="#caller"><code>caller : <a href="#Array">Array</a>(<a href="#String">String</a>)</code></dt>
+<dd>
+<p>The lines that led to this method being called</p>
+</dd>
 <dt id="#puts" data-name="#puts"><code>puts</code></dt>
 <dt data-name="#puts"><code>puts(items : <a href="#Array">Array</a>(T))</code></dt>
 <dt data-name="#puts"><code>puts(value)</code></dt>
@@ -853,6 +857,14 @@ dd p:first-child { margin-top: 0; }
 <h3>Methods</h3>
 <dl>
 <dt id="Exception#message" data-name="exception#message"><code>message : <a href="#String">String</a></code></dt>
+<dt id="Exception#backtrace" data-name="exception#backtrace"><code>backtrace : <a href="#Array">Array</a>(<a href="#String">String</a>)?</code></dt>
+<dd>
+<p>The lines that led to this exception, or nil if it was not raised yet</p>
+</dd>
+<dt id="Exception#full_message" data-name="exception#full_message"><code>full_message : <a href="#String">String</a></code></dt>
+<dd>
+<p>The message with the class and the backtrace, as an uncaught exception shows it</p>
+</dd>
 <dt id="Exception#to_s" data-name="exception#to_s"><code>to_s : <a href="#String">String</a></code></dt>
 <dt id="Exception#inspect" data-name="exception#inspect"><code>inspect : <a href="#String">String</a></code></dt>
 </dl>

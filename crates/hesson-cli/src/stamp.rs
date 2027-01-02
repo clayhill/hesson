@@ -6,7 +6,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 fn file(pr: &Project, release: bool) -> PathBuf {
-    let kind = if release { "release" } else { "debug" };
+    let kind = if pr.strip { "strip" } else if release { "release" } else { "debug" };
     pr.dir.join(pr.triple.as_ref().map_or(format!("{kind}.stamp"), |t| format!("{kind}-{t}.stamp")))
 }
 

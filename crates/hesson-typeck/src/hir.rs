@@ -278,6 +278,8 @@ pub struct Program {
     pub keys: Vec<(ClassId, Vec<Ty>, InstId, InstId)>,
     /// Turns a runtime error into an exception object
     pub wrap_error: Option<InstId>,
+    /// Gives an exception that is rescued its backtrace
+    pub keep_trace: Option<InstId>,
     /// Formats an uncaught exception
     pub report: Option<InstId>,
     /// Methods outside any class

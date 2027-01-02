@@ -1,0 +1,21 @@
+class Stock
+  def initialize
+    @items = {"pen" => 2}
+  end
+  def take(name, count)
+    @items[name] -= count
+  end
+end
+
+def order(stock, names)
+  names.each_slice(1) do |group|
+    stock.take(group.first, 1)
+  end
+end
+
+def down(n) : Int
+  order(Stock.new, %w[pen ink]) if n == 0
+  down(n - 1) + 1
+end
+
+down(3)

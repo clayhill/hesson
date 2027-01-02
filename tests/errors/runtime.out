@@ -1,3 +1,4 @@
 before
 Unhandled exception: index 2 is outside an array of size 1 (IndexError)
-  at tests/errors/runtime.hsn:2
+  at tests/errors/runtime.hsn:2 in third
+  at tests/errors/runtime.hsn:5

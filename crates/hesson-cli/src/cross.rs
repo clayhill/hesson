@@ -79,7 +79,7 @@ pub fn prepare(c: &mut Command, triple: &str) -> bool {
             return true;
         }
         // Everything that is needed comes with Rust
-        c.env(key("LINKER"), "rust-lld").env(key("RUSTFLAGS"), "-Clink-self-contained=yes");
+        c.env(key("LINKER"), "rust-lld").env(key("RUSTFLAGS"), "-Clink-self-contained=yes -Clink-arg=--compress-debug-sections=zlib");
         if own_cc {
             return true;
         }
