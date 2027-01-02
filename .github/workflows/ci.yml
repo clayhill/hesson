@@ -35,7 +35,7 @@ jobs:
           cargo clippy -p hesson-std --all-features --all-targets --locked
       # Compiles and runs every program in tests/ and examples/
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
   # Programs that worked with the last release still do the same
   compat:

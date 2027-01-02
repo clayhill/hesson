@@ -156,6 +156,16 @@ fn find(tables: Lines, name: &str, rust: u32) -> Option<(u32, u32, &'static str)
 /// The name of a function that is not a method of the program
 pub const NONE: &str = "-";
 
+/// `path:line:column`, or `path:line` as on Windows, where the path can have a `:` too.
+fn place(at: &str) -> (&str, Option<u32>) {
+    let cut = |t: &'_ str| t.rsplit_once(':').and_then(|(p, n)| Some((p.len(), n.parse::<u32>().ok()?)));
+    let Some((end, last)) = cut(at) else { return (at, None) };
+    match cut(&at[..end]) {
+        Some((end, line)) => (&at[..end], Some(line)),
+        None => (&at[..end], Some(last)),
+    }
+}
+
 /// Reads the text of a backtrace: `3: name`, and under it `at path:line:column`.
 pub(crate) fn follow(text: &str, files: &[&'static str], tables: Lines) -> Vec<Place> {
     let mut out: Vec<Place> = vec![];
@@ -177,11 +187,10 @@ pub(crate) fn follow(text: &str, files: &[&'static str], tables: Lines) -> Vec<P
             closure = l.contains("{closure") || l.contains("{{closure") || l.contains("closure$");
             continue;
         };
-        let mut at = at.rsplitn(3, ':');
-        let (_, line, path) = (at.next(), at.next(), at.next().unwrap_or(""));
+        let (path, line) = place(at);
         let path = path.replace('\\', "/");
         let found = path.contains("/src/").then(|| stem(&path)).flatten().filter(|_| !path.contains("/registry/") && !path.contains("/library/"));
-        match found.and_then(|n| find(tables, n, line?.parse().ok()?)) {
+        match found.and_then(|n| find(tables, n, line?)) {
             Some((f, line, name)) => {
                 if let (Some((_, c)), Some(true)) = (&mut now, part) {
                     *c = closure;
@@ -199,4 +208,32 @@ pub(crate) fn follow(text: &str, files: &[&'static str], tables: Lines) -> Vec<P
     }
     done(now);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places() {
+        assert_eq!(place("/a/src/main.rs:12:5"), ("/a/src/main.rs", Some(12)));
+        assert_eq!(place(r"C:\a\src\main.rs:12"), (r"C:\a\src\main.rs", Some(12)));
+        assert_eq!(place(r".\src\main.rs:12"), (r".\src\main.rs", Some(12)));
+        assert_eq!(place(r"C:\a\main.rs"), (r"C:\a\main.rs", None));
+    }
+
+    /// As Windows writes it: no columns, and its own names for closures.
+    #[test]
+    fn windows() {
+        static TABLES: &[Table] = &[Table { name: "hsn_main", lines: &[(1, 0, 3), (10, 0, 7), (20, 0, 9)], methods: &[(1, "Account#pay"), (20, "")] }];
+        let text = r"   0: std::backtrace::Backtrace::force_capture
+             at /rustc/abc\library\std\src\backtrace.rs:313
+   1: program::hsn_main::impl$0::pay::closure$0
+             at C:\cache\scripts\x\src\hsn_main.rs:11
+   2: program::hsn_main::hesson_main
+             at C:\cache\scripts\x\src\hsn_main.rs:21
+   3: BaseThreadInitThunk";
+        let got: Vec<String> = follow(text, &["a.hsn"], TABLES).iter().map(Place::ruby).collect();
+        assert_eq!(got, ["a.hsn:7:in `block in Account#pay'", "a.hsn:9"]);
+    }
 }
