@@ -61,7 +61,43 @@ fn examples() {
     suite("examples", true);
 }
 
-/// Programs that must be rejected, or that end with an exception.
+/// The samples of the reference print what the `# =>` in them says, or give the error after `# error:`.
+#[test]
+fn reference() {
+    let tmp = root().join("target/test-reference");
+    let _ = std::fs::remove_dir_all(&tmp);
+    let text = std::fs::read_to_string(root().join("docs/REFERENCE.md")).unwrap();
+    let samples: Vec<_> = text.split("```ruby").skip(1).map(|s| s.split("\n```").next().unwrap()).collect();
+    assert!(samples.len() > 25, "{}", samples.len());
+    let after = |code: &str, mark: &str| code.lines().filter_map(|l| Some(l.split_once(mark)?.1)).collect::<Vec<_>>().join(", ");
+    let check = |i: usize, code: &str| {
+        let dir = tmp.join(i.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let (kind, code) = code.split_once('\n').unwrap();
+        std::fs::write(dir.join("main.hsn"), code).unwrap();
+        if kind.trim() == "error" {
+            let (out, ok) = output(hsn().current_dir(&dir).args(["check", "main.hsn"]));
+            let wanted = after(code, "# error: ");
+            return (ok || wanted.is_empty() || !out.contains(&wanted)).then(|| format!("{code}\n{out}"));
+        }
+        let (out, ok) = output(hsn().current_dir(&dir).args(["run", "main.hsn"]));
+        let wanted = after(code, "# => ");
+        (!ok || wanted.is_empty() || out.trim_end().replace('\n', ", ") != wanted).then(|| format!("{code}\n{out}"))
+    };
+    let samples = std::sync::Mutex::new(samples.into_iter().enumerate());
+    let wrong = std::sync::Mutex::new(vec![]);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| loop {
+                let Some((i, code)) = samples.lock().unwrap().next() else { break };
+                wrong.lock().unwrap().extend(check(i, code));
+            });
+        }
+    });
+    let wrong = wrong.into_inner().unwrap();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n----\n"));
+}
+
 /// Do the benchmarks still compile? `bench/run.py --check` compares them with the other languages.
 #[test]
 fn benchmarks() {
@@ -72,6 +108,7 @@ fn benchmarks() {
     }
 }
 
+/// Programs that must be rejected, or that end with an exception.
 #[test]
 fn errors() {
     suite("tests/errors", false);

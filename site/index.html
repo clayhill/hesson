@@ -86,7 +86,7 @@ note: `find` returns nil when nothing matches
 18 | in_debt = accounts.find { |a| a.balance &lt; 0 }
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   help: check it with `if` first, or use `&amp;.owner`</code></pre>
-<p>This is version 0.1. It’s good enough to write small tools with, and new enough that you will run into bugs. You can <a href="#install">install it</a> with one command, or look at how it works out types in the <a href="play.html">playground</a> first.</p>
+<p>This is version 0.1. It’s good enough to write small tools with, and new enough that you will run into bugs. Until 1.0 the language can still change, but <a href="https://github.com/clayhill/hesson/blob/main/docs/STABILITY.md">only in versions like 0.2</a>, and the changelog then says what to do. You can <a href="#install">install it</a> with one command, or look at how it works out types in the <a href="play.html">playground</a> first.</p>
 
 <h2 id="why">Compared with Rust</h2>
 <p>In Rust you decide who owns every value. That is worth the effort in a kernel or a game engine, and mostly extra work in a command-line tool. Here two people share one bank account, and either of them can take money out:</p>
@@ -398,7 +398,7 @@ puts "year #{found[1]&amp;.as_str}" if found</code></pre>
 cd hello
 hsn run</code></pre>
 <p><code>hsn check</code> only looks for type errors, <code>hsn test</code> runs specs written in the style of RSpec, and <code>hsn build --release</code> makes an optimised program. With <code>--target linux</code> or <code>--target windows</code> it does that for <a href="https://github.com/clayhill/hesson/blob/main/docs/SHIPPING.md">another system</a>.</p>
-<p>Then follow <a href="https://github.com/clayhill/hesson/blob/main/docs/TUTORIAL.md">the tutorial</a>, which takes about half an hour and ends with a small program that reads your expenses.</p>
+<p>Then follow <a href="https://github.com/clayhill/hesson/blob/main/docs/TUTORIAL.md">the tutorial</a>, which takes about half an hour and ends with a small program that reads your expenses. <a href="https://github.com/clayhill/hesson/blob/main/docs/REFERENCE.md">The reference</a> describes every part of the language.</p>
 <p><code>hsn play</code> opens a page in your browser to try things out. It shows the value and the type of each line next to your code. <code>hsn repl</code> does that in the terminal, like <code>irb</code>. For your editor there is a <a href="https://github.com/clayhill/hesson/blob/main/docs/EDITORS.md">language server</a> that reports errors while you type. <code>hsn fmt</code> gives all code the same layout.</p>
 
 <p>An exception shows every line that led to it, also in an optimised program. <code>hsn debug</code> steps through a program and shows its variables, and <code>hsn profile</code> shows which methods and lines take the time. <a href="https://github.com/clayhill/hesson/blob/main/docs/DEBUGGING.md">Read more about both</a>.</p>

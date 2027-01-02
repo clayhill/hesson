@@ -234,5 +234,7 @@ puts hypot(3.0, 4.0)
 - [README](https://github.com/clayhill/hesson/blob/main/README.md): the full introduction
 - [Every class and method of the library](https://clayhill.github.io/hesson/library.html), or `hsn doc String#center` in a terminal
 - [Tutorial](https://github.com/clayhill/hesson/blob/main/docs/TUTORIAL.md)
+- [Language reference](https://github.com/clayhill/hesson/blob/main/docs/REFERENCE.md)
+- [What a new version can break](https://github.com/clayhill/hesson/blob/main/docs/STABILITY.md)
 - [Coming from Ruby](https://github.com/clayhill/hesson/blob/main/docs/RUBY.md): `hsn convert app.rb`, what to write instead of `eval` and `send`, and `hsn gem` to call Hesson from Ruby
 - [Examples](https://github.com/clayhill/hesson/tree/main/examples): complete programs

@@ -37,6 +37,7 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           test "$TAG" = "v$version" || { echo "the tag is $TAG but Cargo.toml says $version"; exit 1; }
+          grep -q "^## $version (" CHANGELOG.md || { echo "CHANGELOG.md has no section for $version with a date"; exit 1; }
       - name: Install Rust
         run: |
           rustup toolchain install stable --profile minimal --target "$TARGET"
@@ -79,6 +80,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
           path: files
@@ -89,7 +91,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
+          awk -v start="## ${TAG#v} (" 'index($0, "## ") == 1 { on = index($0, start) == 1; next } on' CHANGELOG.md > notes.md
           cd files
           sha256sum hsn-* > SHA256SUMS
           cat SHA256SUMS
-          gh release create "$TAG" --title "Hesson $TAG" --generate-notes --verify-tag hsn-* SHA256SUMS
+          gh release create "$TAG" --title "Hesson $TAG" --notes-file ../notes.md --verify-tag hsn-* SHA256SUMS

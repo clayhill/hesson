@@ -168,6 +168,10 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
     - Measuring on Linux and on Intel.
 19. **Stability.** A written language reference, versioned releases with a changelog, and
     a promise about what will not break.
+    *Done: [REFERENCE.md](REFERENCE.md), [STABILITY.md](STABILITY.md) and the
+    [changelog](../CHANGELOG.md).* Still open:
+    - The first release itself, which starts with a tag.
+    - What 1.0 still needs; STABILITY.md has the list.
 
 ## Ruby DSL techniques
 
@@ -180,8 +184,7 @@ step of their own: add them when a real program needs them.
 3. **Module hooks**: `self.included(base)` with `base.extend(ClassMethods)`, and
    `self.inherited(subclass)`. Only the `macro included` and `macro inherited` forms work.
 4. **Wrapping and scoped extensions**: `prepend`, and refinements (`refine`, `using`).
-5. **Operators a class can define**: unary `+`, `~` and `!`; and `===` used by
-   `when` on a value of another type.
+5. **Operators a class can define**: unary `+` and `!`.
 6. **Procs**: `f >> g`, `f << g`, `curry` and `arity`.
 7. **Classes and methods made on the spot**: `Class.new(Parent) { ... }`, `class_eval`
    and methods on one object (`def obj.name`).
@@ -192,11 +195,7 @@ Gaps in macros:
 
 - `method_missing` cannot reach the block of the call (`call.block`); `yield` does work.
 - A definition cannot be a macro argument: `memoize def slow`.
-- `@type.subclasses` and similar do not exist.
 - `macro finished` is accepted but never runs.
-
-A trap to remove: `class Integer` silently makes a new class, because the type is called
-`Int`. It should be an alias or an error.
 
 Probably never: `eval` of a string, and `send` with any name made at run time. Neither
 can be checked before the program runs.

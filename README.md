@@ -109,7 +109,8 @@ Build files go in `.hesson/` for a project and in `~/.cache/hesson` for a single
 
 ## A tour
 
-The [tutorial](docs/TUTORIAL.md) goes slower than this, and ends with a complete program.
+The [tutorial](docs/TUTORIAL.md) goes slower than this, and ends with a complete program. The
+[reference](docs/REFERENCE.md) has every part of the language.
 
 ### Nil
 
@@ -318,7 +319,8 @@ explains how to convert a Ruby file, and how to call Hesson code from a Ruby pro
 - An HTTP server
 - Syntax colouring and a VS Code extension
 
-The [roadmap](docs/ROADMAP.md) says what comes next.
+The [roadmap](docs/ROADMAP.md) says what comes next, and [STABILITY.md](docs/STABILITY.md) what a new
+version can and cannot break.
 
 ## Speed
 

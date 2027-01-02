@@ -1,0 +1,2 @@
+# Programs of the last release that may do something else now, for scripts/compat.py.
+# Each has its path and the reason. Empty this list after a release.
