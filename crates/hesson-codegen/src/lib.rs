@@ -29,16 +29,19 @@ pub struct Piece {
 
 /// What a method is called in a stack trace.
 pub fn label(p: &Program, i: &Inst) -> String {
-    if i.def.as_ref().is_none_or(|d| p.sm.file(p.sm.origin(d.span).file).internal) {
+    let Some(d) = &i.def else { return NONE.into() };
+    let library = p.sm.file(p.sm.origin(d.span).file).internal;
+    if library && !p.profile {
         return NONE.into();
     }
+    let mark = if library { "+" } else { "" };
     let owner = i.owner.or(match &i.self_ty {
         Some(Ty::Con(c, _) | Ty::Exact(c, _)) => Some(*c),
         _ => None,
     });
     match owner.filter(|c| *c != OBJECT) {
-        Some(c) => format!("{}{}{}", p.classes[c].name, if i.on_self { "." } else { "#" }, i.name),
-        None => i.name.clone(),
+        Some(c) => format!("{mark}{}{}{}", p.classes[c].name, if i.on_self { "." } else { "#" }, i.name),
+        None => format!("{mark}{}", i.name),
     }
 }
 
@@ -171,6 +174,9 @@ fn write(p: &Program, modules: Vec<String>) -> Vec<Piece> {
     }
     let report = p.report.map(|i| (g.target(i).name, g.ty(&Ty::Con(EXCEPTION, vec![]))));
     let mut start = String::new();
+    if p.profile {
+        start.push_str("rt::profile::start();\n");
+    }
     if p.debug {
         start.push_str("rt::debug::start();\n");
     }

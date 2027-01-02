@@ -374,6 +374,19 @@ a method that `map` calls does not.
 A loop of 30 million rounds with two statements takes 0.6 seconds this way, and 0.2 seconds in
 an ordinary debug build.
 
+## `hsn profile`
+
+The program sends each of its threads a signal a thousand times a second. The handler follows
+the frame pointers on the stack and writes down the return addresses, and how much processor
+time the thread has had since the last time. A thread that waits has had none and does not
+count. At the end the addresses go to a file, and `hsn` looks them up in the line tables with
+the `addr2line` crate. The result of that is lines of Rust, which the tables for stack traces
+turn into lines of Hesson.
+
+Rust's own standard library and the C library may lack frame pointers, and then a caller can be
+missing. To find the direct caller, the handler also writes down the link register on ARM, and
+on Intel the first thing on the stack that looks like a return address.
+
 ## `hsn repl`
 
 A new line can change the type of a variable from an earlier one: `x = []` is a list of

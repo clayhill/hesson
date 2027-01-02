@@ -27,6 +27,7 @@ mod pattern;
 #[cfg(feature = "regex")]
 pub mod re;
 pub mod debug;
+pub mod profile;
 pub mod stack;
 mod string;
 #[cfg(feature = "ruby")]

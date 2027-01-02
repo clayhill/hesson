@@ -44,6 +44,7 @@ fn depth() -> usize {
 /// At the start of a thread.
 pub(crate) fn begin() {
     depth();
+    crate::profile::thread();
 }
 
 /// A place in the generated code, and how the program got there.

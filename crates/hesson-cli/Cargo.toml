@@ -18,6 +18,8 @@ ctrlc = "3.5.4"
 rustyline = { version = "19.0.0", default-features = false, features = ["with-file-history", "derive"] }
 semver = "1"
 toml_edit = "0.22"
+addr2line = { version = "0.27", default-features = false, features = ["loader", "rustc-demangle", "fallible-iterator", "smallvec"] }
+object = { version = "0.40.0", default-features = false, features = ["read"] }
 
 [[bin]]
 name = "hsn"

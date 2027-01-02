@@ -81,6 +81,8 @@ cargo install --git https://github.com/clayhill/hesson hesson-cli
 | `hsn build --ruby`, `hsn gem` | Make an extension or a gem that [Ruby](docs/RUBY.md#replacing-one-slow-part) can use |
 | `hsn play [file.hsn]` | Try out code in the browser |
 | `hsn repl [file.hsn]` | Try out code in the terminal, line by line |
+| `hsn debug [file.hsn]` | Run a program step by step in the [debugger](docs/DEBUGGING.md#the-debugger) |
+| `hsn profile [file.hsn]` | Show which methods and lines [take the time](docs/DEBUGGING.md#where-the-time-goes) |
 | `hsn doc` | Make a page about your project from its comments |
 | `hsn doc String#center` | Explain a class or method |
 | `hsn lsp` | Language server for [editors](docs/EDITORS.md) |

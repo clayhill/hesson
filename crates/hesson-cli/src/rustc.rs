@@ -10,7 +10,7 @@ use std::process::{exit, Command, Stdio};
 macro_rules! runtime {
     ($($f:literal)*) => { &[$(($f, include_str!(concat!("../../hesson-std/", $f)))),*] };
 }
-const RUNTIME: &[(&str, &str)] = runtime!("Cargo.toml" "src/lib.rs" "src/array.rs" "src/convert.rs" "src/csv.rs" "src/debug.rs" "src/error.rs" "src/file.rs" "src/foreign.rs" "src/hash.rs" "src/heap.rs" "src/http.rs" "src/io.rs" "src/json.rs" "src/num.rs" "src/parallel.rs" "src/pattern.rs" "src/play.rs" "src/process.rs" "src/re.rs" "src/replay.rs" "src/ruby.rs" "src/stack.rs" "src/string.rs" "src/thread.rs" "src/time.rs");
+const RUNTIME: &[(&str, &str)] = runtime!("Cargo.toml" "src/lib.rs" "src/array.rs" "src/convert.rs" "src/csv.rs" "src/debug.rs" "src/error.rs" "src/file.rs" "src/foreign.rs" "src/hash.rs" "src/heap.rs" "src/http.rs" "src/io.rs" "src/json.rs" "src/num.rs" "src/parallel.rs" "src/pattern.rs" "src/play.rs" "src/process.rs" "src/profile.rs" "src/re.rs" "src/replay.rs" "src/ruby.rs" "src/stack.rs" "src/string.rs" "src/thread.rs" "src/time.rs");
 
 /// The features of the runtime that built-in libraries need
 const FEATURES: &[(&str, &str)] = &[("<http>", "http"), ("<json>", "json"), ("<regexp>", "regex"), ("<ruby>", "ruby")];
@@ -83,6 +83,9 @@ pub fn build(mut pr: Project, p: &Program, release: bool) -> PathBuf {
     c.env("CARGO_TARGET_DIR", &pr.target).stderr(Stdio::piped());
     if release {
         c.arg("--release");
+    }
+    if pr.frames {
+        c.env("RUSTFLAGS", "-Cforce-frame-pointers=yes");
     }
     let headers = pr.triple.as_ref().is_none_or(|t| cross::prepare(&mut c, t));
     if pr.ruby && pr.triple.as_ref().map_or(cfg!(target_os = "macos"), |t| t.contains("apple")) {

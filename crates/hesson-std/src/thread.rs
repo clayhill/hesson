@@ -316,6 +316,7 @@ pub(crate) fn separate<T>(parent: &'static World, f: impl FnOnce() -> T) -> T {
     let mine = Box::into_raw(Box::new(World::new(Some(parent), false)));
     // SAFETY: it is freed below, when nothing on this thread can use it any more
     let world: &'static World = unsafe { &*mine };
+    crate::stack::begin();
     world.turn.take();
     WORLD.with(|w| w.set(Some(world)));
     ID.with(|i| i.set(new_id()));
@@ -683,6 +684,7 @@ impl Job {
             // `exit` ends the program, whoever calls it
             Err(code) => {
                 end();
+                crate::profile::finish();
                 std::process::exit(code)
             }
         };

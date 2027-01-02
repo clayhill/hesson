@@ -9,6 +9,7 @@ Write it like Ruby, then run `hsn check file.hsn`. It reports type errors in mil
 - `hsn check file.hsn`: type errors only
 - `hsn run file.hsn`: compile and run
 - `hsn test`: run the specs
+- `hsn profile file.hsn`: run, then list the methods and lines that took the time
 - `hsn build --release file.hsn -o app`: native binary
 
 ## A program that shows the basics

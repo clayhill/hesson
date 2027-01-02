@@ -97,7 +97,7 @@ pub fn step() {
     });
     let project = match find_root(&std::env::current_dir().unwrap()) {
         Some(root) => Project::in_root(&root, name),
-        None => Project { name: name.into(), dir: cache().join("scripts").join(name), target: cache().join("target"), std: cache().join("hesson-std"), deps: toml::Table::new(), libs: vec![], triple: None, strip: false, ruby: false, root: None },
+        None => Project { name: name.into(), dir: cache().join("scripts").join(name), target: cache().join("target"), std: cache().join("hesson-std"), deps: toml::Table::new(), libs: vec![], triple: None, strip: false, frames: false, ruby: false, root: None },
     };
     // The places whose values to show, with their types
     let places: Vec<&Expr> = match last.last() {

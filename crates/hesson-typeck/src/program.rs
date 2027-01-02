@@ -458,6 +458,7 @@ impl Checker {
             wrap_error: self.wrap_error,
             keep_trace: self.keep_trace,
             report: self.report,
+            profile: false,
             debug: self.probe.is_some_and(|p| matches!(p.what, Watch::Lines { .. })),
             funcs: self.funcs,
             ruby: None,

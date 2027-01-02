@@ -108,3 +108,47 @@ What it cannot do:
 - Stop where an exception is raised. Put a breakpoint on the line that the stack trace gives.
 - Stop in a method that nothing calls, because Hesson leaves it out.
 - Debug a Ruby extension, or an optimised program.
+
+## Where the time goes
+
+`hsn profile` runs the optimised program and then shows which methods and lines took the time:
+
+```
+$ hsn profile life.hsn
+0.57 s of processor time, in 453 samples
+
+   self   total  method
+  75.3%   79.5%  Grid#around
+  20.3%   20.3%  words
+   4.2%    4.2%  Grid#alive?
+   0.2%  100.0%  main program
+   0.0%   79.5%  Grid#step
+
+   time  line
+  62.8%  life.hsn:12           n += 1 if (dx != 0 || dy != 0) && alive?(x + dx, y + dy)
+  20.3%  life.hsn:28           n.times { |i| count["w#{i * 7919 % 5000}"] += 1 }
+   9.7%  life.hsn:11           [-1, 0, 1].each do |dx|
+
+   time  in the library, called from those lines
+  32.1%  freeing objects
+   8.8%  string::from
+```
+
+"Self" is the time in the method itself, together with what it uses from the library. "Total"
+also has the other methods of your program that it calls. In this example `around` makes three
+small lists for every cell, and a third of the time goes to freeing them again. Writing the
+loops with `upto` avoids that.
+
+The list goes to standard error, so `hsn profile life.hsn > cells.txt` keeps the output of the
+program separate. With `-o life.html`, before the name of the program, you get a flame graph to
+open in a browser. `-o` with any other name writes one line per list of calls, in the format
+that most tools for flame graphs read.
+
+Ctrl-C ends the program and shows the profile up to there, which is useful for one that never
+ends by itself.
+
+Only time on the processor counts, so waiting for the network or a `sleep` does not show. The
+optimiser merges small methods into others and moves code around, so a line can get some time
+that belongs to its neighbour. Less than a few percent says little.
+
+`hsn profile` works on macOS and Linux. It does not show how much memory each method uses.

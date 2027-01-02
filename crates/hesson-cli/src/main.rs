@@ -10,6 +10,7 @@ mod libs;
 mod packages;
 mod pattern;
 mod play;
+mod profile;
 mod project;
 mod repl;
 mod report;
@@ -42,6 +43,8 @@ Usage: hsn <command> [options]
                         Ruby can load
   gem [file]            the same extension, packed as a gem
   debug [file] [args]   run it step by step; --dap is for editors
+  profile [file] [args] run it, and show which methods and lines take the time;
+                        -o <file.html> makes a flame graph
   check [file]          only report type errors
   test [files]          run *_spec.hsn files
   fmt [files]           format files or directories; --check only reports
@@ -115,7 +118,8 @@ fn real_main() {
     let cmd = args.remove(0);
     // Options after the file name belong to the program that is run
     let mut take = |flag: &str| {
-        let end = if cmd == "run" || cmd == "debug" { args.iter().position(|a| !a.starts_with('-')).unwrap_or(args.len()) } else { args.len() };
+        let runs = matches!(cmd.as_str(), "run" | "debug" | "profile");
+        let end = if runs { args.iter().position(|a| !a.starts_with('-')).unwrap_or(args.len()) } else { args.len() };
         args[..end].iter().position(|a| a == flag).map(|i| args.remove(i)).is_some()
     };
     let release = take("--release");
@@ -154,7 +158,7 @@ fn real_main() {
         };
         return packages::add(packages::Add { name, git, path, version: version.or(at), pick, features });
     }
-    if cmd != "run" && cmd != "debug" || args.first().is_some_and(|a| a.starts_with('-')) {
+    if !matches!(cmd.as_str(), "run" | "debug" | "profile") || args.first().is_some_and(|a| a.starts_with('-')) {
         if let Some(a) = args.iter().find(|a| a.starts_with('-') && *a != "-o" && !(cmd == "fmt" && *a == "-") && !(cmd == "repl" && *a == repl::STEP) && !(cmd.starts_with('-'))) {
             fail(format!("unknown option `{a}`"));
         }
@@ -164,7 +168,11 @@ fn real_main() {
             Some(n) => project::create(n, as_lib),
             None => fail("usage: hsn new <name>"),
         },
-        "run" | "debug" => {
+        "run" | "debug" | "profile" => {
+            let out = match args.first().map(|a| a.as_str()) {
+                Some("-o") if cmd == "profile" => option(&mut args, "-o"),
+                _ => None,
+            };
             let is_file = args.first().is_some_and(|a| a.ends_with(".hsn"));
             // In a project it is an argument of the program
             let project = project::find_root(&std::env::current_dir().unwrap()).is_some();
@@ -179,6 +187,9 @@ fn real_main() {
             }
             if cmd == "debug" {
                 debug::run(&entry, &args);
+            }
+            if cmd == "profile" {
+                profile::run(&entry, &args, out);
             }
             let bin = compile(Project::of(&entry), &entry, release, false);
             launch(&bin, &args)

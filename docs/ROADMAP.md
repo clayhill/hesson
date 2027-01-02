@@ -154,6 +154,11 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
     - Code inside `#{}`, macro bodies and `{% %}` stays as it is.
 17. **Debugging and profiling**: stack traces with `.hsn` lines, a debugger that steps
     through Hesson code, and profiles that show Hesson method names.
+    *Done: [DEBUGGING.md](DEBUGGING.md) describes all three.* Still open:
+    - Expressions, conditions and the variables of callers in the debugger, and stopping where
+      an exception is raised.
+    - Profiles of memory, and profiles on Windows.
+    - Full stack traces on a Mac other than the one that built the program.
 18. **Published benchmarks** against Ruby, Crystal and Go: speed, memory, program size and
     compile time, including the ones Hesson loses.
 19. **Stability.** A written language reference, versioned releases with a changelog, and

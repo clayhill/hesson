@@ -130,3 +130,44 @@ fn editor() {
     e.ask("disconnect", json!({}));
     assert!(e.child.wait().unwrap().success());
 }
+
+/// The numbers differ every time, but not what comes first.
+#[test]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn profile() {
+    let dir = root().join("target/test-profile");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("work.hsn");
+    std::fs::write(&file, "\
+class Work
+  def heavy(n)
+    count = Hash(String, Int).new(0)
+    n.times { |i| count[\"w#{i % 5000}\"] += 1 }
+    count.size
+  end
+
+  def light(n) = (1..n).sum
+end
+
+w = Work.new
+puts w.light(1000) + w.heavy(1_500_000)
+exit 3
+").unwrap();
+    let o = hsn().arg("profile").arg(&file).output().unwrap();
+    let (out, err) = (String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap());
+    assert_eq!((out.as_str(), o.status.code()), ("505500\n", Some(3)), "{err}");
+    let after = |head: &str| {
+        let line = err.lines().skip_while(|l| !l.contains(head)).nth(1).unwrap_or_else(|| panic!("{err}"));
+        let (part, rest) = line.split_once('%').unwrap();
+        (part.trim().parse::<f64>().unwrap(), rest.to_string())
+    };
+    let (own, name) = after("total  method");
+    assert!(own > 50.0 && name.ends_with("Work#heavy"), "{err}");
+    let (own, at) = after("time  line");
+    assert!(own > 50.0 && at.contains("work.hsn:4 "), "{err}");
+    for name in ["flame.html", "flame.txt"] {
+        let to = dir.join(name);
+        assert_eq!(hsn().args(["profile", "-o"]).arg(&to).arg(&file).output().unwrap().status.code(), Some(3));
+        assert!(std::fs::read_to_string(to).unwrap().contains("Work#heavy"));
+    }
+}

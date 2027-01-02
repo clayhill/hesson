@@ -299,5 +299,6 @@ pub fn run(main: fn(), files: &'static [&'static str], lines: Lines, report: Rep
         code
     });
     let code = t.expect("cannot start the program").join().unwrap_or(1);
+    crate::profile::finish();
     std::process::exit(code)
 }

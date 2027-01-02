@@ -21,6 +21,8 @@ pub struct Project {
     pub triple: Option<String>,
     /// Leave out the line numbers, for the smallest file
     pub strip: bool,
+    /// For `hsn profile`
+    pub frames: bool,
     /// An extension of Ruby
     pub ruby: bool,
     /// Where `Hesson.toml` is
@@ -58,6 +60,13 @@ pub fn package(entry: &Path) -> Option<(PathBuf, toml::Table)> {
 }
 
 impl Project {
+    /// Built with other options, so everything needs a place of its own.
+    pub fn profiled(mut self) -> Project {
+        self.frames = true;
+        self.target.push("profile");
+        self.dir.as_mut_os_string().push("_profile");
+        self
+    }
     /// In a place of its own, because cargo gives the program the same name.
     pub fn stripped(mut self) -> Project {
         self.strip = true;
@@ -127,7 +136,7 @@ impl Project {
     pub fn in_root(root: &Path, name: &str) -> Project {
         let deps = packages::crates(root);
         let out = root.join(".hesson");
-        Project { name: name.into(), dir: out.join(name), target: out.join("target"), std: out.join("hesson-std"), deps, libs: vec![], triple: None, strip: false, ruby: false, root: Some(root.into()) }
+        Project { name: name.into(), dir: out.join(name), target: out.join("target"), std: out.join("hesson-std"), deps, libs: vec![], triple: None, strip: false, frames: false, ruby: false, root: Some(root.into()) }
     }
     pub fn of(entry: &Path) -> Project {
         let entry = canonical(entry).unwrap();
@@ -146,7 +155,7 @@ impl Project {
         let mut h = DefaultHasher::new();
         entry.hash(&mut h);
         let name = format!("{stem}_{:08x}", h.finish() as u32);
-        Project { dir: cache.join("scripts").join(&name), target: cache.join("target"), std: cache.join("hesson-std"), name, deps: toml::Table::new(), libs: vec![], triple: None, strip: false, ruby: false, root: None }
+        Project { dir: cache.join("scripts").join(&name), target: cache.join("target"), std: cache.join("hesson-std"), name, deps: toml::Table::new(), libs: vec![], triple: None, strip: false, frames: false, ruby: false, root: None }
     }
 }
 

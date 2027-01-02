@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Profile of NAME</title>
+<style>
+  :root { color-scheme: light dark; --text: #2b2b28; --page: #fcfcfa; --soft: #6b6b64; --mine: #c9d8c5; --library: #dcdad2; }
+  @media (prefers-color-scheme: dark) { :root { --text: #deded8; --page: #1d1e1c; --soft: #a0a098; --mine: #3f5440; --library: #3a3a36; } }
+  body { margin: 1.5rem; font: 15px/1.5 system-ui, sans-serif; color: var(--text); background: var(--page); }
+  h1 { font-size: 1.25rem; margin: 0 0 .25rem; }
+  p { margin: 0 0 1rem; color: var(--soft); max-width: 46rem; }
+  #graph { position: relative; }
+  #graph button { position: absolute; height: 21px; padding: 0 4px; overflow: hidden; white-space: nowrap; text-align: left;
+    font: 12px/21px ui-monospace, Menlo, monospace; color: inherit; background: var(--mine); border: 0; border-right: 1px solid var(--page); cursor: pointer; }
+  #graph button.library { background: var(--library); }
+  #graph button:hover, #graph button:focus-visible { outline: 2px solid var(--soft); outline-offset: -2px; z-index: 1; }
+  #now { min-height: 1.5em; color: var(--text); font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+</style>
+<h1>Profile of NAME</h1>
+<p>Each bar is a method, and the bars below it are what it called. The width is the time it took.
+  Grey bars are methods of the library. Click a bar to make it as wide as the page, and the top
+  one to go back.</p>
+<p id="now"></p>
+<div id="graph"></div>
+<script>
+const all = DATA;
+const graph = document.getElementById("graph"), now = document.getElementById("now");
+const time = (t) => t >= 1e6 ? (t / 1e6).toFixed(2) + " s" : (t / 1e3).toFixed(1) + " ms";
+function draw(path) {
+  graph.replaceChildren();
+  let deepest = 0;
+  const top = path[path.length - 1], wide = graph.clientWidth;
+  const bar = (node, x, width, depth, way) => {
+    const [name, t, library, inner] = node;
+    if (width < 1.5) return;
+    deepest = Math.max(deepest, depth);
+    const b = document.createElement("button");
+    b.textContent = width > 24 ? name : "";
+    b.className = library ? "library" : "";
+    b.style.cssText = `left:${x}px;top:${depth * 22}px;width:${width}px`;
+    const text = `${name}: ${time(t)}, ${(t * 100 / all[1]).toFixed(1)}%`;
+    b.setAttribute("aria-label", text);
+    b.onmouseenter = b.onfocus = () => now.textContent = text;
+    b.onclick = () => draw(way);
+    graph.append(b);
+    if (depth < path.length - 1) return;
+    for (const i of inner) {
+      const w = width * i[1] / t;
+      bar(i, x, w, depth + 1, [...way, i]);
+      x += w;
+    }
+  };
+  path.forEach((n, i) => bar(n, 0, wide, i, path.slice(0, i + 1)));
+  graph.style.height = (deepest + 1) * 22 + "px";
+  now.textContent = `${top[0]}: ${time(top[1])}`;
+  onresize = () => draw(path);
+}
+draw([all]);
+</script>
