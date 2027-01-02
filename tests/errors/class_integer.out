@@ -1,0 +1,6 @@
+error: `Integer` is called `Int` in Hesson
+ --> tests/errors/class_integer.hsn:1:7
+  |
+1 | class Integer
+  |       ^^^^^^^
+  help: write `class Int` to add methods to it

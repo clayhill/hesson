@@ -1,0 +1,48 @@
+# `when` with a proc, a range in a variable, and an object with its own `===`
+class Above
+  def initialize(@limit : Int); end
+  def ===(n : Int) = n > @limit
+end
+
+class Key
+  getter name : String
+  def initialize(@name : String); end
+  def ===(other : Key) : Bool = @name == other.name
+end
+
+TEENS = 13..19
+ODD = ->(n : Int) { n % 2 == 1 }
+
+def kind(n)
+  letters = "a".."f"
+  case n
+  when Above.new(100) then "large"
+  when TEENS then "teen"
+  when ODD, 0 then "odd or zero"
+  when ->(x : Int) { x > 50 } then "above 50"
+  else "other"
+  end
+end
+
+p [500, 15, 7, 0, 60, 4].map { |n| kind(n) }
+
+case Key.new("a")
+when Key.new("b") then puts "b"
+when Key.new("a") then puts "a"
+end
+
+hex = "a".."f"
+case "c"
+when hex then puts "hex"
+end
+
+same = 1..3
+case 1..3
+when same then puts "the same range"
+end
+
+first = ->(s : String) { s.index("x") }
+puts case "box"
+  when first then "has an x"
+  else "no x"
+  end

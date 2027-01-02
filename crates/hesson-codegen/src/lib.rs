@@ -322,6 +322,10 @@ impl Gen<'_> {
             Some(Ty::Con(c, a) | Ty::Exact(c, a)) if self.is_struct(*c) => Some(self.object(*c, a)),
             _ => None,
         };
+        // Writing out the class can ask for this same method, if it is its `==` or `hash`
+        if let Some(t) = self.targets.get(&id) {
+            return t.clone();
+        }
         let t = match (&owner, &i.self_ty) {
             (Some(o), _) => {
                 let (base, new) = (self.stable(base, i), self.stable("new".into(), i));

@@ -41,13 +41,13 @@ rescue e : ThreadError
   puts e.message
 end
 
-# Without the mutex, the second thread would start while the first one sleeps
+# Without the mutex, one thread would start while the other one sleeps. Either can be first
 lock = Mutex.new
 log = [] of Int
 a = Thread.new { lock.synchronize { log << 1; sleep 0.03; log << 2 } }
 b = Thread.new { lock.synchronize { log << 3; sleep 0.01; log << 4 } }
 [a, b].each { |t| t.join }
-p log, lock.locked?, lock.try_lock, lock.try_lock, lock.owned?, Thread.new { lock.owned? }.value
+p log.each_slice(2).to_a.sort, lock.locked?, lock.try_lock, lock.try_lock, lock.owned?, Thread.new { lock.owned? }.value
 begin
   lock.synchronize { puts "never" }
 rescue e : ThreadError

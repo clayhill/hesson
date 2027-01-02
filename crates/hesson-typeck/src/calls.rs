@@ -451,6 +451,21 @@ impl Checker {
             "==" if site.args.len() == 1 => {
                 let hint = ty.clone();
                 let b = self.arg(fx, &site.args[0].val, Some(&hint))?;
+                // `when test`, where `test` is a proc or an object with its own `===`
+                if self.whens.contains_key(&sp) {
+                    let tb = self.shallow(&b.ty);
+                    let name = match &tb {
+                        Ty::Proc(..) if !matches!(ty, Ty::Proc(..)) => Some("call"),
+                        Ty::Con(c, a) | Ty::Exact(c, a) if !(self.sm.file(self.classes[*c].span.file).internal && self.resolve(&tb) == self.resolve(&ty)) => {
+                            (!self.find_defs(*c, a, "===", false).is_empty()).then_some("===")
+                        }
+                        _ => None,
+                    };
+                    if let Some(name) = name {
+                        let h = self.call_done(fx, b, name, vec![recv], false, sp, sp)?;
+                        return Ok(if self.shallow(&h.ty).is(BOOL) { h } else { self.truthy(h)?.0 });
+                    }
+                }
                 // `when "x"` in a method that also gets numbers
                 if self.whens.get(&sp) == Some(&true) {
                     return self.eq_or_false(fx, recv, b, sp);

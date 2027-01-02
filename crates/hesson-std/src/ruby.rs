@@ -25,17 +25,15 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 pub type Value = usize;
 type Id = usize;
 
+/// `rb_data_type_t`. What follows `size` is a parent, data and flags, at another place in Ruby
+/// 4.1 than before it. None of it is used and all of it may be zero, so there are zeros for both.
 #[repr(C)]
 struct DataType {
     name: *const c_char,
     mark: Option<extern "C" fn(*mut c_void)>,
     free: Option<extern "C" fn(*mut c_void)>,
     size: Option<extern "C" fn(*const c_void) -> usize>,
-    compact: Option<extern "C" fn(*mut c_void)>,
-    reserved: *const c_void,
-    parent: *const DataType,
-    data: *const c_void,
-    flags: usize,
+    rest: [usize; 24],
 }
 unsafe impl Sync for DataType {}
 
@@ -664,11 +662,7 @@ static OBJECT: DataType = DataType {
     mark: None,
     free: Some(free),
     size: None,
-    compact: None,
-    reserved: std::ptr::null(),
-    parent: std::ptr::null(),
-    data: std::ptr::null(),
-    flags: 0,
+    rest: [0; 24],
 };
 
 fn hold(class: Value, v: Option<Box<dyn Any>>) -> Value {

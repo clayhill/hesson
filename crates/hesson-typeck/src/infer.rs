@@ -2057,7 +2057,7 @@ impl Checker {
 
     // ---- conditions and flow ----
 
-    fn truthy(&mut self, h: HExpr) -> R<(HExpr, Option<bool>)> {
+    pub fn truthy(&mut self, h: HExpr) -> R<(HExpr, Option<bool>)> {
         let sp = h.span;
         let constant = |h: HExpr, b: bool| {
             let v = hx(HKind::Bool(b), Ty::bool(), sp);

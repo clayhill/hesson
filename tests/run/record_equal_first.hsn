@@ -1,0 +1,12 @@
+# `==` is the first thing that the program uses of the class
+record Point, x : Int, y : Int
+p Point.new(1, 2) == Point.new(1, 2)
+
+class Name
+  def initialize(@text : String); end
+  def text = @text
+  def ==(other : Name) : Bool = @text == other.text
+  def hash : Int = @text.hash
+end
+p Name.new("a") == Name.new("b")
+p({Name.new("a") => 1}[Name.new("a")])

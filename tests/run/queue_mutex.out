@@ -13,7 +13,7 @@ the queue is closed
 5
 nil
 every thread is waiting for another one, so none can go on
-[1, 2, 3, 4]
+[[1, 2], [3, 4]]
 false
 true
 false

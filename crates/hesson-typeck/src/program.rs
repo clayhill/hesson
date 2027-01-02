@@ -588,6 +588,15 @@ impl Checker {
             K::Class(d) => {
                 let full = if scope.is_empty() { d.name.clone() } else { format!("{scope}::{}", d.name) };
                 let known = self.by_name.get(&full).copied();
+                let other = match full.as_str() {
+                    "Integer" => "Int",
+                    "TrueClass" | "FalseClass" => "Bool",
+                    "NilClass" => "Nil",
+                    _ => "",
+                };
+                if known.is_none() && !other.is_empty() && d.superclass.is_none() && !d.module {
+                    return Err(Diag::new(d.span, format!("`{full}` is called `{other}` in Hesson")).help(format!("write `class {other}` to add methods to it")));
+                }
                 let id = known.unwrap_or_else(|| self.new_class(&full, d.span));
                 if let (Some(_), Some(s), Some(old)) = (known, &d.superclass, &self.classes[id].superclass) {
                     if self.sm.text(s.span) != self.sm.text(old.span) {
