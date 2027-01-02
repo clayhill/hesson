@@ -20,7 +20,7 @@ impl Drop for Server {
 }
 
 fn start(args: &[&str]) -> Server {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let root = hesson_syntax::canonical(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
     // Port 0 lets the system choose a free one
     let mut child = Command::new(env!("CARGO_BIN_EXE_hsn")).args(["play", "--no-open", "--port", "0"]).args(args).current_dir(&root)
         .env("HESSON_CACHE", root.join("target/hsn-cache")).stdout(Stdio::piped()).spawn().unwrap();

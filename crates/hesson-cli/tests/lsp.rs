@@ -14,6 +14,12 @@ struct Editor {
 impl Editor {
     fn start(dir: &Path) -> Editor {
         let mut server = Command::new(env!("CARGO_BIN_EXE_hsn")).arg("lsp").current_dir(dir).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        // An answer that never comes would keep CI waiting
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(240));
+            eprintln!("the language server takes too long");
+            std::process::exit(1);
+        });
         let (input, output) = (server.stdin.take(), BufReader::new(server.stdout.take().unwrap()));
         let mut e = Editor { server, input, output, id: 0 };
         let r = e.ask("initialize", json!({ "capabilities": {} }));
@@ -92,14 +98,15 @@ impl Editor {
 }
 
 fn uri(p: &Path) -> String {
-    format!("file://{}", p.display())
+    let p = p.display().to_string().replace('\\', "/");
+    format!("file://{}{p}", if cfg!(windows) { "/" } else { "" })
 }
 
 fn folder(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target").join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    hesson_syntax::canonical(&dir).unwrap()
 }
 
 #[test]

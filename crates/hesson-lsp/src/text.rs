@@ -53,14 +53,14 @@ pub fn path(uri: &str) -> Option<PathBuf> {
     }
     let s = String::from_utf8(out).ok()?;
     // `/C:/code` on Windows
-    let s = if cfg!(windows) { s.trim_start_matches('/') } else { &s };
+    let s = if cfg!(windows) && s.as_bytes().get(2) == Some(&b':') { &s[1..] } else { &s };
     let p = PathBuf::from(s);
     Some(hesson_syntax::canonical(&p).unwrap_or(p))
 }
 
 pub fn uri(p: &Path) -> String {
     let s = p.display().to_string();
-    let s = if cfg!(windows) { format!("/{}", s.replace('\\', "/")) } else { s };
+    let s = if cfg!(windows) { format!("/{}", s.replace('\\', "/").trim_start_matches('/')) } else { s };
     let mut out = String::from("file://");
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"/-._~:".contains(&b) {
@@ -106,6 +106,12 @@ mod tests {
         let p = Path::new("/nowhere/my file é.hsn");
         assert_eq!(uri(p), "file:///nowhere/my%20file%20%C3%A9.hsn");
         assert_eq!(path(&uri(p)).unwrap(), p);
+        #[cfg(windows)]
+        {
+            assert_eq!(uri(Path::new(r"D:\nowhere\a b.hsn")), "file:///D:/nowhere/a%20b.hsn");
+            // The way VS Code writes it
+            assert_eq!(path("file:///d%3A/nowhere/a.hsn").unwrap(), Path::new(r"d:\nowhere\a.hsn"));
+        }
         assert_eq!(path("untitled:1"), None);
         assert_eq!(path("file:///a%2"), None);
     }

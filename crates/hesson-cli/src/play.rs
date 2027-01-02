@@ -10,7 +10,7 @@ use hesson_syntax::canonical;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Seek, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::net::{Shutdown, Ipv4Addr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -112,7 +112,12 @@ pub fn serve(file: Option<PathBuf>, port: Option<u16>, open: bool) {
     for c in listener.incoming().flatten() {
         let play = play.clone();
         std::thread::spawn(move || {
+            let Ok(mut rest) = c.try_clone() else { return };
             let _ = play.answer(c);
+            // Closing with something unread would throw the answer away, before the page has it
+            let _ = rest.shutdown(Shutdown::Write);
+            let _ = rest.set_read_timeout(Some(Duration::from_secs(1)));
+            let _ = std::io::copy(&mut Read::by_ref(&mut rest).take(CODE), &mut std::io::sink());
         });
     }
 }

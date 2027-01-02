@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+    hesson_syntax::canonical(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap()
 }
 
 fn hsn() -> Command {
@@ -124,8 +124,10 @@ fn editor() {
     assert_eq!(e.wait("output")["body"]["output"], "[86, 88]\n");
     e.wait("stopped");
     e.ask("continue", json!({}));
-    assert!(e.wait("output")["body"]["output"].as_str().unwrap().contains("steps.hsn:33"));
     assert_eq!(e.wait("exited")["body"]["exitCode"], 1);
+    // It can arrive in several parts
+    let rest: String = e.events.iter().filter_map(|e| e["body"]["output"].as_str()).collect();
+    assert!(rest.contains("steps.hsn:33"), "{rest}");
     e.wait("terminated");
     e.ask("disconnect", json!({}));
     assert!(e.child.wait().unwrap().success());
