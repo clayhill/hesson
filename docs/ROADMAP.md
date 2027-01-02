@@ -173,10 +173,28 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
     - The first release itself, which starts with a tag.
     - What 1.0 still needs; STABILITY.md has the list.
 
+## Phase 4: something people use
+
+20. **Release 0.1.0.** The installer on the website only works once there is a release. CI
+    has to pass on Linux, macOS and Windows first. [STABILITY.md](STABILITY.md#making-a-release)
+    has the steps.
+21. **Faster JSON and text.** Read JSON straight into objects and write it without a tree of
+    values in between, and make words views on the line they come from. Then measure again for
+    [BENCHMARKS.md](BENCHMARKS.md).
+22. **An extension for VS Code**, with syntax colouring, completion and renaming. This is also
+    the first test of the language server and the debugger in a real editor.
+23. **All errors at once.** The compiler stops at the first one, which is slow work in a larger
+    program or a converted Ruby file.
+24. **An HTTP server, and async crates** such as those built on `tokio`. First decide how they
+    fit with threads that take turns; [CONCURRENCY.md](CONCURRENCY.md) has the current design.
+25. **More of Ruby's DSL techniques**: `define_method`, `send` with known names, module hooks
+    and `prepend`. Convert a few real gems to see which ones matter most. The list is under
+    [Ruby DSL techniques](#ruby-dsl-techniques).
+
 ## Ruby DSL techniques
 
-What Ruby DSLs commonly use and Hesson cannot do yet, most important first. These have no
-step of their own: add them when a real program needs them.
+What Ruby DSLs commonly use and Hesson cannot do yet, most important first. Step 25 takes the
+first ones; add the others when a real program needs them.
 
 1. **Generated methods**: `define_method`, also in a loop over names in a class body,
    with names known at compile time. Macros cover this today.
