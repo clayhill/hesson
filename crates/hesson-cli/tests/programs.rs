@@ -62,6 +62,16 @@ fn examples() {
 }
 
 /// Programs that must be rejected, or that end with an exception.
+/// Do the benchmarks still compile? `bench/run.py --check` compares them with the other languages.
+#[test]
+fn benchmarks() {
+    for d in std::fs::read_dir(root().join("bench")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()) {
+        let file = d.join(d.file_name().unwrap()).with_extension("hsn");
+        let (out, ok) = output(hsn().arg("check").arg(&file));
+        assert!(ok, "{}: {out}", file.display());
+    }
+}
+
 #[test]
 fn errors() {
     suite("tests/errors", false);
@@ -326,7 +336,7 @@ fn formatting() {
     assert_eq!(pipe("tests/fmt/messy.hsn"), (want.clone(), true));
     assert_eq!(pipe("tests/fmt/messy.out"), (want, true));
     // Our own code has the layout
-    let (o, ok) = output(hsn().current_dir(root()).args(["fmt", "--check", "crates", "apps/linkcheck", "examples"]));
+    let (o, ok) = output(hsn().current_dir(root()).args(["fmt", "--check", "crates", "apps/linkcheck", "examples", "bench"]));
     assert!(ok, "{o}");
     // A file with an error does not keep the others from being formatted
     std::fs::write(dir.join("b.hsn"), "def f(\n").unwrap();

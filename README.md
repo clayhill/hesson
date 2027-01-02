@@ -320,6 +320,13 @@ explains how to convert a Ruby file, and how to call Hesson code from a Ruby pro
 
 The [roadmap](docs/ROADMAP.md) says what comes next.
 
+## Speed
+
+When a program calculates, Hesson is in the same range as Crystal and Go, and 7 to 18 times as
+fast as Ruby with YJIT. It is slower than Crystal and Go with text, sorting, many small objects
+and threads that wait for each other, and with JSON even slower than Ruby.
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) has all results.
+
 ## Development
 
 ```bash

@@ -161,6 +161,11 @@ Hardening goes on during every step, whenever a new program shows a gap. Known g
     - Full stack traces on a Mac other than the one that built the program.
 18. **Published benchmarks** against Ruby, Crystal and Go: speed, memory, program size and
     compile time, including the ones Hesson loses.
+    *Done: [BENCHMARKS.md](BENCHMARKS.md).* Still open, in the order of what would help most:
+    - Reading and writing JSON without a tree of values in between. It is slower than Ruby now,
+      and takes two to three times the memory of the others.
+    - Words that are views on the line they come from.
+    - Measuring on Linux and on Intel.
 19. **Stability.** A written language reference, versioned releases with a changelog, and
     a promise about what will not break.
 
